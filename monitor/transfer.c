@@ -184,7 +184,7 @@ bool send_export(buffer_id id, size_t length, bool diagnostic, bool after_cr, bo
     bool sent = frames ? send_frames(id, length, after_cr)
                        : send_frame(id, 0, length, NULL) && first_byte(after_cr) == ACK;
     // A failure only cancels this delivery. Neither outcome alters the
-    // source buffer, so even a fully acknowledged DUMP stays incomplete.
+    // source buffer, so even a fully acknowledged `dump` stays incomplete.
     if (!sent) recover();
     return sent;
 }

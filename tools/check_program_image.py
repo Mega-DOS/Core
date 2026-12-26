@@ -1,6 +1,6 @@
-"""tools/check_program_image.py | Check bounded program-image refusal at RUN.
+"""tools/check_program_image.py | Check bounded program-image refusal at `run`.
 
-The public seam is a completed uploaded monitor buffer named by the RUN command.
+The public seam is a completed uploaded monitor buffer named by the `run` command.
 QMP independently observes user privileges, mappings and the launch record.
 See ../monitor/docs/program.md.
 
@@ -8,6 +8,7 @@ Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """
 
 from artifacts import upload
+from check_buffers import check_bytes, examination
 
 
 def check_program_image(port):
@@ -89,11 +90,8 @@ def check_exit(port):
 
 
 def check_output(port):
-    from artifacts import export
     from check_guest import require
     from program import executable, hello
-    from tempfile import TemporaryDirectory
-    from pathlib import Path
 
     for name in ("HELLO", "DEST"):
         require(port.line(f"create {name} 4K".encode()) == b"OK\r\n*", "Create " + name)
@@ -107,9 +105,7 @@ def check_output(port):
     require(b"|Hello, Mega-DOS!|" in port.line(b"exam DEST 0"), "Bad output preview")
     require(port.line(b"run HELLO - DEST").startswith(b"RUN refused "), "Overwrote output")
     require(port.line(b"run HELLO").endswith(b"exit 1\r\n*"), "Stale output grant")
-    with TemporaryDirectory() as folder:
-        path, size = export(port, "DEST", Path(folder) / "hello")
-        require(size == 16 and path.read_bytes() == b"Hello, Mega-DOS!", "Bad SAVE")
+    check_bytes(port, "DEST", b"Hello, Mega-DOS!")
     # Send the role number instead of the granted handle, then report
     # success anyway. No byte may escape and the result cannot be saved.
     port.line(b"create WRONG 4K")
@@ -124,30 +120,20 @@ def check_output(port):
 
 def check_diagnostics(port, directory):
     """Use the same uploaded producer for complete, short and absent streams."""
-    from artifacts import export
-    from check_buffers import examination
     from check_guest import require
     from check_screen import compare
     from program import executable, mix
-    from pathlib import Path
-    from tempfile import TemporaryDirectory
 
     def command(line, expected="OK"):
         reply = port.line(line.encode()).decode()
         require(reply == expected + "\r\n*", f"{line} returned {reply!r}")
         return line + "\r\n" + reply
 
-    def check_file(name, expected, incomplete=False):
-        with TemporaryDirectory() as tmp:
-            path, size = export(port, name, Path(tmp) / name, diagnostic=incomplete)
-            require(size == len(expected) and path.read_bytes() == expected,
-                    f"Wrong bytes in {name}")
-
     # A single grant can now be the log. HELLO requires role 2, so it
     # must never send the greeting to the first handle indiscriminately.
     command("create LOG 32")
     command("run HELLO - - LOG", "Running\r\nUser CS 33  exit 1")
-    check_file("LOG", b"")
+    check_bytes(port, "LOG", b"")
     command("drop LOG")
     command("create MIX 4K")
     upload(port, "MIX", executable(mix()))
@@ -161,7 +147,7 @@ def check_diagnostics(port, directory):
 
     binary, log = b"\x00\x80\xff", b"Run\r\n"
     # The last refusal left this inventory on screen. Check the new
-    # lengths and compare the pixels, including the entire RUN reply.
+    # lengths and compare the pixels, including the entire `run` reply.
     transcript = "*buffers\r\n" + before.decode()
     transcript += command("run MIX - BIN LOG", "Running\r\nUser CS 33  exit 0")
     after = port.line(b"buffers").decode()
@@ -171,8 +157,8 @@ def check_diagnostics(port, directory):
     transcript += command("exam BIN 0", examination(0, binary))
     transcript += command("exam LOG 0", examination(0, log))
     compare(port, directory / "diagnostics.png", transcript)
-    check_file("BIN", binary)
-    check_file("LOG", log)
+    check_bytes(port, "BIN", binary)
+    check_bytes(port, "LOG", log)
 
     # The producer attempts every write. A full destination must not
     # swallow the explanation, nor can a short log spill into the file.
@@ -185,24 +171,24 @@ def check_diagnostics(port, directory):
         command("run MIX - BIN LOG", "Running\r\nOutput incomplete\r\n" +
                 loss + "User CS 33  exit 1")
         command("save BIN", "Incomplete output. Use dump")
-        check_file("BIN", binary[:capacity], True)
-        check_file("LOG", log[:log_capacity], bool(loss))
+        check_bytes(port, "BIN", binary[:capacity], True)
+        check_bytes(port, "LOG", log[:log_capacity], bool(loss))
 
     command("drop BIN")
     command("drop LOG")
     command("create BIN 3")
     command("run MIX - BIN", "Running\r\nOutput incomplete\r\nUser CS 33  exit 1")
-    check_file("BIN", b"", True)
+    check_bytes(port, "BIN", b"", True)
     command("drop BIN")
     command("create BIN 3")
     command("run MIX DONE BIN", "Running\r\nOutput incomplete\r\nUser CS 33  exit 1")
-    check_file("BIN", b"", True)
+    check_bytes(port, "BIN", b"", True)
     command("drop BIN")
     command("create BIN 3")
     command("create LOG 5")
     command("run MIX DONE BIN LOG", "Running\r\nUser CS 33  exit 0")
-    check_file("BIN", binary)
-    check_file("LOG", log)
+    check_bytes(port, "BIN", binary)
+    check_bytes(port, "LOG", log)
     command("drop BIN")
     command("drop LOG")
     command("drop MIX")
@@ -215,8 +201,8 @@ def check_diagnostics(port, directory):
     command("create BIN 3")
     command("create LOG 1")
     command("run IGNORE - BIN LOG", "Running\r\nDiagnostics incomplete\r\nUser CS 33  exit 0")
-    check_file("LOG", b"A", True)
-    check_file("BIN", b"")
+    check_bytes(port, "LOG", b"A", True)
+    check_bytes(port, "BIN", b"")
     for name in ("BIN", "LOG", "IGNORE"):
         command("drop " + name)
     print("Streams separate binary output and diagnostics, exact fits and both short writes")
@@ -329,7 +315,7 @@ def check_unsafe(port):
     from program import executable
     port.line(b"create UNSAFE 4K")
     # Clear ESP, then loop without touching the stack. A saved stack
-    # pointer outside the private allocation must prevent CONT.
+    # pointer outside the private allocation must prevent `cont`.
     upload(port, "UNSAFE", executable(bytes.fromhex("31e4 ebfe")))
     port.write(b"run UNSAFE\r\n")
     port.expect(b"Running\r\n")

@@ -1,7 +1,7 @@
 // hal/q35/vtd_layout.c  |  Validate a legacy Intel VT-d register layout.
 //
 // Pure capability decoding for the Q35 board. Caller checks version 1.0
-// first and retains the result through GO. See ../docs/dma.md.
+// first and retains the result through `go`. See ../docs/dma.md.
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 

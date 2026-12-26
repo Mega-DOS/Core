@@ -180,7 +180,7 @@ void driver_grant(uintptr_t frames[5], bool io, const struct dma_proof *proof) {
     if (!vtd_clean(unit) || !empty_root()) stop("VT-d inherited binding");
     // Retire any startup directory pointers while the empty root blocks
     // all walks. Identify needs only admin queues and a result page.
-    // Leave the I/O slots empty in both views unless READ needs them.
+    // Leave the I/O slots empty in both views unless `read` needs them.
     clear_buffers();
     for (unsigned i = 0; i < 512; ++i) directory[i] = 0;
     for (unsigned i = 0; i < 5; ++i) {

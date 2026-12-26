@@ -37,7 +37,7 @@ struct acpi_tables { struct span dmar, madt, fadt, spcr; };
 
 // Startup writes this evidence in stages. CR3 identifies our page-table
 // root. nvme_bar is a historical register address, no longer mapped when
-// STATUS runs. The monitor reads the saved numbers without touching NVMe.
+// `status` runs. The monitor reads the saved numbers without touching NVMe.
 struct machine {
     uint64_t cr3, nvme_bar, nvme_bytes, nvme_cap;
     struct msix_layout msix;
@@ -65,7 +65,7 @@ enum { VGA_BYTES = 16 * 1024 * 1024 };
 size_t video_span(const struct video_mode *mode, const struct machine *state);
 void protect_image(const struct handoff *boot, struct machine *state);
 void route_console(const struct machine *state);
-// REGS samples the running monitor. There is no interrupted user process.
+// `regs` samples the running monitor. There is no interrupted user process.
 struct registers {
     uintptr_t cr0, cr3, cr4, rsp;
     uint32_t features, extended, physical_bits, line_bytes;

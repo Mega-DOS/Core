@@ -20,7 +20,7 @@ from program import EXIT, executable
 
 def check_retired_bar(port):
     # MOV RAX,[0x40200000] reads the driver's read-only NVMe CAP register.
-    # If RUN inherits the mapping, exit 42 without writing to the device.
+    # If `run` inherits the mapping, exit 42 without writing to the device.
     # Page fault error 4 means a user read hit a non-present page.
     require(port.line(b"create PROBE 4K") == b"OK\r\n*", "Create BAR probe")
     upload(port, "PROBE", executable(bytes.fromhex("48 8b 04 25 00 00 20 40") + EXIT))
@@ -35,7 +35,7 @@ def check_retired_bar(port):
 def check_driver(port, *, serial="MD0001", nsid=1, blocks=135168):
     identity = f"NVMe {serial} NS {nsid} blocks {blocks} bytes 512".encode("ascii")
     # Timer vector 80 interrupted the driver before it could exit.
-    # A driver stop must neither invent an exit code nor offer CONT.
+    # A driver stop must neither invent an exit code nor offer `cont`.
     reply = check_live_binding(port, interrupt=True)
     check_driver_dma(port)
     require(reply == b"Driver failed  vector 80\r\n*", f"Interrupted driver: {reply!r}")

@@ -12,7 +12,7 @@
 
 enum outcome { REFUSED, EXITED, FAULTED, SUSPENDED };
 
-// This is a value snapshot. It cannot alter the frame used by CONT.
+// This is a value snapshot. It cannot alter the frame used by `cont`.
 // The data pointer, when present, lasts until the next Process launch.
 struct process_result {
     enum outcome outcome;

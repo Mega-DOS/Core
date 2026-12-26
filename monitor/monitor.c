@@ -19,7 +19,7 @@
 #include "../display/font.h"
 
 // Static storage starts zeroed. A null data pointer selects COM1.
-// Physical PEEK and POKE stay inside scratch. Named reads use buffer IDs.
+// Physical `peek` and `poke` stay inside scratch. Named reads use buffer IDs.
 static struct stream console;
 static struct terminal display;
 alignas(PAGE) static uint8_t scratch[PAGE];
@@ -123,7 +123,7 @@ static void memory_map(const struct handoff *boot) {
 }
 
 static bool scratch_offset(uintptr_t pa, uintptr_t *offset) {
-    // PEEK, POKE and EXAM all use this gate. An address below scratch
+    // `peek`, `poke` and `exam` all use this gate. An address below scratch
     // wraps to a large unsigned index and fails the same bounds check.
     // No operator-supplied address is ever dereferenced directly.
     *offset = pa - (uintptr_t)scratch;
@@ -305,7 +305,7 @@ static void transfer(struct line *editor, const char *op, const char *name, bool
                    : send_export(id, length, diagnostic, editor->cr, frames);
     editor->cr = false;
 
-    // These summaries belong only on screen. DUMP never turns a failed
+    // These summaries belong only on screen. `dump` never turns a failed
     // result into a complete artifact, even when the host acknowledged it.
     const char *result;
     if (load) result = ok ? "COMPLETE\r\n" : "INCOMPLETE\r\n";
@@ -374,7 +374,7 @@ static void run(const struct machine *state, const char *name, const char *input
     struct program_image image = {0};
     struct process_result saved;
     if (name) {
-        // Check occupancy before parsing. A refused RUN cannot alter the
+        // Check occupancy before parsing. A refused `run` cannot alter the
         // code page or frame retained by an interrupted Process.
         if (process_snapshot(state, &saved)) { text("RUN refused Process suspended\r\n"); return; }
         buffer_id id = buffer_find(name);
@@ -464,20 +464,20 @@ static void storage(const struct machine *state, const struct handoff *boot,
 
 static void command(struct line *editor, const struct handoff *boot, const struct machine *state) {
     char *line = editor->data;
-    // Split the private line in place. Only RUN accepts stream arguments.
+    // Split the private line in place. Only `run` accepts stream arguments.
     // Reject extra input before dispatch so a malformed write has no effect.
     char *word[5];
     unsigned count = 0;
     while (*line) {
         if (*line == ' ') { ++line; continue; }
-        // PUT consumes the whole remaining value. Preserve spaces so
+        // `put` consumes the whole remaining value. Preserve spaces so
         // the byte parser can distinguish "48 31" from "4 831".
         if (count == 2 && equal(word[0], "put")) {
             buffer_result(put_hex(buffer_find(word[1]), line));
             return;
         }
-        // Even surplus arguments commit a recognized GO. Never route
-        // this command through a recoverable syntax error or RUN.
+        // Even surplus arguments commit a recognized `go`. Never route
+        // this command through a recoverable syntax error or `run`.
         if (count == 2 && equal(word[0], "go")) stop("GO entry");
         if (count == 5 || (count == 3 && !equal(word[0], "run"))) {
             text("Too many arguments\r\n");

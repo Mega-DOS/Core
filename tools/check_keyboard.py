@@ -76,7 +76,7 @@ def check_keyboard(port, directory):
     compare(port, directory / "symbols.png", transcript, string.punctuation)
     type_keys(port, "\b" * len(string.punctuation))
 
-    # Joining either pair would execute POKE. Neither device may borrow
+    # Joining either pair would execute `poke`. Neither device may borrow
     # the other device's prefix or terminator.
     require(scratch() == 0, "Dirty scratch")
     suffix = f"ke {address} a5"
@@ -102,7 +102,7 @@ def check_keyboard(port, directory):
     type_keys(port, suffix + "\r")
     require(port.until(b"*") == unknown and scratch() == 0, "BREAK left a local prefix")
 
-    # Prove POKE really works when a single operator supplies the line.
+    # Prove `poke` really works when a single operator supplies the line.
     type_keys(port, f"poke {address} 2a\r")
     reply = f"Physical {address}  2A\r\n*".encode()
     require(port.until(b"*") == reply and scratch() == 0x2a, "Keyboard POKE failed")

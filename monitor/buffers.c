@@ -9,7 +9,7 @@
 #include "../boot/stage0.h"
 
 // A page can belong to just one buffer. The map gives constant-time
-// access even if DROP left holes between live reservations. Each map
+// access even if `drop` left holes between live reservations. Each map
 // costs 512 two-byte indices. All sixteen together occupy 16 KiB.
 enum { POOL_PAGES = POOL_BYTES / PAGE };
 static_assert(POOL_BYTES % PAGE == 0 && POOL_PAGES <= UINT16_MAX);
@@ -233,7 +233,7 @@ const char *buffer_place(buffer_id id, uint8_t *page, uintptr_t origin, size_t *
 }
 
 // A program borrows a COMPLETE image or input immutably. It stays busy
-// to DROP and SAVE through suspension and never becomes appendable.
+// to `drop` and `save` through suspension and never becomes appendable.
 bool buffer_pin(buffer_id id, bool acquire) {
     struct slot *s = resolve(id);
     if (!s || s->pinned == acquire || (acquire && s->info.state != COMPLETE)) return false;

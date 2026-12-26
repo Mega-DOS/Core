@@ -349,7 +349,7 @@ void driver_bind(const struct machine *state, uintptr_t report, bool io) {
         uint64_t rights = i == 0 || i == 2 ? WRITE : 0;
         driver_pt[i + 2] = frames[i] | USER | PRESENT | NX | rights;
     }
-    // Only READ needs space beyond the first private result page.
+    // Only `read` needs space beyond the first private result page.
     // None of these pages appears in the VT-d grant.
     unsigned count = io ? NVME_REPORT_PAGES : 1;
     for (unsigned i = 0; i < count; ++i)

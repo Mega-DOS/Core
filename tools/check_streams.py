@@ -6,13 +6,11 @@ on the host independently of the program. See ../programs/docs/README.md.
 Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """
 
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import re
 import time
 
-from artifacts import ACK, begin, export, packets, upload
-from check_buffers import examination, ram
+from artifacts import ACK, begin, packets, upload
+from check_buffers import check_bytes, examination, ram
 from check_guest import banner, require
 from check_screen import compare
 from keyboard import type_keys
@@ -30,19 +28,12 @@ def install(port, path, name):
     upload(port, name, image)
 
 
-def check_bytes(port, name, expected, incomplete=False):
-    with TemporaryDirectory() as tmp:
-        path, size = export(port, name, Path(tmp) / name, diagnostic=incomplete)
-        require(size == len(expected) and path.read_bytes() == expected,
-                f"Wrong bytes in {name} ({size} bytes, expected {len(expected)})")
-
-
 def check_result(port, name, data, complete, interrupt=False):
     before = port.line(b"buffers")
     preview = examination(0, data) if data else "Outside buffer length"
     command(port, f"exam {name} 0", preview)
     if interrupt:
-        # Stop DUMP after the prefix has arrived but before its ACK.
+        # Stop `dump` after the prefix has arrived but before its ACK.
         begin(port, b"DUMP", name, True)
         header, first, _ = packets(data)
         port.expect(header)
@@ -231,7 +222,7 @@ def check_lifetime(port, directory):
             check_bytes(port, "BIN", data[:16].lower(), True)
             check_bytes(port, "LOG", log, True)
         else:
-            # Submit CONT on the emulated keyboard. Its entire reply
+            # Submit `cont` on the emulated keyboard. Its entire reply
             # arrives on COM1 too. Compare the last screenful of both.
             transcript = ""
             for _ in range(3):
@@ -248,7 +239,7 @@ def check_lifetime(port, directory):
         command(port, "cont", "No suspended process")
         for name in ("BIN", "LOG"):
             command(port, "drop " + name)
-    # A bad user stack blocks CONT, but preserves every pin until ABORT.
+    # A bad user stack blocks `cont`, but preserves every pin until `abort`.
     command(port, "create UNSAFE 4K")
     upload(port, "UNSAFE", executable(bytes.fromhex("31e4 ebfe")))
     command(port, "create BIN 24")

@@ -129,7 +129,7 @@ class Window:
             self.view.closed = True
             return
         if self.handed_off:
-            print("GO submitted. Type :quit to end QEMU.", flush=True)
+            print("go submitted. Type :quit to end QEMU.", flush=True)
             return
         if self.running and line != ":break":
             print("Program running. Type :break or :quit", flush=True)
@@ -140,11 +140,11 @@ class Window:
             else:
                 print("Transfer in progress. Type :break to interrupt it.", flush=True)
             return
-        # Bare LOAD is the manual interruption demo. Until BREAK, keep
+        # Bare `load` is the manual interruption demo. Until BREAK, keep
         # terminal text and file commands away from its open receiver.
         if self.loading:
             if line != ":break":
-                print("Type :break to interrupt LOAD", flush=True)
+                print("Type :break to interrupt load", flush=True)
                 return
             self.port.execute("chardev-send-break", id="com1")
             self.port.expect(b"\x15")

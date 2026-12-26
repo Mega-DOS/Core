@@ -210,7 +210,7 @@ class Console:
     # only frames text replies. A binary payload could contain any marker.
     def until(self, marker, timeout=3, alternate=None):
         deadline = time.monotonic() + timeout
-        # EXAM can print a literal star in its ASCII column. A prompt
+        # `exam` can print a literal star in its ASCII column. A prompt
         # starts a line, either by itself after an empty command or
         # immediately after CR LF. The pair can straddle two pipe reads.
         boundary = b"\r\n*" if marker == b"*" else marker
@@ -238,7 +238,7 @@ class Console:
 
     def line(self, data):
         self.write(data + b"\r\n")
-        # LOAD yields to the frame receiver instead of printing a star.
+        # `load` yields to the frame receiver instead of printing a star.
         return self.until(b"*", alternate=READY)
 
     def operator(self, line):
@@ -358,7 +358,7 @@ def interactive(port, greeting, display=False):
                 break
             reply = port.operator(line)
             if reply is None:
-                print("GO submitted. Type :quit to end QEMU.", file=sys.stderr, flush=True)
+                print("go submitted. Type :quit to end QEMU.", file=sys.stderr, flush=True)
                 while True:
                     readers = select.select([port.reader, sys.stdin], [], [])[0]
                     if port.reader in readers:
@@ -385,7 +385,7 @@ def interactive(port, greeting, display=False):
                         break
                     print("Program running. Type :break or :quit")
             if reply == READY:
-                # Bare LOAD has no host file. Preserve the operator's
+                # Bare `load` has no host file. Preserve the operator's
                 # chance to interrupt the real receiver with BREAK.
                 print("READY LOAD\nPress Return to send BREAK and recover COM1")
                 input()

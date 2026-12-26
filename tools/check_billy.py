@@ -1,6 +1,6 @@
 """tools/check_billy.py  |  Check hand-entered bytes on disposable Q35.
 
-Use the live STATUS address. COM1 carries commands, while QMP independently
+Use the live `status` address. COM1 carries commands, while QMP independently
 observes physical memory and mappings. See ../monitor/docs/billy.md.
 
 Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
@@ -12,13 +12,13 @@ import time
 
 from artifacts import upload
 from check_apic import apic_pages, check_handoff, check_timer_idle, check_timer_running
-from check_buffers import examination, inventory, ram
+from check_buffers import check_bytes, examination, inventory, ram
 from check_driver_dma import check_driver_dma
 from check_guest import banner, check_status, inspect, require
 from check_screen import compare, video_bytes
 from check_storage import statistics
 from keyboard import type_keys
-from check_streams import check_bytes, command
+from check_streams import command
 
 
 def placed(start, size):
@@ -109,7 +109,7 @@ def check_patch(port, directory):
     submit(f"peek {target:x}", f"Physical {target:X}  41")
 
     # The serial half-command must stay private while the keyboard
-    # changes one byte. Both consoles see the result before EXAM runs.
+    # changes one byte. Both consoles see the result before `exam` runs.
     port.write(b"ex")
     edit = f"poke {target:x} c1"
     type_keys(port, edit + "\r")

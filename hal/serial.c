@@ -103,7 +103,7 @@ struct input console_read(void) {
 }
 
 bool process_break(void) {
-    // During RUN, drain the UART on each timer tick so ordinary bytes
+    // During `run`, drain the UART on each timer tick so ordinary bytes
     // cannot hide a later BREAK or become a command at the next prompt.
     // status() saves the first line condition even on an IRQ path.
     for (unsigned i = 0; i < 16; ++i) {

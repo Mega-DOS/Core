@@ -2,7 +2,7 @@
 
 Compare firmware data read from physical RAM with QEMU's active interrupt
 state. The observer never writes an interrupt selector or touches guest I/O.
-See ../hal/docs/README.md for the firmware and GO boundaries.
+See ../hal/docs/README.md for the firmware and `go` boundaries.
 
 Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """
@@ -34,7 +34,7 @@ def apic_pages(port):
 
 def _acpi_tables(port, memory_map):
     # The saved UEFI map narrows the scan to reclaim and NVS ranges. When
-    # the test has not sent MAP, use the fixture's single RAM bank.
+    # the test has not sent `map`, use the fixture's single RAM bank.
     if memory_map is None:
         ranges = [(0, RAM_BYTES)]
     else:

@@ -1,4 +1,4 @@
-// programs/start.S  |  Enter one freestanding Stage 0 tool from RUN.
+// programs/start.S  |  Enter one freestanding Stage 0 tool from `run`.
 //
 // Process starts us with a page-aligned stack top, RCX pointing at MDLP
 // and RDX holding its size. See docs/README.md for the register contract.

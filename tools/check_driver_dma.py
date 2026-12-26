@@ -1,6 +1,6 @@
 """tools/check_driver_dma.py  |  Inspect live and retired Q35 driver mappings.
 
-Use QMP during READ, before a deliberate fault and after each return to the monitor.
+Use QMP during `read`, before a deliberate fault and after each return to the monitor.
 See ../hal/docs/driver-dma.md for the single-controller fixture.
 
 Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.

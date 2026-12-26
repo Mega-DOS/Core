@@ -27,7 +27,7 @@ static inline unsigned nvme_serial_length(const struct nvme_identity *id) {
     return count;
 }
 
-// The normal report fits one page. READ also returns a bounded GPT
+// The normal report fits one page. `read` also returns a bounded GPT
 // array for independent validation after the DMA grant has expired.
 enum { GPT_MAX_BYTES = 16384, NVME_REPORT_PAGES = 5 };
 struct nvme_report {

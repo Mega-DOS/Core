@@ -38,11 +38,11 @@ struct launch {
 };
 static_assert(offsetof(struct launch, stream) == 48);
 // The kernel fills this page before launch. HAL maps it read-only to
-// ring 3. Reuse the same page across BREAK and CONT, including its length.
+// ring 3. Reuse the same page across BREAK and `cont`, including its length.
 alignas(PAGE) static struct launch record =
     {0x504c444d, 1, 48, 48, 0, 3 * PAGE, 3 * PAGE, 0, 0, 0, {}, {}};
 // Both driver modes own the private report page. Identify adds three
-// DMA pages. READ adds two I/O queues and four private report pages
+// DMA pages. `read` adds two I/O queues and four private report pages
 // for the GPT array. No report page is ever a DMA destination.
 alignas(PAGE) static const struct launch admin_record =
     {0x504c444d, 1, 48, 48, 0, 7 * PAGE, 7 * PAGE, 0, 0, 0, {}, {}};
@@ -177,7 +177,7 @@ static void reclaim(void) {
     input = 0;
     cursor = 0;
     output = diagnostics = (struct writer){};
-    // Even a bare RUN can read all 4096 mapped bytes, including padding.
+    // Even a bare `run` can read all 4096 mapped bytes, including padding.
     clear(record.stream, sizeof record.stream);
     record.grants = 0;
     record.length = record.header;
@@ -209,7 +209,7 @@ static struct process_result complete(const struct machine *state, const struct 
     return result;
 }
 
-// Only uploaded RUN owns a buffer pin and can be suspended for CONT.
+// Only uploaded `run` owns a buffer pin and can be suspended for `cont`.
 // Built-in tests are bounded and return a terminal result to the prompt.
 enum run_kind { UPLOADED, BUILTIN, TIMER_TEST };
 static struct process_result execute(const struct machine *state, enum run_kind kind) {

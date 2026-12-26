@@ -621,7 +621,7 @@ Look for the `CASE` lines in `.build/regression/q35.log` and
 | Keyboard `put source 42494c4c59`, COM1 `load SOURCE` with bytes `00` through `FF` | Both are `COMPLETE`. Keyboard `peek SOURCE fF` gives `SOURCE +FF  FF`. The five bytes in `source` still spell `BILLY`. |
 | `create source 64K` again, then `create bad 17592186044417M` | `Buffer already exists`, then `Invalid buffer capacity`. After each refusal the entire `buffers` reply matches, including free RAM. |
 | `DROP source`, `DrOp SOURCE`, `load source FRAMES`, `drop Source` | The first three fail as unknown commands or arguments. The last reports `No such buffer`. Neither reservation changes. |
-| COM1 `save source frames`, then `save SOURCE frames` | Host files match `BILLY` and all 256 byte values respectively. The host uses unrelated filenames so its own case rules cannot merge them. |
+| COM1 `save source frames`, then `save SOURCE frames` | Host files match `BILLY` and all 256 byte values respectively. The host uses a fresh temporary directory for each export so its own case rules cannot merge them. |
 | `drop source`, `peek SOURCE FF`, `peek source 0` | Free RAM rises to 1,048,576 bytes. The first read still gives `FF`. The second reports `No such buffer`. |
 
 A temporary QEMU memory snapshot locates the five-byte result inside the image.

@@ -162,7 +162,7 @@ def check_artifacts(port, directory):
     print(listing[:-1], end="")
     compare(port, directory / "artifacts.png", transcript)
 
-    # Only an explicit EXAM renders artifact data. Read across a logical
+    # Only an explicit `exam` renders artifact data. Read across a logical
     # page, start on a literal star, and stop at the interrupted prefix.
     command("exam BOOT FF9", examination(0xff9, image[0xff9:]))
     command("exam CUT 1000", "Outside buffer length")

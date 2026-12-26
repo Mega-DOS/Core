@@ -25,6 +25,15 @@ def ram(port, base, length):
         return path.read_bytes()
 
 
+def check_bytes(port, name, expected, incomplete=False):
+    # Never ask the host filesystem to distinguish names like source
+    # and SOURCE. Give each export its own private destination.
+    with TemporaryDirectory() as tmp:
+        path, size = export(port, name, Path(tmp) / "result", diagnostic=incomplete)
+        require(size == len(expected) and path.read_bytes() == expected,
+                f"Wrong bytes in {name} ({size} bytes, expected {len(expected)})")
+
+
 def inventory(free, *rows):
     result = "NAME                LENGTH  CAPACITY  STATE\r\n"
     for name, length, capacity, state in rows:
@@ -151,12 +160,8 @@ def check_buffers(port, directory):
         command(line, error)
         listing(both)
     command("peek source 0", "source +0  42")
-    # Host filesystems may also ignore case. Use unrelated paths so both
-    # exports must succeed independently on those hosts.
-    with TemporaryDirectory() as temp:
-        for name, filename, expected in (("source", "word", b"BILLY"), ("SOURCE", "octets", data)):
-            path, size = export(port, name, Path(temp) / filename)
-            require(size == len(expected) and path.read_bytes() == expected, f"Wrong export of {name}")
+    check_bytes(port, "source", b"BILLY")
+    check_bytes(port, "SOURCE", data)
     print("CASE   PS/2 create source 64K, COM1 create SOURCE 1M, 983040 bytes free")
     print("CASE   refusals preserved inventory and exports of BILLY and all 256 byte values")
     require(ram(port, address, 5) == b"BILLY", "A rejected command changed the bytes")
@@ -185,7 +190,7 @@ def check_buffers(port, directory):
     print("RAM    two inputs, inventory, limits, physical refusal, wipe and full reuse passed")
     # Hold an unfinished keyboard command through a serial submission.
     # Both forms exactly fill the reservation. Mixed digit case, leading
-    # zero and high bytes must survive both editors and binary SAVE.
+    # zero and high bytes must survive both editors and binary `save`.
     data = bytes.fromhex("00 48 31 c0 ff")
     command("create test 5")
     command("create packed 5")
@@ -215,20 +220,17 @@ def check_buffers(port, directory):
         command("put " + name + " aa bb", "Buffer is not empty")
         command("exam " + name + " 0", examination(0, data))
     compare(port, directory / "put.png", transcript)
-    with TemporaryDirectory() as temp:
-        for name in ("test", "packed"):
-            path, size = export(port, name, Path(temp) / name)
-            require(size == 5 and path.read_bytes() == data, "Wrong PUT export")
-            command("drop " + name)
-        command("create mixed 5")
-        command("put mixed 00  4831 c0 FF".ljust(79))
-        command("exam mixed 0", examination(0, data))
-        command("drop mixed")
-        command("create zero 1")
-        command("put zero -")
-        path, size = export(port, "zero", Path(temp) / "zero")
-        require(not size and not path.read_bytes(), "Nonempty dash result")
-        command("drop zero")
+    for name in ("test", "packed"):
+        check_bytes(port, name, data)
+        command("drop " + name)
+    command("create mixed 5")
+    command("put mixed 00  4831 c0 FF".ljust(79))
+    command("exam mixed 0", examination(0, data))
+    command("drop mixed")
+    command("create zero 1")
+    command("put zero -")
+    check_bytes(port, "zero", b"")
+    command("drop zero")
     listing(empty)
     print("PUT    keyboard and COM1 exported 00 48 31 C0 FF, malformed input left RAM unchanged")
     # Leave live data at shutdown. The next boot must start empty.

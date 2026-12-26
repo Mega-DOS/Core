@@ -1,7 +1,7 @@
 // monitor/hex.c  |  Decode hex addresses and complete byte pairs.
 //
 // The single command loop keeps the input stable across both passes.
-// See docs/README.md for the distinction between PUT and POKE.
+// See docs/README.md for the distinction between `put` and `poke`.
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 

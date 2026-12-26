@@ -153,7 +153,7 @@ def inspect(port, base, pages, scratch, video_bytes=None, *, handoff=False):
         require(vga_command & 6 == 2, "VGA decoding or bus mastering")
         mmio.update(range(video, video + video_bytes, 4096))
         print(f"QMP    VGA at {video:X}, {(video_bytes+4095)//4096} mapped pages, bus mastering off")
-    # Start with the CPU's root, not the address reported by STATUS.
+    # Start with the CPU's root, not the address reported by `status`.
     # Each pending tuple carries a table frame, the next group of nine
     # address bits and the virtual prefix reconstructed so far.
     pending = [(reg["CR3"], 39, 0)]
@@ -182,7 +182,7 @@ def inspect(port, base, pages, scratch, video_bytes=None, *, handoff=False):
             if not entry & (1 << 63):
                 executable.add(frame)
     guards = ram - mapped
-    # GO hands over an empty stack. Its first PUSH will use the byte below RSP.
+    # `go` hands over an empty stack. Its first PUSH will use the byte below RSP.
     stack = reg["RSP"] - int(handoff)
     require(len(guards) == 5 and (stack & ~4095) - 4 * 4096 in guards,
             "Missing stack guard")
