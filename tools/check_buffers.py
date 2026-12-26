@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
 
+from artifacts import export, upload
 from check_guest import banner, require
 from check_screen import compare
 from keyboard import type_keys
@@ -56,7 +57,7 @@ def check_buffers(port, directory):
             reply = port.line(line.encode()).decode()
         if expected is not None:
             require(reply == expected + "\r\n*", f"{line!r} returned {reply!r}")
-        transcript += (line.upper() + "\r\n" if len(line) <= 79 else "") + reply
+        transcript += (line + "\r\n" if len(line) <= 79 else "") + reply
         return reply
 
     def listing(expected):
@@ -69,20 +70,26 @@ def check_buffers(port, directory):
     require(pages > 512, "Pool missing from guest accounting")
     empty = inventory(2097152)
     listing(empty)
-    command("create source 64k", keyboard=True)
-    command("create object 1m")
-    obj = ("OBJECT", 0, 1048576, "EMPTY")
-    listing(inventory(983040, ("SOURCE", 0, 65536, "EMPTY"), obj))
+    command("create source 64K", keyboard=True)
+    command("create SOURCE 1M")
+    listing(inventory(983040, ("source", 0, 65536, "EMPTY"), ("SOURCE", 0, 1048576, "EMPTY")))
     command("peek source 0", "Outside buffer length")
     command("exam source 0", "Outside buffer length")
     command("put source 42494c4c59", keyboard=True)
-    command("peek source 4", "SOURCE +4  59")
+    data = bytes(range(256))
+    upload(port, "SOURCE", data)
+    transcript += "load SOURCE\r\nCOMPLETE\r\n*"
+    command("peek SOURCE fF", "SOURCE +FF  FF", keyboard=True)
+    command("peek source 4", "source +4  59")
     command("peek source 5", "Outside buffer length", keyboard=True)
-    both = inventory(983040, ("SOURCE", 5, 65536, "COMPLETE"), obj)
+    upper = ("SOURCE", 256, 1048576, "COMPLETE")
+    both = inventory(983040, ("source", 5, 65536, "COMPLETE"), upper)
     listing(both)
     compare(port, directory / "buffers.png", transcript)
 
-    command("exam sOuRcE 0", examination(0, b"BILLY"), keyboard=True)
+    command("exam sOuRcE 0", "No such buffer", keyboard=True)
+    command("exam source 0", examination(0, b"BILLY"), keyboard=True)
+    command("exam SOURCE fA", examination(250, data[250:]))
     command("exam source 4", examination(4, b"Y"))
     command("exam source 5", "Outside buffer length")
     command("exam source 0 1", "Too many arguments")
@@ -105,7 +112,7 @@ def check_buffers(port, directory):
     command(f"exam {hi:X}", examination(hi, sample[-1:]), keyboard=True)
     compare(port, directory / "exam-scratch.png", transcript)
     for outside in (lo-1, hi+1, 0, 0xffffffffffffffff):
-        command(f"exam {outside:X}", "Outside physical scratch. See STATUS")
+        command(f"exam {outside:X}", "Outside physical scratch. See status")
     require(ram(port, start, len(sample)) == sample, "EXAM changed scratch")
     require(port.line(b"") == b"*", "Empty command lost its bare prompt")
     print("EXAM   named length, partial rows, scratch limits and literal star passed")
@@ -116,12 +123,22 @@ def check_buffers(port, directory):
     matches = [i for i in range(0, len(image), 4096) if image.startswith(b"BILLY", i)]
     require(len(matches) == 1, "Missing or ambiguous aligned buffer data")
     address = base + matches[0]
-    command(f"poke {address:X} ff", "Outside physical scratch. See STATUS")
-    command(f"peek {address:X}", "Outside physical scratch. See STATUS")
-    command(f"exam {address:X}", "Outside physical scratch. See STATUS")
+    command(f"poke {address:X} ff", "Outside physical scratch. See status")
+    command(f"peek {address:X}", "Outside physical scratch. See status")
+    command(f"exam {address:X}", "Outside physical scratch. See status")
     for line, error in (
-        ("create SoUrCe 1", "Buffer already exists"),
+        ("create source 64K", "Buffer already exists"),
+        ("create SOURCE 1", "Buffer already exists"),
+        ("DROP source", "Unknown command or arguments. Try help"),
+        ("DrOp SOURCE", "Unknown command or arguments. Try help"),
+        ("load source FRAMES", "Unknown command or arguments. Try help"),
+        ("put Source 00", "No such buffer"),
+        ("peek Source 0", "No such buffer"),
+        ("load Source", "No such buffer"),
+        ("save Source", "No such buffer"),
+        ("drop Source", "No such buffer"),
         ("create .. 1", "Invalid buffer name"),
+        ("create Abcdefghijklmnopq 1", "Invalid buffer name"),
         ("create a/b 1", "Invalid buffer name"),
         ("create bad 18446744073709551617", "Invalid buffer capacity"),
         ("create bad 17592186044417M", "Invalid buffer capacity"),
@@ -129,43 +146,52 @@ def check_buffers(port, directory):
         ("put source 00", "Buffer is not empty"),
         ("peek source FFFFFFFFFFFFFFFF", "Outside buffer length"),
         ("peek source 10000000000000000", "Expected hexadecimal offset"),
-        ("drop source extra", "Unknown command or arguments. Try HELP"),
+        ("drop source extra", "Unknown command or arguments. Try help"),
     ):
         command(line, error)
         listing(both)
-    command("peek source 0", "SOURCE +0  42")
+    command("peek source 0", "source +0  42")
+    # Host filesystems may also ignore case. Use unrelated paths so both
+    # exports must succeed independently on those hosts.
+    with TemporaryDirectory() as temp:
+        for name, filename, expected in (("source", "word", b"BILLY"), ("SOURCE", "octets", data)):
+            path, size = export(port, name, Path(temp) / filename)
+            require(size == len(expected) and path.read_bytes() == expected, f"Wrong export of {name}")
+    print("CASE   PS/2 create source 64K, COM1 create SOURCE 1M, 983040 bytes free")
+    print("CASE   refusals preserved inventory and exports of BILLY and all 256 byte values")
     require(ram(port, address, 5) == b"BILLY", "A rejected command changed the bytes")
     command("drop source")
     require(ram(port, address, 65536) == bytes(65536), "Dropped pages were not cleared")
-    listing(inventory(1048576, obj))
+    listing(inventory(1048576, upper))
+    command("peek SOURCE FF", "SOURCE +FF  FF")
+    command("peek source 0", "No such buffer")
     command("create source 1")
     command("peek source 0", "Outside buffer length")
     command("put source B", "Expected hex byte pairs")
     command("put source 4Z", "Expected hex byte pairs")
     command("put source 0102", "Exceeds buffer capacity")
-    listing(inventory(1044480, ("SOURCE", 0, 1, "EMPTY"), obj))
+    listing(inventory(1044480, ("source", 0, 1, "EMPTY"), upper))
     command("put source -")
     command("exam source 0", "Outside buffer length")
-    listing(inventory(1044480, ("SOURCE", 0, 1, "COMPLETE"), obj))
+    listing(inventory(1044480, ("source", 0, 1, "COMPLETE"), upper))
     command("drop source")
-    command("drop object")
+    command("drop SOURCE")
     listing(empty)
     command("create all 2M")
     command("create extra 1", "Not enough buffer RAM")
-    listing(inventory(0, ("ALL", 0, 2097152, "EMPTY")))
+    listing(inventory(0, ("all", 0, 2097152, "EMPTY")))
     command("drop all")
     listing(empty)
     print("RAM    two inputs, inventory, limits, physical refusal, wipe and full reuse passed")
     # Hold an unfinished keyboard command through a serial submission.
     # Both forms exactly fill the reservation. Mixed digit case, leading
     # zero and high bytes must survive both editors and binary SAVE.
-    from artifacts import export
     data = bytes.fromhex("00 48 31 c0 ff")
     command("create test 5")
     command("create packed 5")
     before = command("buffers", None)
     for value, reason in (
-        ("", "Unknown command or arguments. Try HELP"),
+        ("", "Unknown command or arguments. Try help"),
         ("4 8", "Expected hex byte pairs"), ("00 48 31 c", "Expected hex byte pairs"),
         ("00 48 31 Cg", "Expected hex byte pairs"), ("- ff", "Expected hex byte pairs"),
         ("00 -", "Expected hex byte pairs"), ("00 48 31 c0 ff 00", "Exceeds buffer capacity"),
@@ -178,13 +204,13 @@ def check_buffers(port, directory):
     command("run test - - - extra", "Too many arguments")
     listing(before)
     type_keys(port, "put test 00 48 ")
-    compare(port, directory / "put-draft.png", transcript, "PUT TEST 00 48 ")
+    compare(port, directory / "put-draft.png", transcript, "put test 00 48 ")
     command("put packed 004831C0ff")
-    compare(port, directory / "put-shared.png", transcript, "PUT TEST 00 48 ")
+    compare(port, directory / "put-shared.png", transcript, "put test 00 48 ")
     type_keys(port, "31 c0 fF\r")
     reply = port.until(b"*").decode()
     require(reply == "OK\r\n*", f"Lost spaced keyboard input: {reply!r}")
-    transcript += "PUT TEST 00 48 31 C0 FF\r\n" + reply
+    transcript += "put test 00 48 31 c0 fF\r\n" + reply
     for name in ("test", "packed"):
         command("put " + name + " aa bb", "Buffer is not empty")
         command("exam " + name + " 0", examination(0, data))

@@ -23,11 +23,11 @@ operations. A failure such as an unknown device prevents the later calls.
 | `prove_dma` | [Check device permissions](../../hal/docs/dma.md) on a fresh admin queue and stop the controller again. |
 | `protect_image` | Map the image, interrupt controllers and any [validated framebuffer](../../hal/docs/README.md#which-video-pages-are-safe). |
 | `route_console` | Route COM1 and, with firmware support, a mapped display and a responding keyboard, [PS/2 input](../../hal/docs/README.md#how-the-keyboard-wakes-the-cpu) to the waiting CPU. |
-| `monitor` | Hand the developer the console. The static `state` object holds the evidence for `STATUS`. |
+| `monitor` | Hand the developer the console. The static `state` object holds the evidence for `status`. |
 
 ## Follow a Process result
 
-[Process](../process.c) owns one Stage 0 slot. On `RUN`, the Monitor checks
+[Process](../process.c) owns one Stage 0 slot. On `run`, the Monitor checks
 the uploaded image and pins the named buffers. Process copies the code
 and writes only the supplied [stream grants](../../monitor/docs/program.md#choosing-streams)
 into the read-only launch page. It keeps the buffer identities, source
@@ -46,11 +46,11 @@ returns one [CPU event](../../hal/GLOSSARY.md).
 | Fault | Report an address only when the CPU supplied one. A fault at zero has an address. |
 
 A BREAK can arrive during a write. The port already saved the next
-instruction and encoded the confirmed byte count, so `CONT` cannot repeat
+instruction and encoded the confirmed byte count, so `cont` cannot repeat
 that write. Suspension removes the user mappings but keeps the launch
-page, stack, grants, cursor and pins. `REGS` sees a diagnostic copy.
+page, stack, grants, cursor and pins. `regs` sees a diagnostic copy.
 Process checks the slot, machine readiness and CPU safety again on
-`CONT`. An unsafe stop stays inspectable until `ABORT` clears the slot.
+`cont`. An unsafe stop stays inspectable until `abort` clears the slot.
 A refused launch leaves it alone.
 
 On completion Process copies each writer's failure flag before clearing
@@ -69,7 +69,7 @@ to compile Process for both CPUs. On Q35, `make native` exercises
 [the real entry path](../../hal/docs/user.md), [interrupted writes](../../tools/check_streams.py)
 and [driver retirement](../../tools/check_storage.py).
 
-## Read a line of MAP
+## Read a line of `map`
 
 A **frame** is one physical chunk of RAM. A **page** is the corresponding
 unit of address translation. Both are 4 KiB here. Firmware groups consecutive
@@ -98,11 +98,11 @@ counted twice.
 
 Use `make test-memory` to repeat the [host cases](../tests/test_memory.c)
 at zero, at 4 GiB and across separated banks, including reservations that
-cross firmware descriptor boundaries. Compare `MAP` and `STATUS` on the
+cross firmware descriptor boundaries. Compare `map` and `status` on the
 same guest. The ledger's free, image and retained page counts must sum to
 32,768. Boot-services exit alone releases no page for reuse here.
 
-For example, the first run included this line in `MAP`.
+For example, the first run included this line in `map`.
 
 ```text
 1  100000  31  F
@@ -112,7 +112,7 @@ All four fields are hexadecimal. Type 1 means loader code. The base is
 `0x100000` and the length is `0x31` frames. That is **49 frames**, or
 196 KiB, ending just before `0x131000`. The last field holds firmware
 attributes. The HAL decides native permissions separately. Compare the
-decimal image count in `STATUS` on the same boot.
+decimal image count in `status` on the same boot.
 
 Why is the image in RAM larger than the EFI file? The linker reserves
 space for data that starts at zero. The file describes how much to clear
@@ -131,7 +131,7 @@ driver](../../driver/docs/README.md). Each launch starts with a fresh
 register frame, a private stack and a read-only launch record. On a timer
 tick the [HAL](../../hal/docs/user.md) returns control to the kernel.
 A suspended program keeps its pages and buffer reservation. An exit,
-fault or ABORT releases the slot. The driver always finishes teardown
+fault or `abort` releases the slot. The driver always finishes teardown
 before the next launch and can never be continued from the prompt.
 
 ## Private object kinds
@@ -162,7 +162,7 @@ interfaces keep the kernel enum private.
   checks or invalidation failed. See the [negative boots](../../tools/docs/README.md#how-to-check-dma-isolation).
 
 A native `STOP` followed by reset differs from the controlled error returned
-by [`TEST FAIL`](../../monitor/docs/README.md#why-the-failure-is-useful).
+by [`test fail`](../../monitor/docs/README.md#why-the-failure-is-useful).
 Only the latter leaves a working prompt.
 
 Next, [follow a machine operation through the HAL](../../hal/docs/README.md).

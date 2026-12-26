@@ -14,16 +14,18 @@
 
 static void creation(void) {
     assert(buffer_free_bytes() == POOL_BYTES);
-    assert(!buffer_create("Source", "64k"));
-    assert(!buffer_create("OBJECT", "1M"));
+    assert(!buffer_create("source", "64k"));
+    assert(!buffer_create("SOURCE", "1M"));
     const size_t left = POOL_BYTES - 65536 - 1048576;
     assert(buffer_free_bytes() == left);
-    buffer_id source = buffer_find("sOuRcE");
+    buffer_id source = buffer_find("source"), other = buffer_find("SOURCE");
+    assert(source && other && source != other && !buffer_find("sOuRcE"));
     struct buffer_info info;
-    assert(source && buffer_describe(0, &info) && info.id == source);
-    assert(!strcmp(info.name, "SOURCE") && info.capacity == 65536);
+    assert(buffer_describe(0, &info) && info.id == source);
+    assert(!strcmp(info.name, "source") && info.capacity == 65536);
     assert(!info.length && info.state == EMPTY);
-    assert(buffer_describe(1, &info) && info.capacity == 1048576);
+    assert(buffer_describe(1, &info) && info.id == other);
+    assert(!strcmp(info.name, "SOURCE") && info.capacity == 1048576);
     assert(!buffer_describe(BUFFER_COUNT, &info));
     assert(buffer_create("source", "1"));
 
@@ -41,15 +43,17 @@ static void creation(void) {
         assert(!buffer_find("NEXT") && buffer_free_bytes() == left);
     }
     assert(buffer_find("source") == source && !buffer_describe(2, &info));
-    assert(!buffer_drop(source) && !buffer_drop(buffer_find("object")));
+    assert(!buffer_drop(source) && !buffer_find("source") && buffer_find("SOURCE") == other);
+    assert(!buffer_drop(other));
     assert(!buffer_create("ABCDEFGHIJKLMNOP", "0001"));
     assert(buffer_free_bytes() == POOL_BYTES - PAGE);
-    assert(!buffer_drop(buffer_find("abcdefghijklmnop")));
+    assert(!buffer_find("abcdefghijklmnop"));
+    assert(!buffer_drop(buffer_find("ABCDEFGHIJKLMNOP")));
 }
 
 static void lifetime(void) {
     assert(!buffer_create("A.1", "1"));
-    buffer_id old = buffer_find("a.1");
+    buffer_id old = buffer_find("A.1");
     uint8_t byte = 0xcc;
     assert(!buffer_read(old, 0, &byte) && byte == 0xcc);
     size_t length = 99;

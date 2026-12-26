@@ -18,7 +18,7 @@ The consumer design omits the monitor and its entry paths.
 - <a name="enter-bytes-by-hand"></a>[Enter hex pairs](docs/operator.md#enter-bytes-by-hand)
 - <a name="place-bytes-in-scratch"></a>[Copy a buffer into physical scratch](docs/operator.md#place-bytes-in-scratch)
 - <a name="patch-a-copy"></a>[Change one byte of the copy](docs/operator.md#patch-a-copy)
-- <a name="give-up-the-machine"></a>[Read the one-way handoff warning before using GO](docs/operator.md#give-up-the-machine)
+- <a name="give-up-the-machine"></a>[Read the one-way handoff warning before using go](docs/operator.md#give-up-the-machine)
 - <a name="examine-memory"></a>[Read a hex and ASCII dump](docs/operator.md#examine-memory)
 - <a name="transfer-host-files"></a>[Upload or export a file over COM1](docs/operator.md#transfer-host-files)
 - <a name="try-break-during-an-upload"></a>[Recover from a partial upload](docs/operator.md#try-break-during-an-upload)

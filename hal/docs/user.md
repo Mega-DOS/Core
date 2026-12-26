@@ -4,7 +4,7 @@
 
 [Startup order](../../microkernel/docs/README.md) · [Context map](../../CONTEXT-MAP.md)
 
-Type `TEST USER`. The guest prints `User CS 33  exit 51`. Both numbers
+Type `test user`. The guest prints `User CS 33  exit 51`. Both numbers
 describe the same selector. The processor saves it in hex on entry to
 the kernel. The five bytes in [the x64 fixture](../x86_64/execution.c)
 copy CS into AX and ask to exit with that value in decimal. The bottom
@@ -52,7 +52,7 @@ record. The kernel checks them against the flat user segments or the null
 slot before restoring them. On the pinned Nehalem CPU a user cannot set
 a separate FS or GS base. [The uploaded loop test](../../tools/check_program_image.py)
 marks all four selectors once, then reads them through QMP across ticks
-and a BREAK followed by CONT.
+and a BREAK followed by `cont`.
 [The build](../../tools/build.py) checks the pushes and pops in both directions.
 
 On return, [the x64 port](../x86_64/execution.c) translates the saved
@@ -62,7 +62,7 @@ Process checks the request. The port writes the answer into RAX, the
 count into R8 for counted calls and read bytes into RDX for reads. The
 original byte write preserves R8. The next entry starts after `int 81h`.
 
-Now type `TEST FAULT`. It asks the CPU to write a byte in the monitor's
+Now type `test fault`. It asks the CPU to write a byte in the monitor's
 scratch page. Fault 14 is a page fault. Error 7 combines protection,
 write and user bits. The port reads CR2 only for this
 vector. It marks the address as present even if CR2 is zero. The monitor keeps its
@@ -72,7 +72,7 @@ checks the actual RAM and walks the original page tables after return.
 
 ## Take the CPU back
 
-Run `TEST TIMER`. The loop increments RAX, compares a byte on its stack
+Run `test timer`. The loop increments RAX, compares a byte on its stack
 and branches back. It makes no service call. [user_slice](../protection.c)
 asks the [Q35 timer](../q35/timer.c) to arm the local APIC for one countdown before each entry. When it
 expires, vector 0x50 saves the exact interrupted context on the privilege
@@ -86,7 +86,7 @@ asks the port to change just the compared byte. The program reaches UD2,
 which deliberately raises fault 6. This fault carries no address.
 
 The next launch gets a clean stack. Only the HAL can restore the live
-frame. The Monitor [decodes a copy](../x86_64/diagnostics.h) for `REGS`.
+frame. The Monitor [decodes a copy](../x86_64/diagnostics.h) for `regs`.
 Try the [unsafe stack check](../../tools/check_program_image.py) in
-`make native`. It checks that a refused `CONT` leaves the same registers
-visible before `ABORT`.
+`make native`. It checks that a refused `cont` leaves the same registers
+visible before `abort`.

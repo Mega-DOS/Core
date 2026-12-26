@@ -30,18 +30,16 @@ size_t buffer_free_bytes(void) {
     return (POOL_PAGES - reserved) * PAGE;
 }
 
-static bool canonical(const char *input, char *name) {
+static bool valid_name(const char *input) {
     unsigned n = 0;
     for (; *input; ++input) {
         char c = *input;
-        if (c >= 'a' && c <= 'z') c -= 'a' - 'A';
-        bool letter = c >= 'A' && c <= 'Z';
+        bool letter = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
         bool extra = (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.';
         // Never truncate a name. Two different long names could collide.
         if (n == NAME_LIMIT || !(letter || (n && extra))) return false;
-        name[n++] = c;
+        ++n;
     }
-    name[n] = 0;
     return n != 0;
 }
 
@@ -78,8 +76,7 @@ static buffer_id lookup(const char *name) {
 }
 
 buffer_id buffer_find(const char *input) {
-    char name[NAME_LIMIT + 1];
-    return canonical(input, name) ? lookup(name) : 0;
+    return valid_name(input) ? lookup(input) : 0;
 }
 
 // Resolve the live ID on EVERY operation. A dropped ID can never address
@@ -107,10 +104,9 @@ static unsigned pages_for(size_t capacity) {
     return 1 + (capacity - 1) / PAGE;
 }
 
-const char *buffer_create(const char *input, const char *capacity) {
-    char name[NAME_LIMIT + 1];
+const char *buffer_create(const char *name, const char *capacity) {
     size_t bytes;
-    if (!canonical(input, name)) return "Invalid buffer name";
+    if (!valid_name(name)) return "Invalid buffer name";
     if (lookup(name)) return "Buffer already exists";
     if (!capacity_bytes(capacity, &bytes)) return "Invalid buffer capacity";
     if (bytes > buffer_free_bytes()) return "Not enough buffer RAM";
@@ -172,7 +168,7 @@ const char *buffer_export(buffer_id id, bool diagnostic, size_t *length) {
     if (s->info.state == IN_USE) return "Buffer in use";
     if (s->info.state == EMPTY) return "Buffer is empty";
     if (diagnostic && s->info.state != INCOMPLETE) return "DUMP requires incomplete output";
-    if (!diagnostic && s->info.state != COMPLETE) return "Incomplete output. Use DUMP";
+    if (!diagnostic && s->info.state != COMPLETE) return "Incomplete output. Use dump";
     *length = s->info.length;
     return NULL;
 }
@@ -225,7 +221,7 @@ const char *buffer_place(buffer_id id, uint8_t *page, uintptr_t origin, size_t *
     // origin. Even an address near UINTPTR_MAX must not wrap into RAM.
     uintptr_t base = (uintptr_t)page;
     if (origin < base || origin - base >= PAGE || bytes > PAGE - (origin - base))
-        return "Outside physical scratch. See STATUS";
+        return "Outside physical scratch. See status";
 
     // The sole command loop holds the source stable through the last
     // byte. Copy only its produced length, leaving both neighbors alone.

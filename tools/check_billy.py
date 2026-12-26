@@ -67,10 +67,10 @@ def check_placement(port):
         command(port, f"place {name}", "PLACE refused Buffer in use")
     command(port, "abort", "Output incomplete\r\nAborted")
     inventory = port.line(b"buffers")
-    outside = "Outside physical scratch. See STATUS"
+    outside = "Outside physical scratch. See status"
     for args, reason in (
         ("missing", "No such buffer"), ("idle", "Buffer is empty"),
-        ("zero", "No bytes to place"), ("cut", "Incomplete output. Use DUMP"),
+        ("zero", "No bytes to place"), ("cut", "Incomplete output. Use dump"),
         ("big", outside), (f"test {lo-1:x}", outside), (f"test {hi+1:x}", outside),
         (f"test {hi-1:x}", outside), ("test ffffffffffffffff", outside),
         ("test 10000000000000000", "Expected hexadecimal address"),
@@ -90,7 +90,7 @@ def check_patch(port, directory):
     ready = banner(port)
     status = port.line(b"status").decode()
     lo, hi = check_status(port, ready, status, video_bytes(port))
-    transcript = ready + "STATUS\r\n" + status
+    transcript = ready + "status\r\n" + status
     start = lo + 0x20
     target = start + 1
     original = b"\xb0\x41\xf4"
@@ -99,7 +99,7 @@ def check_patch(port, directory):
 
     def submit(line, response="OK"):
         nonlocal transcript
-        transcript += line.upper() + "\r\n" + command(port, line, response)
+        transcript += line + "\r\n" + command(port, line, response)
 
     submit("create test 16")
     submit("put test b0 41 f4")
@@ -115,17 +115,17 @@ def check_patch(port, directory):
     type_keys(port, edit + "\r")
     reply = port.until(b"*").decode()
     require(reply == f"Physical {target:X}  C1\r\n*", f"Keyboard patch failed: {reply!r}")
-    transcript += edit.upper() + "\r\n" + reply
+    transcript += edit + "\r\n" + reply
     compare(port, directory / "patch-keyboard.png", transcript)
     reply = port.line(f"am {start:x}".encode()).decode()
     require(reply == examination(start, patched.ljust(64, b"\0")) + "\r\n*", "Lost EXAM draft")
-    transcript += f"EXAM {start:X}\r\n" + reply
+    transcript += f"exam {start:x}\r\n" + reply
     submit("exam test 0", examination(0, original))
-    submit("peek test 1", "TEST +1  41")
+    submit("peek test 1", "test +1  41")
     compare(port, directory / "patch-serial.png", transcript)
     expected[0x20:0x23] = patched
     require(ram(port, lo, 4096) == expected, "Patch changed more than the selected byte")
-    require(f"{'TEST':16}{3:10}{16:10}  COMPLETE\r\n".encode() in port.line(b"buffers"),
+    require(f"{'test':16}{3:10}{16:10}  COMPLETE\r\n".encode() in port.line(b"buffers"),
             "Physical edit changed the source reservation")
     check_bytes(port, "test", original)
     check_status(port, ready, port.line(b"status").decode(), video_bytes(port))
@@ -144,7 +144,7 @@ def check_patch(port, directory):
     for address in (lo-1, hi+1, image, *apic_pages(port)):
         for verb in ("peek", "exam", "poke"):
             suffix = " 00" if verb == "poke" else ""
-            command(port, f"{verb} {address:x}{suffix}", "Outside physical scratch. See STATUS")
+            command(port, f"{verb} {address:x}{suffix}", "Outside physical scratch. See status")
     for byte in ("1g", "100"):
         command(port, f"poke {target:x} {byte}", "Expected hexadecimal address and byte")
     require(ram(port, lo, 4096) == expected, "Invalid edit changed scratch")
@@ -248,7 +248,7 @@ def demonstrate(port, directory, *, patch):
     reads = statistics(port)
 
     def submit(line, expected="OK"):
-        require(len(line) <= 79 and line == line.lower(), f"Invalid demo line {line!r}")
+        require(len(line) <= 79 and line.split()[0].islower(), f"Invalid demo line {line!r}")
         # Save the actual wire bytes in each direction. A final CR alone
         # leaves no LF queued for the new owner of the port.
         last = line.startswith("go ")
@@ -270,7 +270,7 @@ def demonstrate(port, directory, *, patch):
     line = "put test " + (original.hex() if patch else original.hex(" "))
     submit("create test 32")
     submit(line[:-1] + "g", "Expected hex byte pairs")
-    require(submit("buffers", None) == inventory(2097152 - 4096, ("TEST", 0, 32, "EMPTY")),
+    require(submit("buffers", None) == inventory(2097152 - 4096, ("test", 0, 32, "EMPTY")),
             "Malformed final byte consumed the reservation")
     submit(line)
     submit("exam test 0", examination(0, original))

@@ -5,7 +5,7 @@
 [Context map](../../CONTEXT-MAP.md) · [Previous · The command loop](../../monitor/docs/README.md)
 
 Run `make display` at the repository root. Open `.build/live.png`, type
-`HELP` at the serial prompt and look again. QEMU captured those pixels
+`help` at the serial prompt and look again. QEMU captured those pixels
 from the guest's video memory. The host supplies no font.
 
 ## Who owns the screen?
@@ -70,7 +70,7 @@ so its origin is (92, 108). Row 3 starts at y = 144. The dot at
 These are measured results. Both PCI windows are 16 MiB. The
 [guest test](../../tools/check_screen.py) reads the active VGA registers
 and PCI BARs through QMP, checks them against the screen dump and
-`STATUS`, and reads the first dot directly from video RAM. In both
+`status`, and reads the first dot directly from video RAM. In both
 captures its BGRx word was `0052F7CB`. The [page walk](../../tools/check_guest.py)
 independently counts the mapped pages through the last visible byte.
 
@@ -82,7 +82,7 @@ last column, the renderer waits for another printable character before
 wrapping. A following carriage return and line feed can then end the
 line without inserting a blank row.
 
-Try `MAP`. Every time a line scrolls off the top, `advance` clears
+Try `map`. Every time a line scrolls off the top, `advance` clears
 that line and reuses it at the bottom. The index `first` tells us
 which stored line belongs at the top now. Two arrays of 88 × 32 bytes
 cost 5,632 bytes together. One records the current text and accent

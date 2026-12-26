@@ -49,10 +49,10 @@ in hex. The [user layout](../../driver/docs/README.md) stays fixed while
 the physical addresses can move. No mapping includes the MSI-X pages.
 
 [vtd.c](../vtd.c) checks for an active unit, empty root and clear fault state.
-It clears five reserved image pages, each 4 KiB. Only READ receives all
+It clears five reserved image pages, each 4 KiB. Only `read` receives all
 five. Both identification fixtures use the admin pair and the answer
 page. The other two slots stay absent from the CPU and device maps.
-READ also receives five CPU-only report pages starting at `40207000`.
+`read` also receives five CPU-only report pages starting at `40207000`.
 They carry the request and copies of the header, requested sector and
 16 KiB entry array. Identify needs just the first page. None of the
 report frames can appear in a DMA slot. The HAL returns physical
@@ -89,8 +89,8 @@ ring 3. It walks the CPU and device page tables independently, matches
 the physical pages and checks the permissions. On the first run the host
 queues BREAK while the binding is live. The next timer tick stops the
 driver. The monitor reports vector 80 without an exit code and refuses
-`CONT`. On a second run the driver reaches the absent I/O queue and
-faults at `40204000`. For READ, QEMU slows the disposable disk so the host can
+`cont`. On a second run the driver reaches the absent I/O queue and
+faults at `40204000`. For `read`, QEMU slows the disposable disk so the host can
 pause the driver and check both additional I/O queue pages. The guest
 runs the same image and the host compares every byte of the sector.
 After every return the host checks the PCI command

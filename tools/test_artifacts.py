@@ -12,11 +12,11 @@ import re
 import threading
 import unittest
 
-from artifacts import ACK, BadWire, CHUNK, LIMIT, Refused, packets, read_frames, upload
+from artifacts import ACK, BadWire, CHUNK, LIMIT, Refused, file_command, packets, read_frames, upload
 
 
 class Link:
-    """A captured download. Only the receiver's ACKs travel the other way."""
+    """Replay monitor replies and capture the exact bytes sent by the host."""
 
     def __init__(self, data):
         self.data = BytesIO(data)
@@ -26,11 +26,33 @@ class Link:
     def take(self, count):
         return self.data.read(count)
 
+    def until(self, marker):
+        assert marker == b"\r\n"
+        return self.data.readline()
+
+    def expect(self, data):
+        assert self.take(len(data)) == data
+
     def write(self, data):
         self.sent.extend(data)
 
 
 class Files(unittest.TestCase):
+    def test_command_and_reply_have_different_spelling(self):
+        port = Link(b"READY LOAD FRAMES\r\n\x06\x06\x06*")
+        data = bytes(range(256))
+        upload(port, "Source.X", data, frames=True)
+        self.assertEqual(port.sent, b"load Source.X frames\r\n" + b"".join(packets(data)))
+        self.assertFalse(port.data.read())
+
+    def test_host_verbs_are_exact(self):
+        port = Link(b"")
+        for line in (":Load Src Ignore.bin", ":SAVE Src", ":Dump Src"):
+            self.assertEqual(file_command(port, line), "Unknown host command")
+        self.assertIsNone(file_command(port, "SAVE Src"))
+        self.assertEqual(file_command(port, "save Src"), "Use :save NAME PATH for a binary transfer")
+        self.assertFalse(port.sent)
+
     def test_trace(self):
         doc = Path(__file__).resolve().parents[1] / "monitor/serial-protocol.md"
         example = re.findall(r"^\| `([0-9A-F ]+)` \| `06` \|$", doc.read_text(), re.M)
@@ -49,7 +71,7 @@ class Files(unittest.TestCase):
             self.assertEqual(port.sent, ACK * (len(parts)-1))
 
     def test_damage_and_truncation(self):
-        wire = b"".join(packets(b"\x1c\x1d\x1e\x1f*DROP X\r\n"))
+        wire = b"".join(packets(b"\x1c\x1d\x1e\x1f*drop X\r\n"))
         for i in range(len(wire)):
             with self.assertRaises(BadWire):
                 read_frames(Link(wire[:i]))
@@ -69,7 +91,7 @@ class Files(unittest.TestCase):
         with self.assertRaises(Refused):
             upload(port, "A", bytes(LIMIT+1))
         with self.assertRaises(Refused):
-            upload(port, "A\rDROP B", b"")
+            upload(port, "A\rdrop B", b"")
         self.assertFalse(port.sent)
 
 

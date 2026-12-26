@@ -129,13 +129,13 @@ def check_dma(guest, base, vga, directory, banner_prefix):
         options.extend(["-trace", event])
     with guest(*base, extra=options) as port:
         ready = banner(port)
-        status = port.line(b"STATUS").decode()
+        status = port.line(b"status").decode()
         print(status)
         check_status(port, ready, status, video_bytes(port))
         sid = nvme_requester(port)
         answer, unit = check_memory(port, status)
-        compare(port, directory / "dma.png", ready + "STATUS\r\n" + status)
-        require(port.line(b"RUN DEMO") == b"RUN refused No such buffer\r\n*",
+        compare(port, directory / "dma.png", ready + "status\r\n" + status)
+        require(port.line(b"run DEMO") == b"RUN refused No such buffer\r\n*",
                 "DMA alone must never authorize a missing program")
     check_trace(trace.read_text(), answer, sid, unit)
 

@@ -65,7 +65,7 @@ class FrameExamples(unittest.TestCase):
                     decode(changed, len(payload))
 
     def test_counted_data_and_capacity(self):
-        payload = bytes(range(256)) + b"\r\n* GO FFFF\r\n"
+        payload = bytes(range(256)) + b"\r\n* go FFFF\r\n"
         raw = frame(payload)
         self.assertEqual(decode(raw, len(payload)), payload)
         with self.assertRaises(ValueError):

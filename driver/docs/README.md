@@ -4,9 +4,9 @@
 
 See the [storage terms](../GLOSSARY.md) and [publication rules](../../docs/adr/0002-boot-disk.md).
 
-Run `TEST NVME` on the default disposable Q35 guest. It should report
+Run `test nvme` on the default disposable Q35 guest. It should report
 serial MD0001 and namespace 1 should contain 135168 blocks of 512 bytes.
-Run `TEST DRIVERFAULT` and expect a fault at 40204000. Try `TEST NVME`
+Run `test driverfault` and expect a fault at 40204000. Try `test nvme`
 again. A second identification exercises a fresh launch after the fault.
 
 Start at [nvme_main](../nvme.c). The kernel enters user mode with a private
@@ -22,7 +22,7 @@ These hexadecimal addresses refer to two separate views of the same pages.
 | 40205000 | 20003000 | I/O completions |
 | 40206000 | 20004000 | Device answer |
 | 40207000 | | Private request and result |
-| 40208000–4020BFFF | | Extra private report space for READ |
+| 40208000–4020BFFF | | Extra private report space for `read` |
 
 The I/O queue pair is present only during a block read. Both identification
 tests leave those two slots empty in both address spaces. All report pages
@@ -85,9 +85,9 @@ Run `make native dma` for protected Q35 execution and confinement.
 
 ## Read a block
 
-Try `READ 1`. Its first eight bytes spell EFI PART in ASCII
-(`4546492050415254`). Try `READ 2048` for the start of the EFI partition.
-`READ 135168` should report a range error because counting begins at zero.
+Try `read 1`. Its first eight bytes spell EFI PART in ASCII
+(`4546492050415254`). Try `read 2048` for the start of the EFI partition.
+`read 135168` should report a range error because counting begins at zero.
 
 Mode 2 checks the requested address before creating I/O queues.
 An out-of-range request returns 2 after a clean shutdown with no media

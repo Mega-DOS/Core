@@ -245,21 +245,22 @@ class Console:
         # Only a host file command may start an export. A text terminal
         # cannot safely display arbitrary control bytes or find its prompt
         # by scanning the payload. Validate edits before sending the line.
+        if line == ":break":
+            return self.send_break()
         summary = file_command(self, line)
         if summary is not None:
             return (summary + "\r\n*").encode()
-        if line == ":break":
-            return self.send_break()
         if len(line) > 79 or any(not " " <= c <= "~" for c in line):
             return b"Host expects up to 79 printable ASCII characters\r\n*"
-        if line.upper().split()[:1] == ["GO"]:
+        verb = line.split()[:1]
+        if verb == ["go"]:
             # A single CR ends monitor input. The next byte on COM1
             # belongs to the destination or to the emergency STOP path.
             self.write(line.encode("ascii") + b"\r")
             return None
         # A running program has no prompt yet. Let both operator UIs
         # accept a physical BREAK while a spin owns the guest CPU.
-        if line.upper().split()[:1] in (["RUN"], ["CONT"]):
+        if verb in (["run"], ["cont"]):
             self.write(line.encode("ascii") + b"\r\n")
             reply = self.until(b"*", alternate=RUNNING)
             if reply == RUNNING and (self.buffer or select.select([self.reader], [], [], 0.05)[0]):
@@ -491,7 +492,7 @@ def main():
             # The demo already consumed the boot banner. Ask that same
             # guest for its inventory so the operator can work with the
             # surviving buffers on COM1 without opening a desktop window.
-            greeting = port.line(b"BUFFERS") if demonstration else port.ready()
+            greeting = port.line(b"buffers") if demonstration else port.ready()
             if args.keyboard:
                 from window import operate
                 return operate(port, greeting)
@@ -565,10 +566,10 @@ def check_alternate_storage(engine, image):
     with guest(*engine, disk, extra=extra, nvme_serial=serial, nvme_nsid=nsid,
                nvme_eui64=eui64) as port:
         banner(port)
-        status = port.line(b"STATUS").decode()
+        status = port.line(b"status").decode()
         answer, unit = check_memory(port, status, serial=serial)
         check_trace(trace.read_text(), answer, nvme_requester(port), unit)
-        path = re.search(rb"^Device path ([0-9A-F]+)\r$", port.line(b"MAP"), re.M)
+        path = re.search(rb"^Device path ([0-9A-F]+)\r$", port.line(b"map"), re.M)
         # The NVMe node stores a little-endian NSID followed by the exact
         # eight EUI bytes returned by Identify Namespace.
         node = bytes.fromhex("03 17 10 00") + nsid.to_bytes(4, "little") + eui64.to_bytes(8, "big")
@@ -622,7 +623,7 @@ def check_moved(base):
             options.extend(["-trace", event])
         with guest(*base, nvme_slot=slot, extra=options) as port:
             ready = banner(port)
-            status = port.line(b"STATUS").decode()
+            status = port.line(b"status").decode()
             video = video_bytes(port)
             sid = nvme_requester(port)
             require(sid == slot << 3 and pci_function(port, "VGA").requester == screen << 3,
@@ -636,11 +637,11 @@ def check_moved(base):
                 require(aperture[0] != ordinary[0] and aperture[1] > ordinary[1] and len(private) > 2,
                         "Expected an alternate NVMe BAR and larger MSI-X allocation")
                 print(f"BAR    alternate {aperture[0]:X} size {aperture[1]:X} private {len(private)}")
-            compare(port, BUILD / f"{name}.png", ready + "STATUS\r\n" + status)
+            compare(port, BUILD / f"{name}.png", ready + "status\r\n" + status)
             answer, unit = check_memory(port, status)
             # Capture just the native probe before any driver commands.
             check_trace(trace.read_text(), answer, sid, unit)
-            memory_map = port.line(b"MAP").decode()
+            memory_map = port.line(b"map").decode()
             from check_apic import check_routes
             check_routes(port, keyboard=True, memory_map=memory_map)
             require("UEFI type" in memory_map and "Device path " in memory_map, "Missing boot map")

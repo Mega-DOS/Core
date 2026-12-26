@@ -78,7 +78,7 @@ linked image. Then look under `.build/regression/`.
 | `virt.json` | Two fresh boots reported [native entry and a balanced memory ledger](../../boot/docs/README.md#armvirt-serial-checkpoint) on PL011. The invalid handoff produced only the refusal marker. Arm stops there. User execution, interrupts, independent NVMe reads, SMMU isolation and an interactive monitor remain open. |
 
 Both PC reports require the full `make test` guest suite, including
-protected execution, BREAK and CONT, DMA denial and revocation, driver
+protected execution, BREAK and `cont`, DMA denial and revocation, driver
 recovery, [sector comparisons](#how-to-check-native-reads) and replaced
 disk refusal. Inspect `boots.serial` and `boots.vga` for actual command
 replies, the ledger, ECAM and NVMe ranges. The VGA entry includes GOP
@@ -360,12 +360,12 @@ successful relaunch alone would miss stale permissions.
 on the disposable guest. The [program checks](../check_program_image.py)
 compare the two exported files byte for byte and save the verified console
 in `.build/diagnostics.png`. A short writer in either position exercises
-`DUMP`. A separate producer ignores a failed diagnostic write and exits zero.
+`dump`. A separate producer ignores a failed diagnostic write and exits zero.
 
 To inspect the grants while the program is still running, the checks
 use a loop with the same launch arguments. QMP reads RDX and the launch
 page through the active page tables, including unused slots after reuse.
-The checks interrupt that loop with BREAK and release it with ABORT.
+The checks interrupt that loop with BREAK and release it with `abort`.
 
 ## How to check a chain of tools
 
@@ -389,7 +389,7 @@ also compare the framebuffer with COM1 after a keyboard continuation.
 `make native` runs a negative boot without NX and a VGA boot with process
 tests, two interruptions of an uploaded loop and driver teardown checks.
 See `.build/process.png` and `.build/read.png`. The [host](../check_storage.py)
-compares every byte from `READ 0`, `READ 1`, `READ 2048` and `READ 135167` against
+compares every byte from `read 0`, `read 1`, `read 2048` and `read 135167` against
 the same in-memory disk used to start the guest. Each success transfers
 34 sectors of 512 bytes, covering the header, all 32 sectors of the
 partition array and the requested block. The independent alternate
@@ -414,7 +414,7 @@ moved requester for both the successful transfer and the denied writes.
 During a driver stop the host [walks the context table](../check_driver_dma.py)
 and requires exactly one present requester. The default slot has no
 grant after the move. Check the `PCI` lines after BREAK, native reads and
-GO. An extra NVMe function or a PCIe bridge must reset before the prompt.
+`go`. An extra NVMe function or a PCIe bridge must reset before the prompt.
 
 ## Change the NVMe register placement
 
@@ -460,7 +460,7 @@ retirement, VT-d register writes, translations or faults.
 Run `make test-apic` for [alternate wiring](../../hal/tests/test_madt.c)
 and [controller checks](../../hal/tests/test_apic.c). The [QMP checks](../check_apic.py)
 compare the firmware records with the guest page tables and the controllers
-at the prompt. Watch the active timer during a spinner, then check that GO
+at the prompt. Watch the active timer during a spinner, then check that `go`
 leaves every input masked with no pending vectors or countdown. The
 [stale tick check](../test_switch.py) also tests the assembly guard. In
 long mode, five hardware words, worst-case alignment and one saved RAX
@@ -473,7 +473,7 @@ machines can agree on one address while the host tests exercise others.
 
 The [host check](../check_dma.py) compares three observations.
 
-1. Read `STATUS` over COM1 and compare the framebuffer with that transcript.
+1. Read `status` over COM1 and compare the framebuffer with that transcript.
    See `.build/dma.png`.
 2. Through QMP, [find the remapper](../check_guest.py) by its
    `intel_iommu` memory region. Derive the two offsets from its registers
@@ -527,7 +527,7 @@ On the supported boot, [check_screen.py](../check_screen.py) reconstructs
 the text from the serial replies plus the submitted commands. It uses
 the same glyph definitions and independently computes positions, colors,
 scrolling and the cursor. Every RGB pixel must match at the initial prompt,
-before `MAP`, after it scrolls and after another `HELP`. The test saves all
+before `map`, after it scrolls and after another `help`. The test saves all
 four captures in `.build/` and checks the [first lit dot](../../display/docs/README.md#how-do-you-draw-a-star)
 directly in video memory. Both 1280 × 800 and 800 × 600 have independent
 [worked layouts](../../display/docs/README.md#how-do-you-draw-a-star).
@@ -540,7 +540,7 @@ and run `make test Q35_ARGS="--code $fw/edk2-x86_64-code.fd --vars $fw/edk2-i386
 
 Run `make artifacts Q35_ARGS=--serial` or `make recovery Q35_ARGS=--serial`.
 The checks still use the headless framebuffer. Once they pass, the runner
-requests `BUFFERS` over COM1 and leaves the same guest at the prompt.
+requests `buffers` over COM1 and leaves the same guest at the prompt.
 No graphical desktop is needed. Type `:quit` to exit.
 For a fresh serial guest with an empty inventory, run `make run`.
 
@@ -568,7 +568,7 @@ separate AppKit process. Its two pipes are private to the host.
   so the [PS/2 path](../keyboard.py) is shared with the headless tests.
 
 To check presentation, run `make keyboard` and look for the banner in
-the actual window. Type `HELP` there, then `STATUS` in the terminal.
+the actual window. Type `help` there, then `status` in the terminal.
 Both replies should appear in both places. A successful headless pixel
 comparison alone cannot detect a blank host window.
 
@@ -581,21 +581,24 @@ QEMU over the same private socket and reads the actual screen pixels
 back. It never draws a letter of its own. The terminal remains available
 for COM1 commands and the host controls `:break` and `:quit`.
 
-In the window, type `HELX`, Backspace, `P` and Return.
+In the window, type `HeLp`. The draft should show exactly those letters.
+Return gives `Unknown command or arguments. Try help`. Now type `helx`,
+Backspace, `p` and Return to get the command list.
 The host maps each printable character to a US key and optional Shift.
 QEMU's [input-send-event](https://www.qemu.org/docs/master/interop/qemu-qmp-ref.html#command-input-send-event)
 delivers presses and releases. The guest must handle the resulting
 [PS/2 interrupts](../../hal/docs/README.md#how-the-keyboard-wakes-the-cpu),
-select the right line buffer, erase the X and paint the P.
+select the right line buffer, erase the `x` and paint the `p`.
 
-The fifth boot in `make test` runs the [keyboard checks](../check_keyboard.py)
-without opening a window. Look at `.build/typo.png` and `.build/edited.png`
+`make test` runs the [keyboard checks](../check_keyboard.py)
+without opening a window. Look at `.build/case-draft.png` for `HeLp`.
+Compare `.build/typo.png` and `.build/edited.png`
 to see the change before Return. The test waits for the expected pixels
 because an unfinished line produces no serial reply. See `draft-scroll.png`
-for the local draft after `MAP` and `shared-replies.png` for the reverse
-case with a serial draft interrupted by local `HELP`. It also tries to
+for the local draft after `map` and `shared-replies.png` for the reverse
+case with a serial draft interrupted by local `help`. It also tries to
 assemble a scratch write from two different devices and reads guest
-memory directly to check the result. The [buffer checks](#how-to-check-buffer-storage) use boots six and seven.
+memory directly to check the result. The [buffer checks](#how-to-check-buffer-storage) follow on fresh boots.
 
 Run `make test-keys` for the [scan-code checks](../../hal/tests/test_keys.c)
 alone. These exercise modifier releases, extended keys, Pause and errors
@@ -607,24 +610,36 @@ Run `make test-buffers` for the [host tests](../../monitor/tests/test_buffers.c)
 They keep one page live while reusing every other page, read back the
 bytes and try an expired ID after reusing its name and storage.
 
-The sixth `make test` boot [operates the buffers](../check_buffers.py)
-from the keyboard and COM1. It saves `.build/buffers.png`. A temporary
-QEMU memory snapshot locates the actual five-byte result inside the image.
+`make test` [operates the buffers](../check_buffers.py) from the keyboard
+and COM1. `make regression` repeats the exercise with both OVMF pairs.
+Look for the `CASE` lines in `.build/regression/q35.log` and
+`.build/regression/q35-utm.log`. The screen capture is `.build/buffers.png`.
+
+| Input | Observation |
+| --- | --- |
+| Keyboard `create source 64K`, COM1 `create SOURCE 1M` | `buffers` lists two empty slots with capacities 65,536 and 1,048,576. Free RAM falls from 2,097,152 to 983,040 bytes. |
+| Keyboard `put source 42494c4c59`, COM1 `load SOURCE` with bytes `00` through `FF` | Both are `COMPLETE`. Keyboard `peek SOURCE fF` gives `SOURCE +FF  FF`. The five bytes in `source` still spell `BILLY`. |
+| `create source 64K` again, then `create bad 17592186044417M` | `Buffer already exists`, then `Invalid buffer capacity`. After each refusal the entire `buffers` reply matches, including free RAM. |
+| `DROP source`, `DrOp SOURCE`, `load source FRAMES`, `drop Source` | The first three fail as unknown commands or arguments. The last reports `No such buffer`. Neither reservation changes. |
+| COM1 `save source frames`, then `save SOURCE frames` | Host files match `BILLY` and all 256 byte values respectively. The host uses unrelated filenames so its own case rules cannot merge them. |
+| `drop source`, `peek SOURCE FF`, `peek source 0` | Free RAM rises to 1,048,576 bytes. The first read still gives `FF`. The second reports `No such buffer`. |
+
+A temporary QEMU memory snapshot locates the five-byte result inside the image.
 The test checks that physical writes to that address fail, then drops
 the buffer and reads the released pages back as zeroes. It leaves another
-buffer live when QEMU exits. The seventh boot starts a fresh guest
+buffer live when QEMU exits. The next boot starts a fresh guest
 without the i8042 controller and verifies an empty inventory, the full
 2 MiB pool, serial control and VGA output.
 
-### How to check EXAM
+### How to check `exam`
 
-The buffer boot also compares [`EXAM`](../../monitor/docs/operator.md#examine-memory)
+The buffer boot also compares [`exam`](../../monitor/docs/operator.md#examine-memory)
 with known bytes and saves `.build/exam-scratch.png`. It checks the final
 scratch byte and both invalid neighboring addresses. The [artifact
 boot](../check_artifacts.py) saves `.build/exam.png` after displaying
 a page crossing, an interrupted prefix and the boot image. Both compare
 the text on COM1 and the actual framebuffer. Look for the literal star
-in `EXAM ALL 2A` and the separate prompt after the last row.
+in `exam ALL 2A` and the separate prompt after the last row.
 
 ## How to replace a broken connection
 
@@ -633,7 +648,7 @@ cuts an upload after five bytes, damages a frame delimiter, sends a wrong
 checksum and attempts ten bytes into nine. It also submits a bad first
 byte on a replacement link. Every failed upload must remain incomplete.
 Compare `.build/interrupted.png` with `.build/recovery.png`. The host
-checks scratch memory before and after the same `POKE` on either side of
+checks scratch memory before and after the same `poke` on either side of
 recovery. It also checks a payload containing all 256 values in RAM.
 
 Follow [`Console.reset_link`](../q35.py). The sender stops and the
@@ -672,7 +687,7 @@ save `.build/round-trip.png` and `.build/artifacts.png`.
 Follow [`file_command`](../artifacts.py) from the [operator example](../../monitor/docs/operator.md#transfer-host-files).
 The host checks the name and handles paths itself. Its largest input is
 the guest's entire 2 MiB pool. Reading one extra byte detects an oversized
-file before issuing `LOAD`. The [guest](../../monitor/docs/README.md#follow-a-file-through-com1)
+file before issuing `load`. The [guest](../../monitor/docs/README.md#follow-a-file-through-com1)
 also checks the exact reservation. The Python client and guest implement
 the checksums independently.
 

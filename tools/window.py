@@ -16,6 +16,7 @@ import subprocess
 import sys
 import time
 
+from artifacts import FILE_COMMANDS
 from keyboard import type_keys
 from screen import capture
 
@@ -149,7 +150,7 @@ class Window:
             self.port.expect(b"\x15")
             self.port.recover()
             reply = b"INCOMPLETE  COM1 recovered\r\n*"
-        elif line.lstrip().lower().startswith((":load", ":save", ":dump")):
+        elif (words := line.split(maxsplit=1)) and words[0] in FILE_COMMANDS:
             self.port.cancel.clear()
             self.job = self.worker.submit(self.port.operator, line)
             self.view.busy(True)

@@ -142,7 +142,7 @@ def check_screen(port, directory, supported):
         require(dot == 0x0052f7cb, f"First star pixel in video RAM was {dot:08X}")
     help_text = port.line(b"helx\bp").decode()
     require(help_text == HELP, "Bad HELP with VGA present")
-    status = port.line(b"STATUS").decode()
+    status = port.line(b"status").decode()
     check_status(port, ready, status, mode.visible_bytes if supported else 0)
     if supported:
         require(f"GOP {base:X}  {width}x{height}  stride {stride}  BGRx\r\n" in status,
@@ -152,19 +152,19 @@ def check_screen(port, directory, supported):
         print("Unrecognized VGA size, no video pages, COM1 works")
         return
 
-    registers = port.line(b"REGS").decode()
-    failure = port.line(b"TEST FAIL").decode()
+    registers = port.line(b"regs").decode()
+    failure = port.line(b"test fail").decode()
     require(registers.startswith("Monitor  CS 8") and failure == "FAIL  expected test failure\r\n*",
             "Unexpected register or stream reply")
-    transcript = (ready + "HELP\r\n" + help_text + "STATUS\r\n" + status
-                  + "REGS\r\n" + registers + "TEST FAIL\r\n" + failure)
+    transcript = (ready + "help\r\n" + help_text + "status\r\n" + status
+                  + "regs\r\n" + registers + "test fail\r\n" + failure)
     compare(port, directory / "monitor.png", transcript)
-    regions = port.line(b"MAP").decode()
+    regions = port.line(b"map").decode()
     require(regions.count("\r\n") > 32, "MAP did not force a scroll")
-    transcript += "MAP\r\n" + regions
+    transcript += "map\r\n" + regions
     compare(port, directory / "scroll.png", transcript)
-    require(port.line(b"HELP").decode() == HELP, "Lost serial input after scroll")
-    compare(port, directory / "after-scroll.png", transcript + "HELP\r\n" + HELP)
+    require(port.line(b"help").decode() == HELP, "Lost serial input after scroll")
+    compare(port, directory / "after-scroll.png", transcript + "help\r\n" + HELP)
     return dict(boot_record(port, ready, status, help_text, regions), gop=mode._asdict(),
                 framebuffer=region_range(port, "vga.vram"))
 

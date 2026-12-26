@@ -11,15 +11,15 @@ import time
 from typing import NamedTuple
 from uuid import UUID
 
-HELP = ("HELP  TEST FAIL  TEST USER  TEST FAULT  TEST TIMER  STATUS  REGS  MAP\r\n"
-        "PEEK address  POKE address byte  (hex, physical scratch in STATUS)\r\n"
-        "EXAM address  EXAM name offset  (hex, up to 64 bytes)  PLACE name [address]\r\n"
-        "GO address  (hex, scratch, privileged, no return or BREAK)\r\n"
-        "CREATE name size  BUFFERS  DROP name  (decimal bytes, K or M)\r\n"
-        "PUT name 48 31 C0  (or 4831C0, - for zero bytes)  PEEK name offset\r\n"
-        "TEST NVME  TEST DRIVERFAULT  READ block  (decimal, 512 bytes)\r\n"
-        "RUN name [input [output [log]]]  (- omits a stream)  REGS  CONT  ABORT  BREAK suspends\r\n"
-        "LOAD / SAVE / DUMP name [FRAMES]  (binary COM1)\r\n*")
+HELP = ("help  test fail  test user  test fault  test timer  status  regs  map\r\n"
+        "peek address  poke address byte  (hex, physical scratch in status)\r\n"
+        "exam address  exam name offset  (hex, up to 64 bytes)  place name [address]\r\n"
+        "go address  (hex, scratch, privileged, no return or BREAK)\r\n"
+        "create name size  buffers  drop name  (decimal bytes, K or M)\r\n"
+        "put name 48 31 C0  (or 4831C0, - for zero bytes)  peek name offset\r\n"
+        "test nvme  test driverfault  read block  (decimal, 512 bytes)\r\n"
+        "run name [input [output [log]]]  (- omits a stream)  regs  cont  abort  BREAK suspends\r\n"
+        "load / save / dump name [frames]  (binary COM1)\r\n*")
 
 
 def require(ok, message):
@@ -249,10 +249,10 @@ def check(port, output):
             require(result == expected, f"{command!r} expected {expected!r}, got {result!r}")
         return result
 
-    help_reply = exchange("HELP", HELP)
-    exchange("TEST FAIL", "FAIL  expected test failure\r\n*")
-    exchange("HELP", HELP)
-    status = exchange("STATUS")
+    help_reply = exchange("help", HELP)
+    exchange("test fail", "FAIL  expected test failure\r\n*")
+    exchange("help", HELP)
+    status = exchange("status")
     lo, hi = check_status(port, ready, status)
     registers = exchange("regs")
     require(registers.startswith("Monitor  CS 8  RSP "), "Register access")
@@ -261,7 +261,7 @@ def check(port, output):
             and int(sample[2], 16) & 0x20100800 == 0x20100800
             and 32 <= int(sample[3]) <= 52 and int(sample[4]) == 64,
             "Missing reference CPU features, physical width or cache-line evidence")
-    boot = exchange("MAP")
+    boot = exchange("map")
     disk, device, file, header, *regions = boot[:-3].split("\r\n")
     require(disk.endswith(UUID("220ca03b-e151-46ab-9a6b-9a2f752d2d99").bytes_le.hex().upper())
             and UUID("621face0-e982-46fa-8695-06b32c278c5d").bytes_le.hex().upper() in device
@@ -277,19 +277,19 @@ def check(port, output):
         exchange(f"peek {address:x}", f"Physical {address:X}  A5\r\n*")
         require(physical(port, address, "b") == [0xa5], "RAM write missing")
     for address in (lo - 1, hi + 1, *apic_pages(port)):
-        exchange(f"POKE {address:X} 20", "Outside physical scratch. See STATUS\r\n*")
-    exchange(f"POKE {lo:X} 100", "Expected hexadecimal address and byte\r\n*")
-    exchange(f"PEEK 10000000000{lo:06X}", "Expected hexadecimal address and byte\r\n*")
+        exchange(f"poke {address:X} 20", "Outside physical scratch. See status\r\n*")
+    exchange(f"poke {lo:X} 100", "Expected hexadecimal address and byte\r\n*")
+    exchange(f"peek 10000000000{lo:06X}", "Expected hexadecimal address and byte\r\n*")
     exchange("run demo", "RUN refused No such buffer\r\n*")
-    exchange("H\0ELP", "Invalid command line\r\n*")
-    exchange(" " * 80 + "HELP", "Invalid command line\r\n*")
+    exchange("h\0elp", "Invalid command line\r\n*")
+    exchange(" " * 80 + "help", "Invalid command line\r\n*")
     exchange("helx\bp", HELP)
     print("host    BREAK during a partial line")
-    port.write(b"TE")
+    port.write(b"te")
     time.sleep(0.02)
     serial["break"] = port.send_break().decode()
     require(serial["break"] == "BREAK\r\n*", "No guest BREAK")
-    exchange("ST FAIL", "Unknown command or arguments. Try HELP\r\n*")
+    exchange("st fail", "Unknown command or arguments. Try help\r\n*")
     exchange("help", HELP)
     # A hardware entry on an independent emergency stack must actually
     # reach the stop path, even after the firmware mapping has gone away.

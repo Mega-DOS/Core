@@ -128,7 +128,7 @@ static bool scratch_offset(uintptr_t pa, uintptr_t *offset) {
     // No operator-supplied address is ever dereferenced directly.
     *offset = pa - (uintptr_t)scratch;
     if (*offset < sizeof scratch) return true;
-    text("Outside physical scratch. See STATUS\r\n");
+    text("Outside physical scratch. See status\r\n");
     return false;
 }
 
@@ -281,13 +281,13 @@ static void test_failure(void) {
 }
 
 static void transfer(struct line *editor, const char *op, const char *name, bool frames) {
+    bool load = equal(op, "load"), diagnostic = equal(op, "dump");
     if (editor != &lines[COM1]) {
-        text(op);
+        text(load ? "LOAD" : diagnostic ? "DUMP" : "SAVE");
         text(" requires binary COM1\r\n");
         return;
     }
     buffer_id id = buffer_find(name);
-    bool load = equal(op, "LOAD"), diagnostic = equal(op, "DUMP");
     size_t length = 0;
     // Check state before sending a READY line or reserving the editors.
     // Every export uses the exact produced length, never the page charge.
@@ -472,14 +472,14 @@ static void command(struct line *editor, const struct handoff *boot, const struc
         if (*line == ' ') { ++line; continue; }
         // PUT consumes the whole remaining value. Preserve spaces so
         // the byte parser can distinguish "48 31" from "4 831".
-        if (count == 2 && equal(word[0], "PUT")) {
+        if (count == 2 && equal(word[0], "put")) {
             buffer_result(put_hex(buffer_find(word[1]), line));
             return;
         }
         // Even surplus arguments commit a recognized GO. Never route
         // this command through a recoverable syntax error or RUN.
-        if (count == 2 && equal(word[0], "GO")) stop("GO entry");
-        if (count == 5 || (count == 3 && !equal(word[0], "RUN"))) {
+        if (count == 2 && equal(word[0], "go")) stop("GO entry");
+        if (count == 5 || (count == 3 && !equal(word[0], "run"))) {
             text("Too many arguments\r\n");
             return;
         }
@@ -489,7 +489,7 @@ static void command(struct line *editor, const struct handoff *boot, const struc
     }
     if (!count) return;
     const char *op = word[0];
-    if (equal(op, "GO")) {
+    if (equal(op, "go")) {
         uintptr_t entry;
         if (count != 2 || !parse_hex(word[1], &entry)) stop("GO entry");
         // A suspended process has already lost its CPU and device views.
@@ -497,26 +497,26 @@ static void command(struct line *editor, const struct handoff *boot, const struc
         process_abort();
         raw_handoff(state, (uintptr_t)scratch, entry);
     }
-    if (count == 1 && equal(op, "HELP")) {
-        text("HELP  TEST FAIL  TEST USER  TEST FAULT  TEST TIMER  STATUS  REGS  MAP\r\n"
-             "PEEK address  POKE address byte  (hex, physical scratch in STATUS)\r\n"
-             "EXAM address  EXAM name offset  (hex, up to 64 bytes)  PLACE name [address]\r\n"
-             "GO address  (hex, scratch, privileged, no return or BREAK)\r\n"
-             "CREATE name size  BUFFERS  DROP name  (decimal bytes, K or M)\r\n"
-             "PUT name 48 31 C0  (or 4831C0, - for zero bytes)  PEEK name offset\r\n"
-             "TEST NVME  TEST DRIVERFAULT  READ block  (decimal, 512 bytes)\r\n"
-             "RUN name [input [output [log]]]  (- omits a stream)  REGS  CONT  ABORT  BREAK suspends\r\n"
-             "LOAD / SAVE / DUMP name [FRAMES]  (binary COM1)\r\n");
-    } else if (count == 2 && equal(op, "TEST") && equal(word[1], "FAIL")) test_failure();
-    else if (count == 2 && equal(op, "TEST") && equal(word[1], "USER"))
+    if (count == 1 && equal(op, "help")) {
+        text("help  test fail  test user  test fault  test timer  status  regs  map\r\n"
+             "peek address  poke address byte  (hex, physical scratch in status)\r\n"
+             "exam address  exam name offset  (hex, up to 64 bytes)  place name [address]\r\n"
+             "go address  (hex, scratch, privileged, no return or BREAK)\r\n"
+             "create name size  buffers  drop name  (decimal bytes, K or M)\r\n"
+             "put name 48 31 C0  (or 4831C0, - for zero bytes)  peek name offset\r\n"
+             "test nvme  test driverfault  read block  (decimal, 512 bytes)\r\n"
+             "run name [input [output [log]]]  (- omits a stream)  regs  cont  abort  BREAK suspends\r\n"
+             "load / save / dump name [frames]  (binary COM1)\r\n");
+    } else if (count == 2 && equal(op, "test") && equal(word[1], "fail")) test_failure();
+    else if (count == 2 && equal(op, "test") && equal(word[1], "user"))
         result(process_test(state, SIMPLE, (uintptr_t)scratch));
-    else if (count == 2 && equal(op, "TEST") && equal(word[1], "FAULT"))
+    else if (count == 2 && equal(op, "test") && equal(word[1], "fault"))
         result(process_test(state, DENIED, (uintptr_t)scratch));
-    else if (count == 2 && equal(op, "TEST") && equal(word[1], "TIMER"))
+    else if (count == 2 && equal(op, "test") && equal(word[1], "timer"))
         result(process_test(state, SPINNER, (uintptr_t)scratch));
-    else if (count == 2 && equal(op, "TEST") && equal(word[1], "NVME")) storage(state, boot, NVME_IDENTIFY, 0);
-    else if (count == 2 && equal(op, "TEST") && equal(word[1], "DRIVERFAULT")) storage(state, boot, NVME_FAULT_PROBE, 0);
-    else if (count == 2 && equal(op, "READ")) {
+    else if (count == 2 && equal(op, "test") && equal(word[1], "nvme")) storage(state, boot, NVME_IDENTIFY, 0);
+    else if (count == 2 && equal(op, "test") && equal(word[1], "driverfault")) storage(state, boot, NVME_FAULT_PROBE, 0);
+    else if (count == 2 && equal(op, "read")) {
         uint64_t lba = 0;
         for (const char *p = word[1]; *p; ++p) {
             unsigned d = (unsigned)(*p - '0');
@@ -528,33 +528,33 @@ static void command(struct line *editor, const struct handoff *boot, const struc
         }
         storage(state, boot, NVME_READ_BLOCK, lba);
     }
-    else if (count == 1 && equal(op, "STATUS")) report(boot, state);
-    else if (count == 1 && equal(op, "REGS")) registers(state);
-    else if (count == 1 && equal(op, "MAP")) memory_map(boot);
-    else if (count == 3 && equal(op, "CREATE")) buffer_result(buffer_create(word[1], word[2]));
-    else if (count == 1 && equal(op, "BUFFERS")) inventory();
-    else if (count == 2 && equal(op, "DROP")) buffer_result(buffer_drop(buffer_find(word[1])));
-    else if ((count == 2 || (count == 3 && equal(word[2], "FRAMES"))) &&
-             (equal(op, "LOAD") || equal(op, "SAVE") || equal(op, "DUMP")))
+    else if (count == 1 && equal(op, "status")) report(boot, state);
+    else if (count == 1 && equal(op, "regs")) registers(state);
+    else if (count == 1 && equal(op, "map")) memory_map(boot);
+    else if (count == 3 && equal(op, "create")) buffer_result(buffer_create(word[1], word[2]));
+    else if (count == 1 && equal(op, "buffers")) inventory();
+    else if (count == 2 && equal(op, "drop")) buffer_result(buffer_drop(buffer_find(word[1])));
+    else if ((count == 2 || (count == 3 && equal(word[2], "frames"))) &&
+             (equal(op, "load") || equal(op, "save") || equal(op, "dump")))
         transfer(editor, op, word[1], count == 3);
-    else if ((count == 2 || count == 3) && equal(op, "PLACE"))
+    else if ((count == 2 || count == 3) && equal(op, "place"))
         place(word[1], count == 3 ? word[2] : NULL);
-    else if (count == 2 && equal(op, "EXAM")) examine(NULL, word[1]);
-    else if (count == 3 && equal(op, "EXAM")) examine(word[1], word[2]);
-    else if (count == 3 && equal(op, "PEEK")) peek_buffer(word[1], word[2]);
-    else if (count == 2 && equal(op, "PEEK")) memory(word[1], NULL);
-    else if (count == 3 && equal(op, "POKE")) memory(word[1], word[2]);
-    else if (count >= 2 && equal(op, "RUN")) {
+    else if (count == 2 && equal(op, "exam")) examine(NULL, word[1]);
+    else if (count == 3 && equal(op, "exam")) examine(word[1], word[2]);
+    else if (count == 3 && equal(op, "peek")) peek_buffer(word[1], word[2]);
+    else if (count == 2 && equal(op, "peek")) memory(word[1], NULL);
+    else if (count == 3 && equal(op, "poke")) memory(word[1], word[2]);
+    else if (count >= 2 && equal(op, "run")) {
         for (unsigned i = 2; i < 5; ++i)
             if (i >= count || equal(word[i], "-")) word[i] = NULL;
         run(state, word[1], word[2], word[3], word[4]);
-    } else if (count == 1 && equal(op, "CONT")) run(state, NULL, NULL, NULL, NULL);
-    else if (count == 1 && equal(op, "ABORT")) {
+    } else if (count == 1 && equal(op, "cont")) run(state, NULL, NULL, NULL, NULL);
+    else if (count == 1 && equal(op, "abort")) {
         if (!process_abort()) { text("No suspended process\r\n"); return; }
         release_program((struct process_result){.outcome = FAULTED});
         text("Aborted\r\n");
     }
-    else text("Unknown command or arguments. Try HELP\r\n");
+    else text("Unknown command or arguments. Try help\r\n");
 }
 
 static void edit(struct line *line, int byte) {
@@ -565,7 +565,7 @@ static void edit(struct line *line, int byte) {
         // command. Backspace must never make a plausible suffix runnable.
         line->invalid = true;
     } else {
-        line->data[line->used++] = byte >= 'a' && byte <= 'z' ? byte - 32 : byte;
+        line->data[line->used++] = byte;
     }
 }
 

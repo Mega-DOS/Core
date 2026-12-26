@@ -97,7 +97,7 @@ On disposable x86-64 Q35 with 128 MiB, QEMU 10.0.12 and OVMF, the
 three-byte artifact and two-byte log case produced this COM1 exchange.
 
 ```text
-*RUN PRODUCER PLAN BIN LOG
+*run PRODUCER PLAN BIN LOG
 Running
 Diagnostics incomplete
 User CS 33  exit 0

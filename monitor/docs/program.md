@@ -2,7 +2,7 @@
 
 *Co-authored by Mega-DOS contributors and OpenAI Codex.*
 
-`RUN name [input [output [log]]]` reads a complete program image from
+`run name [input [output [log]]]` reads a complete program image from
 a named monitor buffer and validates the entire image before execution. [The microkernel](../../microkernel/process.c) owns the
 private pages and grants. [The HAL](../../hal/docs/user.md) owns the saved
 CPU state and controls entry.
@@ -13,12 +13,12 @@ The [target interface](../target.h) binds directly to the selected port.
 The [x64 implementation](../../hal/x86_64/presentation.c) supplies the PE
 machine, native subsystem, fixed base, text offset and entry alignment.
 The [parser](../program.c) checks these alongside the shared bounds before
-`RUN` pins anything. A port must also provide a working user entry ABI.
+`run` pins anything. A port must also provide a working user entry ABI.
 An ARM64 machine field alone cannot enable execution.
 
-`REGS` displays a copy when a program is stopped. Only Process can
-authorize `CONT`. The [Q35 report](../../hal/q35/evidence.c) uses saved
-controller and VT-d results for `STATUS`. It never restarts a device.
+`regs` displays a copy when a program is stopped. Only Process can
+authorize `cont`. The [Q35 report](../../hal/q35/evidence.c) uses saved
+controller and VT-d results for `status`. It never restarts a device.
 The monitor still owns command spelling, both drafts, grants and the
 [completion rules](#which-result-can-another-tool-use).
 
@@ -115,17 +115,17 @@ Generate the examples with `python3 -B tools/program.py .build`. Start
 `make run` and enter these commands. The host handles the two colon commands.
 
 ```text
-CREATE HELLO 4K
+create HELLO 4K
 :load HELLO .build/HELLO.EXE
-CREATE DEST 4K
-RUN HELLO - DEST
-EXAM DEST 0
+create DEST 4K
+run HELLO - DEST
+exam DEST 0
 :save DEST .build/hello.txt
 ```
 
 The dash leaves input absent. The program writes exactly `Hello, Mega-DOS!`
 (16 bytes, no newline). Choose a fresh host filename for each export.
-A second run needs another empty destination. Bare `RUN HELLO` exits 1
+A second run needs another empty destination. Bare `run HELLO` exits 1
 because it received no output grant.
 
 HELLO scans the launch record for role 2 and reads its local handle.
@@ -147,19 +147,19 @@ Generate the examples as above. In a fresh monitor session, give MIX
 three bytes of output space and five bytes for its diagnostic message.
 
 ```text
-CREATE MIX 4K
+create MIX 4K
 :load MIX .build/MIX.EXE
-CREATE BIN 3
-CREATE LOG 5
-RUN MIX - BIN LOG
-EXAM BIN 0
-EXAM LOG 0
+create BIN 3
+create LOG 5
+run MIX - BIN LOG
+exam BIN 0
+exam LOG 0
 :save BIN .build/mix.bin
 :save LOG .build/mix.log
 ```
 
 The Monitor checks both reservations before starting either writer. Each
-name must identify a different empty buffer. The two `EXAM` commands show
+name must identify a different empty buffer. The two `exam` commands show
 what the program wrote, even though it switched streams between bytes.
 
 | Buffer | Bytes in hex | Meaning |
@@ -168,7 +168,7 @@ what the program wrote, even though it switched streams between bytes.
 | LOG | `52 75 6E 0D 0A` | The word `Run` followed by CR and LF |
 
 Neither stream prints to the console. Both consoles show the Monitor's
-ordinary launch and exit messages. A completed LOG uses `SAVE` just like
+ordinary launch and exit messages. A completed LOG uses `save` just like
 a completed BIN. Each export ends at that buffer's own produced length.
 
 ### How MIX chooses a stream
@@ -184,10 +184,10 @@ upper half of RCX. MIX exits 1 if either writer is missing or a write fails.
 After the successful example, try a one-byte log.
 
 ```text
-CREATE NEXT 3
-CREATE SHORT 1
-RUN MIX - NEXT SHORT
-EXAM SHORT 0
+create NEXT 3
+create SHORT 1
+run MIX - NEXT SHORT
+exam SHORT 0
 :dump SHORT .build/short
 ```
 

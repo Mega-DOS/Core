@@ -23,7 +23,8 @@ struct buffer_info {
 };
 
 // Return NULL on success or a short operator diagnostic on failure.
-// Creation accepts decimal bytes with an optional binary K or M suffix.
+// Names match exact ASCII bytes. Capacities take decimal bytes with an
+// optional binary K or M suffix in either case.
 const char *buffer_create(const char *name, const char *capacity);
 const char *buffer_drop(buffer_id id);
 buffer_id buffer_find(const char *name);

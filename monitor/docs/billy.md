@@ -10,7 +10,7 @@ line. You need no guest compiler, executable upload or disk write.
 **Use only a disposable Q35 guest.** Start each run with
 [`make run`](../../README.md#run-the-monitor). Wait for `*`, type
 `status` and read the **Physical scratch** range. The captures below use
-`36E000-36EFFF`. Substitute your own addresses. All addresses and byte
+`37D000-37DFFF`. Substitute your own addresses. All addresses and byte
 values are hexadecimal. Buffer sizes and lengths are decimal.
 
 **Enter on `go` gives up the machine.** Check your bytes first. Even a bad
@@ -39,39 +39,41 @@ buffers
 put test 66 ba f8 03 b0 42 ee b0 49 ee b0 4c ee ee b0 59 ee f4
 exam test 0
 place test
-exam 36e000
-go 36e000
+exam 37d000
+go 37d000
 ```
 
 <details>
 <summary>Guest COM1 from the native banner through the last monitor prompt</summary>
 
 ```text
-MEGA-DOS MACHINE MONITOR 0.1  x86-64  79452 KiB conventional
+MEGA-DOS MACHINE MONITOR 0.1  x86-64  79392 KiB conventional
 4 KiB scratch  COM1  BREAK armed
-*Q35  RAM pages 32768  conventional 19863  image 626  retained 12279
-CR3 13B000  tables 8  stack 16384  COM1 IRQs 6
+*Q35  RAM pages 32768  conventional 19848  image 641  retained 12279
+CR3 13E000  tables 8  stack 16384  COM1 IRQs 6
+PCIe ECAM E0000000  bytes 10000000
 NVMe BAR 800000000  CC 460001 -> 0  PCI 7 -> 403
-VT-d root 157000  requester 8  RAM mappings cleared
-Identify MD0001  allowed write 123000
-Outside buffer 124000  fault 80FFFF0500000008  4 KiB intact
-After revoke   123000  fault 80FFFF0500000008  4 KiB intact
-UEFI BootCurrent 2  image 100000  map entries 92
-Physical scratch 36E000-36EFFF
+VT-d unit FED90000  IOTLB F8  fault 220
+VT-d root 161000  requester 8  RAM mappings cleared
+Identify MD0001  allowed write 126000
+Outside buffer 127000  fault 80FFFF0500000008  4 KiB intact
+After revoke   126000  fault 80FFFF0500000008  4 KiB intact
+UEFI BootCurrent 2  image 100000  map entries 90
+Physical scratch 37D000-37DFFF
 Buffer RAM 2097152 / 2097152 bytes free in image (4 KiB pages)
 *OK
 *Expected hex byte pairs
 *NAME                LENGTH  CAPACITY  STATE
-TEST                     0        32  EMPTY
+test                     0        32  EMPTY
 Buffer RAM 2093056 / 2097152 bytes free in image (4 KiB pages)
 *OK
 *00000000  66 BA F8 03 B0 42 EE B0  49 EE B0 4C EE EE B0 59  |f....B..I..L...Y|
 00000010  EE F4                                             |..              |
-*Placed 36E000-36E011  18 bytes
-*0036E000  66 BA F8 03 B0 42 EE B0  49 EE B0 4C EE EE B0 59  |f....B..I..L...Y|
-0036E010  EE F4 00 00 00 00 00 00  00 00 00 00 00 00 00 00  |................|
-0036E020  00 00 00 00 00 00 00 00  00 00 00 00 00 00 00 00  |................|
-0036E030  00 00 00 00 00 00 00 00  00 00 00 00 00 00 00 00  |................|
+*Placed 37D000-37D011  18 bytes
+*0037D000  66 BA F8 03 B0 42 EE B0  49 EE B0 4C EE EE B0 59  |f....B..I..L...Y|
+0037D010  EE F4 00 00 00 00 00 00  00 00 00 00 00 00 00 00  |................|
+0037D020  00 00 00 00 00 00 00 00  00 00 00 00 00 00 00 00  |................|
+0037D030  00 00 00 00 00 00 00 00  00 00 00 00 00 00 00 00  |................|
 *
 ```
 
@@ -97,48 +99,50 @@ put test 66baf803b042eeb049eeb04ceeeeb059eefg
 buffers
 put test 66baf803b042eeb049eeb04ceeeeb059eef4
 exam test 0
-place test 36e080
-exam 36e080
-poke 36e085 53
-exam 36e080
+place test 37d080
+exam 37d080
+poke 37d085 53
+exam 37d080
 exam test 0
-go 36e080
+go 37d080
 ```
 
 <details>
 <summary>Guest COM1 from the native banner through the last monitor prompt</summary>
 
 ```text
-MEGA-DOS MACHINE MONITOR 0.1  x86-64  79452 KiB conventional
+MEGA-DOS MACHINE MONITOR 0.1  x86-64  79392 KiB conventional
 4 KiB scratch  COM1  BREAK armed
-*Q35  RAM pages 32768  conventional 19863  image 626  retained 12279
-CR3 13B000  tables 8  stack 16384  COM1 IRQs 6
+*Q35  RAM pages 32768  conventional 19848  image 641  retained 12279
+CR3 13E000  tables 8  stack 16384  COM1 IRQs 5
+PCIe ECAM E0000000  bytes 10000000
 NVMe BAR 800000000  CC 460001 -> 0  PCI 7 -> 403
-VT-d root 157000  requester 8  RAM mappings cleared
-Identify MD0001  allowed write 123000
-Outside buffer 124000  fault 80FFFF0500000008  4 KiB intact
-After revoke   123000  fault 80FFFF0500000008  4 KiB intact
-UEFI BootCurrent 2  image 100000  map entries 92
-Physical scratch 36E000-36EFFF
+VT-d unit FED90000  IOTLB F8  fault 220
+VT-d root 161000  requester 8  RAM mappings cleared
+Identify MD0001  allowed write 126000
+Outside buffer 127000  fault 80FFFF0500000008  4 KiB intact
+After revoke   126000  fault 80FFFF0500000008  4 KiB intact
+UEFI BootCurrent 2  image 100000  map entries 90
+Physical scratch 37D000-37DFFF
 Buffer RAM 2097152 / 2097152 bytes free in image (4 KiB pages)
 *OK
 *Expected hex byte pairs
 *NAME                LENGTH  CAPACITY  STATE
-TEST                     0        32  EMPTY
+test                     0        32  EMPTY
 Buffer RAM 2093056 / 2097152 bytes free in image (4 KiB pages)
 *OK
 *00000000  66 BA F8 03 B0 42 EE B0  49 EE B0 4C EE EE B0 59  |f....B..I..L...Y|
 00000010  EE F4                                             |..              |
-*Placed 36E080-36E091  18 bytes
-*0036E080  66 BA F8 03 B0 42 EE B0  49 EE B0 4C EE EE B0 59  |f....B..I..L...Y|
-0036E090  EE F4 00 00 00 00 00 00  00 00 00 00 00 00 00 00  |................|
-0036E0A0  00 00 00 00 00 00 00 00  00 00 00 00 00 00 00 00  |................|
-0036E0B0  00 00 00 00 00 00 00 00  00 00 00 00 00 00 00 00  |................|
-*Physical 36E085  53
-*0036E080  66 BA F8 03 B0 53 EE B0  49 EE B0 4C EE EE B0 59  |f....S..I..L...Y|
-0036E090  EE F4 00 00 00 00 00 00  00 00 00 00 00 00 00 00  |................|
-0036E0A0  00 00 00 00 00 00 00 00  00 00 00 00 00 00 00 00  |................|
-0036E0B0  00 00 00 00 00 00 00 00  00 00 00 00 00 00 00 00  |................|
+*Placed 37D080-37D091  18 bytes
+*0037D080  66 BA F8 03 B0 42 EE B0  49 EE B0 4C EE EE B0 59  |f....B..I..L...Y|
+0037D090  EE F4 00 00 00 00 00 00  00 00 00 00 00 00 00 00  |................|
+0037D0A0  00 00 00 00 00 00 00 00  00 00 00 00 00 00 00 00  |................|
+0037D0B0  00 00 00 00 00 00 00 00  00 00 00 00 00 00 00 00  |................|
+*Physical 37D085  53
+*0037D080  66 BA F8 03 B0 53 EE B0  49 EE B0 4C EE EE B0 59  |f....S..I..L...Y|
+0037D090  EE F4 00 00 00 00 00 00  00 00 00 00 00 00 00 00  |................|
+0037D0A0  00 00 00 00 00 00 00 00  00 00 00 00 00 00 00 00  |................|
+0037D0B0  00 00 00 00 00 00 00 00  00 00 00 00 00 00 00 00  |................|
 *00000000  66 BA F8 03 B0 42 EE B0  49 EE B0 4C EE EE B0 59  |f....B..I..L...Y|
 00000010  EE F4                                             |..              |
 *
@@ -181,8 +185,8 @@ It rejects trailing bytes or guest exit. The host then terminates QEMU.
 
 | Run | Scratch bytes at transfer | Entry | Halted RIP | COM1 |
 | --- | --- | --- | --- | --- |
-| Automatic | `66 BA F8 03 B0 42 EE B0 49 EE B0 4C EE EE B0 59 EE F4` | `36E000` | `36E012` | `BILLY` |
-| Patched | `66 BA F8 03 B0 53 EE B0 49 EE B0 4C EE EE B0 59 EE F4` | `36E080` | `36E092` | `SILLY` |
+| Automatic | `66 BA F8 03 B0 42 EE B0 49 EE B0 4C EE EE B0 59 EE F4` | `37D000` | `37D012` | `BILLY` |
+| Patched | `66 BA F8 03 B0 53 EE B0 49 EE B0 4C EE EE B0 59 EE F4` | `37D080` | `37D092` | `SILLY` |
 
 The captures above separate host input, guest replies and payload.
 Line endings are normalized here. The monitor sends no command echo,
@@ -193,8 +197,8 @@ each of `billy-auto` and `billy-patched` has three files. The suffix
 `.payload.bin` holds only the five raw bytes received after `go`.
 
 The recorded build used Apple Clang 21.0.0 (clang-2100.5.3.3) and LLD
-19.1.7. The 67,584-byte EFI image had SHA-256
-`75c3ffbc40cb20df2c7cdbf2f25046a3b96ddb2d39c9b14a27a5a529b91ac3f0`.
+19.1.7. The 80,896-byte EFI image had SHA-256
+`06e8ceb54f58456481504576b83c0ec21cf26fe6b7ac5dab5f6a9e6b0f0cf6f7`.
 The [runner](../../tools/q35.py) prints hashes for the current image,
 disk, OVMF and variable store. Addresses and interrupt counts can vary.
 

@@ -20,31 +20,39 @@ The monitor never echoes command lines onto COM1. Each device keeps its
 own draft. When automating a command sequence, keep the keyboard idle
 until the exchange finishes. Binary frames travel only on COM1.
 
-Commands and flat buffer names use case-insensitive ASCII. Addresses and memory values default to hexadecimal. Buffer capacities use decimal bytes with optional `K` (1,024) or `M` (1,048,576) multipliers. Check arithmetic before allocation. A wire length has no suffix.
+Match command words, options and flat buffer names as exact ASCII. Use
+lowercase verbs and subcommands. `source` and `SOURCE` name different
+buffers. A host must preserve the name when assembling a command.
+
+Addresses, offsets and memory values accept hexadecimal digits in either
+case. Buffer capacities use decimal bytes with optional `K` or `k` (1,024)
+and `M` or `m` (1,048,576) multipliers. Check arithmetic before allocation.
+Wire lengths are decimal with no suffix. Reply tokens and CRC digits
+retain their uppercase spelling.
 
 | Command | Meaning |
 | --- | --- |
-| `HELP` | List operations currently available. Explain a missing prerequisite at the prompt. |
-| `CREATE SOURCE 64K` | Reserve 65,536 bytes of RAM for a new empty buffer. No automatic growth or replacement. |
-| `BUFFERS` | Show name, actual byte length, capacity and state. A complete zero-byte artifact differs from an empty slot. |
-| `DROP SOURCE` | Release a buffer with no outstanding users. A suspended test still counts as a user. |
+| `help` | List operations currently available. Explain a missing prerequisite at the prompt. |
+| `create SOURCE 64K` | Reserve 65,536 bytes of RAM for a new empty buffer. No automatic growth or replacement. |
+| `buffers` | Show name, actual byte length, capacity and state. A complete zero-byte artifact differs from an empty slot. |
+| `drop SOURCE` | Release a buffer with no outstanding users. A suspended test still counts as a user. |
 | `put SOURCE 41 42` | Store complete byte pairs in an empty buffer. The compact form `4142` gives the same bytes. Use `-` for zero bytes. |
-| `PEEK SOURCE 1` | Read one produced byte by hexadecimal offset. |
-| `EXAM SOURCE 0` | Display up to 64 produced bytes in hex and ASCII from the specified offset. |
+| `peek SOURCE 1` | Read one produced byte by hexadecimal offset. |
+| `exam SOURCE 0` | Display up to 64 produced bytes in hex and ASCII from the specified offset. |
 | `place SOURCE [address]` | Copy a complete nonempty source into physical scratch at the base or a hexadecimal origin. Report inclusive bounds and decimal byte count. |
 | `go address` | [Surrender the guest](README.md#give-up-the-machine). End with a single CR. Successful transfer produces no monitor reply or prompt. Treat all later bytes as raw output. |
-| `EXAM address` | Display up to 64 bytes in the physical scratch range from `STATUS`. |
-| `LOAD SOURCE` | Host sends one artifact into an empty reserved buffer. Publish only after verification. |
-| `SAVE OBJECT` | Monitor sends exactly the recorded bytes of a complete artifact. Reject empty, in-use or incomplete buffers. |
-| `DUMP OBJECT` | Monitor sends the produced bytes of an incomplete result for diagnosis. Keep the result marked incomplete at both ends. |
+| `exam address` | Display up to 64 bytes in the physical scratch range from `status`. |
+| `load SOURCE` | Host sends one artifact into an empty reserved buffer. Publish only after verification. |
+| `save OBJECT` | Monitor sends exactly the recorded bytes of a complete artifact. Reject empty, in-use or incomplete buffers. |
+| `dump OBJECT` | Monitor sends the produced bytes of an incomplete result for diagnosis. Keep the result marked incomplete at both ends. |
 
-An [`EXAM` reply](README.md#examine-memory) can contain literal stars.
+An [`exam` reply](README.md#examine-memory) can contain literal stars.
 Recognize the prompt at the beginning of a line. An empty command receives
 a bare star. Binary transfers always follow the counted protocol below.
 
-The monitor owns each buffer until `DROP` or reset. Neither export releases it. Never send unused capacity. Keep tool diagnostics on a separate stream. A short or failed output write, fault, cancellation or failed producer exit prevents completion even if some bytes are useful.
+The monitor owns each buffer until `drop` or reset. Neither export releases it. Never send unused capacity. Keep tool diagnostics on a separate stream. A short or failed output write, fault, cancellation or failed producer exit prevents completion even if some bytes are useful.
 
-Use [`RUN`, `CONT`, `ABORT` and `GO`](GLOSSARY.md) for execution control. BREAK during supervised execution suspends the test with its grants and buffers intact. `CONT` requires a safely restorable context. `ABORT` ends that test. A privileged `GO` target can disable all further interaction.
+Use [`run`, `cont`, `abort` and `go`](GLOSSARY.md) for execution control. BREAK during supervised execution suspends the test with its grants and buffers intact. `cont` requires a safely restorable context. `abort` ends that test. A privileged `go` target can disable all further interaction.
 
 ## Begin one transfer
 
@@ -54,17 +62,17 @@ The operator selects the direction, buffer and purpose before binary mode. Admit
 
 | Host command | Monitor reply | Frame sender | Host destination |
 | --- | --- | --- | --- |
-| `LOAD SOURCE` | `READY LOAD` | Host | None |
-| `SAVE OBJECT` | `READY SAVE` | Monitor | Completed artifact after verification |
-| `DUMP OBJECT` | `INCOMPLETE DUMP` | Monitor | Diagnostic output only |
+| `load SOURCE` | `READY LOAD` | Host | None |
+| `save OBJECT` | `READY SAVE` | Monitor | Completed artifact after verification |
+| `dump OBJECT` | `INCOMPLETE DUMP` | Monitor | Diagnostic output only |
 
-With the optional third word `FRAMES`, append the same word to the reply before CR LF. For example, `DUMP CUT FRAMES` requires `INCOMPLETE DUMP FRAMES`. Both sides then use [multiple frames](#multiple-frames).
+With the optional third word `frames`, append `FRAMES` to the reply before CR LF. For example, `dump CUT frames` requires `INCOMPLETE DUMP FRAMES`. Both sides then use [multiple frames](#multiple-frames).
 
-Match the reply to the outstanding command. Never search arbitrary text for a frame start. Reject a missing or mismatched reply. A bare frame carries no name or completion status. Keep the diagnostic designation with the host copy even when its CRC is correct. An automated build accepts an export only in a successful `SAVE` transaction.
+Match the reply to the outstanding command. Never search arbitrary text for a frame start. Reject a missing or mismatched reply. A bare frame carries no name or completion status. Keep the diagnostic designation with the host copy even when its CRC is correct. An automated build accepts an export only in a successful `save` transaction.
 
 ## Binary frame
 
-Without `FRAMES`, one frame carries the entire result. Spaces in the diagram separate fields on this page only. Control codes and example bytes are hexadecimal.
+Without `frames`, one frame carries the entire result. Spaces in the diagram separate fields on this page only. Control codes and example bytes are hexadecimal.
 
 ```text
 SOH  size  STX  payload  ETX  CRC-32  EOT
@@ -82,7 +90,7 @@ SOH  size  STX  payload  ETX  CRC-32  EOT
 
 Accumulate size against the receiver’s capacity. For a new digit `d` and limit `L`, reject if `d > L` or the current value exceeds `(L - d) / 10` using integer division. Only then multiply by ten and add. Do not allocate from an unchecked wire length. Stream the CRC as the bytes arrive.
 
-Every payload byte is data, including NUL, line endings, `*`, control codes and apparent commands. The ASCII separators FS, GS, RS and US (`1C`–`1F`) have structural meaning only **outside** a frame in a `FRAMES` transaction. Keep prompts, echo, diagnostics and the local text mirror out of binary traffic.
+Every payload byte is data, including NUL, line endings, `*`, control codes and apparent commands. The ASCII separators FS, GS, RS and US (`1C`–`1F`) have structural meaning only **outside** a frame in a `frames` transaction. Keep prompts, echo, diagnostics and the local text mirror out of binary traffic.
 
 ### CRC and examples
 
@@ -106,16 +114,16 @@ Start with an empty `SOURCE` buffer of at least ten bytes. The frame in each dir
 
 | Host sends | Monitor sends | Result |
 | --- | --- | --- |
-| `LOAD SOURCE` and CR LF | `READY LOAD` and CR LF | The monitor reserves the destination. |
+| `load SOURCE` and CR LF | `READY LOAD` and CR LF | The monitor reserves the destination. |
 | Ten-byte example frame | `06` then the prompt | `SOURCE` now contains ten bytes. |
-| `SAVE SOURCE` and CR LF | `READY SAVE` and CR LF, immediately followed by the example frame | The host compares the payload with its original ten bytes. |
+| `save SOURCE` and CR LF | `READY SAVE` and CR LF, immediately followed by the example frame | The host compares the payload with its original ten bytes. |
 | `06` | Fresh prompt | The monitor retains `SOURCE`. |
 
-Repeat with the same ten bytes left by a failed producer. `SAVE` must refuse before sending any frame. A separate `DUMP` must identify the incomplete result before sending those bytes.
+Repeat with the same ten bytes left by a failed producer. `save` must refuse before sending any frame. A separate `dump` must identify the incomplete result before sending those bytes.
 
 ## Multiple frames
 
-`FRAMES` groups a sequence of ordinary frames into one file. The sender
+`frames` groups a sequence of ordinary frames into one file. The sender
 waits for ACK (`06`) after the header, after each record and after the
 trailer. An earlier ACK allows the next part to start. Only the final ACK
 accepts the artifact for the selected purpose. The monitor then prompts.
@@ -151,15 +159,15 @@ limit bounds the amount in flight even when the file fills the 2 MiB pool.
 
 ## Finish or retry
 
-For a single frame the receiver sends one ACK (`06`) after verifying the entire frame and accepting the bytes for the selected purpose. A successful `DUMP` acknowledges faithful extraction only. On rejection send NAK (`15`) when possible. Release the transfer’s temporary use of the buffer. Keep the source unchanged. Never expose an incomplete upload as completed input.
+For a single frame the receiver sends one ACK (`06`) after verifying the entire frame and accepting the bytes for the selected purpose. A successful `dump` acknowledges faithful extraction only. On rejection send NAK (`15`) when possible. Release the transfer’s temporary use of the buffer. Keep the source unchanged. Never expose an incomplete upload as completed input.
 
-On a clean ACK the monitor returns to the prompt. A retry always starts a new transaction from byte zero. A NAK cannot establish that the stream is clear. On rejection or uncertainty, recover the connection first. If an ACK may have been lost, inspect `BUFFERS` or the host destination before retrying. A completed result must survive a duplicate attempt.
+On a clean ACK the monitor returns to the prompt. A retry always starts a new transaction from byte zero. A NAK cannot establish that the stream is clear. On rejection or uncertainty, recover the connection first. If an ACK may have been lost, inspect `buffers` or the host destination before retrying. A completed result must survive a duplicate attempt.
 
 ## Abort and resynchronize
 
 BREAK is a [serial line condition](../hal/GLOSSARY.md), independent of every byte value. During a transfer it aborts the attempt. An actual NUL never does. BREAK can overtake buffered data. On BREAK, truncation, bad framing, timeout, overrun or uncertain completion, keep the command interpreter closed.
 
-1. Stop the sender. Both peers discard partial framing state and clear pending traffic in both directions. Keep all arriving bytes away from command dispatch, even an apparent ENQ, ACK or `GO` line.
+1. Stop the sender. Both peers discard partial framing state and clear pending traffic in both directions. Keep all arriving bytes away from command dispatch, even an apparent ENQ, ACK or `go` line.
 2. Establish that old data cannot still arrive. An idle interval, one empty UART FIFO or a successful QMP reply cannot establish this. If either end cannot guarantee it, reset the connection and discard old queues. Stay closed if a clean connection cannot be established.
 3. Only on that clean connection does the host send ENQ (`05`). The monitor replies with ACK (`06`) and a fresh `*` prompt. The host waits for both before sending a command. Unexpected bytes or a failed exchange restart recovery.
 

@@ -107,15 +107,21 @@ static void artifact(const char *name, bool incomplete, uint8_t expected) {
 
 struct input console_read(void) {
     static const char *script =
-        "STATUS\rREGS\r"
-        "RUN IMG - A B\rREGS\rREGS\rCONT\r"
-        "RUN IMG - C D\rREGS\rREGS\rCONT\r"
-        "RUN IMG - E F\rREGS\rCONT\rREGS\rABORT\rREGS\r";
+        "help\rHELP\rHeLp\rtest FAIL\rtest fail\r"
+        "create MiX 1K\rput MiX aBfF\rDrOp MiX\rpeek MiX 1\rpeek MIX 1\rdrop MiX\r"
+        "load IMG FRAMES\rGO 0\rstatus\rregs\r"
+        "run IMG - A B\rregs\rregs\rcont\r"
+        "run IMG - C D\rregs\rregs\rcont\r"
+        "run IMG - E F\rregs\rcont\rregs\rabort\rregs\r";
     if (*script) return (struct input){COM1, *script++};
 
     const char *sample = "Bank 7 accumulator 91";
+    const char *unknown = "Unknown command or arguments. Try help\r\n*";
     const char *expected[] = {
-        "TinyCPU", "68 KiB", "TinyBoard", "Live bank",
+        "TinyCPU", "68 KiB", "help  test fail", "load / save / dump name [frames]",
+        unknown, unknown, unknown, "FAIL  expected test failure",
+        "OK\r\n*OK\r\n*", unknown, "MiX +1  FF", "No such buffer", "OK\r\n*",
+        unknown, unknown, "TinyBoard", "Live bank",
         "BREAK  suspended", sample, sample, "Diagnostics incomplete", "TinyCPU done",
         "BREAK  suspended", sample, sample, "Output incomplete", "TinyCPU done",
         "Unsafe context  suspended", sample, "CONT refused Unsafe context", sample,

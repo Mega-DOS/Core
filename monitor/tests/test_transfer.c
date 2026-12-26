@@ -85,6 +85,12 @@ int main(void) {
     assert(uart_condition(0, 0x62) == SERIAL_ERROR);
     assert(uart_condition(0, 0x64) == SERIAL_ERROR);
     check(example, sizeof example, 0, 10, true);
+    // At the fourth CRC digit the receiver expects uppercase A. A
+    // lowercase a is a protocol error even though put accepts it.
+    uint8_t lower[19];
+    memcpy(lower, example, sizeof lower);
+    lower[sizeof lower - 1] = 'a';
+    check(lower, sizeof lower, 0, 10, false);
     for (size_t cut = 0; cut < sizeof example; ++cut) {
         size_t prefix = cut <= 4 ? 0 : cut >= 14 ? 10 : cut - 4;
         check(example, cut, interrupt, prefix, false);

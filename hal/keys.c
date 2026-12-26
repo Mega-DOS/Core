@@ -8,7 +8,7 @@
 #include "keyboard.h"
 
 // Each position is a physical key number. Zero slots are unsupported.
-// Letters stay lowercase here. Both input paths fold case in the monitor.
+// Shift selects the exact ASCII byte delivered to the line editor.
 static const char plain[] =
     "\0\0" "1234567890-=" "\b\0"  // 00..0f
     "qwertyuiop[]\r\0as"          // 10..1f
@@ -17,10 +17,10 @@ static const char plain[] =
     "bnm,./\0*\0 ";               // 30..39
 static const char shifted[] =
     "\0\0" "!@#$%^&*()_+" "\b\0"
-    "qwertyuiop{}\r\0as"
-    "dfghjkl:\"~"
-    "\0|zxcv"
-    "bnm<>?\0*\0 ";
+    "QWERTYUIOP{}\r\0AS"
+    "DFGHJKL:\"~"
+    "\0|ZXCV"
+    "BNM<>?\0*\0 ";
 static_assert(sizeof plain == 0x3b && sizeof shifted == sizeof plain);
 
 int decode_key(struct keys *keys, uint8_t scan) {

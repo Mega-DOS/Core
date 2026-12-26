@@ -4,6 +4,8 @@
 
 These numbers describe the first native Q35 prompt. For current results,
 [run the regression](../../tools/docs/README.md#check-both-uefi-guests).
+The table records the original command spellings. On a current guest
+enter `help`, `test fail` and `help` in lowercase.
 [Return to the boot walkthrough](README.md).
 
 One measured run used Apple Clang 21.0.0, LLD 19.1.7 from Zig 0.14.1,

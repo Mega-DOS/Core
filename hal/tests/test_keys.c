@@ -14,10 +14,15 @@ int main(void) {
     assert(decode_key(&keys, 0x23) == 'h');
     assert(decode_key(&keys, 0xa3) == NO_KEY);
     assert(decode_key(&keys, 0x2a) == NO_KEY);
+    assert(decode_key(&keys, 0x23) == 'H');
+    assert(decode_key(&keys, 0xa3) == NO_KEY);
     assert(decode_key(&keys, 0x36) == NO_KEY);
     assert(decode_key(&keys, 0xaa) == NO_KEY);
     assert(decode_key(&keys, 0x02) == '!');
+    assert(decode_key(&keys, 0x2c) == 'Z');
+    assert(decode_key(&keys, 0xac) == NO_KEY);
     assert(decode_key(&keys, 0xb6) == NO_KEY);
+    assert(decode_key(&keys, 0x2c) == 'z');
     assert(decode_key(&keys, 0x02) == '1');
 
     // Print Screen includes a fake Shift. Pause includes a second E1.

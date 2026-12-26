@@ -22,13 +22,13 @@ def check_retired_bar(port):
     # MOV RAX,[0x40200000] reads the driver's read-only NVMe CAP register.
     # If RUN inherits the mapping, exit 42 without writing to the device.
     # Page fault error 4 means a user read hit a non-present page.
-    require(port.line(b"CREATE PROBE 4K") == b"OK\r\n*", "Create BAR probe")
+    require(port.line(b"create PROBE 4K") == b"OK\r\n*", "Create BAR probe")
     upload(port, "PROBE", executable(bytes.fromhex("48 8b 04 25 00 00 20 40") + EXIT))
-    reply = port.line(b"RUN PROBE")
+    reply = port.line(b"run PROBE")
     require(reply == b"Running\r\nUser CS 33  fault 14  error 4  address 40200000\r\n*",
             f"Expected unmapped driver registers after retirement: {reply!r}")
     check_driver_dma(port)
-    require(port.line(b"DROP PROBE") == b"OK\r\n*", "BAR probe still pinned")
+    require(port.line(b"drop PROBE") == b"OK\r\n*", "BAR probe still pinned")
     print("RUN    ordinary program denied the retired NVMe register mapping")
 
 
@@ -39,14 +39,14 @@ def check_driver(port, *, serial="MD0001", nsid=1, blocks=135168):
     reply = check_live_binding(port, interrupt=True)
     check_driver_dma(port)
     require(reply == b"Driver failed  vector 80\r\n*", f"Interrupted driver: {reply!r}")
-    require(port.line(b"CONT") == b"No suspended process\r\n*", "Resumed a retired driver")
+    require(port.line(b"cont") == b"No suspended process\r\n*", "Resumed a retired driver")
     print("Driver BREAK retired DMA without an exit code or continuation")
     check_retired_bar(port)
-    for command, expected in ((b"TEST NVME", identity),
-                              (b"TEST DRIVERFAULT", b"Driver fault 40204000"),
-                              (b"TEST NVME", identity)):
-        reply = check_live_binding(port) if command == b"TEST DRIVERFAULT" else port.line(command)
-        suffix = b"  CS 33  controller stopped\r\n*" if command == b"TEST DRIVERFAULT" else b"  CS 33\r\n*"
+    for command, expected in ((b"test nvme", identity),
+                              (b"test driverfault", b"Driver fault 40204000"),
+                              (b"test nvme", identity)):
+        reply = check_live_binding(port) if command == b"test driverfault" else port.line(command)
+        suffix = b"  CS 33  controller stopped\r\n*" if command == b"test driverfault" else b"  CS 33\r\n*"
         require(reply == expected + suffix, f"Driver leaked an unexpected result: {reply!r}")
         check_driver_dma(port)
         print(reply.decode().strip())
@@ -72,7 +72,7 @@ def check_read(port, disk):
         expected = f"READ {lba} OK 512 bytes\r\n" + "\r\n".join(rows) + "\r\n"
         before = statistics(port)
         reply = (check_live_binding(port, read=True) if lba == 1
-                 else port.line(f"READ {lba}".encode()))
+                 else port.line(f"read {lba}".encode()))
         require(expected.encode() + b"*" == reply,
                 f"Guest bytes differ from the fixture at LBA {lba}")
         # One primary header, the 32-sector array in four 8-sector reads,
@@ -82,7 +82,7 @@ def check_read(port, disk):
         check_driver_dma(port)
         print(f"READ   LBA {lba}, all 512 bytes match the host")
     before = statistics(port)
-    require(b"READ out of range" in port.line(f"READ {blocks}".encode()),
+    require(b"READ out of range" in port.line(f"read {blocks}".encode()),
             "Accepted a block beyond the namespace")
     require(statistics(port) == before, "Out-of-range request touched media")
     check_driver_dma(port)
@@ -127,7 +127,7 @@ def check_mismatch(port, disk, replacement):
         port.execute("blockdev-reopen", options=[{"node-name": "switch", "driver": "qcow2",
                      "file": node["node-name"], "backing": replacement}])
         before = statistics(port)
-        result = port.line(f"READ {first}".encode())
+        result = port.line(f"read {first}".encode())
         # QEMU can announce this host-side format on stdio. Only allow
         # the notice naming this specific overlay, before the guest reply.
         if result.startswith(f"Formatting '{overlay}', fmt=qcow2 ".encode()):

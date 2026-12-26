@@ -35,7 +35,7 @@ an explicit QEMU data directory.
 make run
 ```
 
-At the star, enter `HELP` and then `STATUS`. Expect deliberate VT-d
+At the star, enter `help` and then `status`. Expect deliberate VT-d
 permission errors during the [startup DMA check](hal/docs/dma.md).
 Type `:quit` in the host terminal to close QEMU. Every start gets a
 private variables copy and disposable disk.

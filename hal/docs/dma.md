@@ -6,7 +6,7 @@
 
 Run `make dma` on the [disposable Q35 machine](../../README.md#run-the-monitor).
 Look for the **same address** on the second and fourth lines of this part
-of `STATUS`. The addresses are hexadecimal and can move between builds.
+of `status`. The addresses are hexadecimal and can move between builds.
 
 ```text
 VT-d root 13F000  requester 8  RAM mappings cleared
@@ -18,7 +18,7 @@ After revoke   119000  fault 80FFFF0500000008  4 KiB intact
 The controller wrote its own identity to `119000`. Later it tried to
 write the very same answer to the very same address. This time the
 hardware refused it. The monitor shows saved evidence from startup.
-You can ask for `STATUS` repeatedly without starting the disk.
+You can ask for `status` repeatedly without starting the disk.
 
 A missing or incomplete Identify reply gives `DMA allowed write`. A
 complete reply that contradicts the PCI vendor gives
@@ -76,7 +76,7 @@ before the HAL allows the controller to use it.
    The fault record offset in CAP and the invalidation offset in ECAP
    count 16-byte blocks. The IOTLB command occupies the second eight
    bytes of its block. Both blocks must fit the page and avoid each
-   other and the fixed registers. The measured `STATUS` line is
+   other and the fixed registers. The measured `status` line is
    `VT-d unit FED90000  IOTLB F8  fault 220`. All three values are hex.
 4. [Start translation](../vtd.c) with a clear status, no inherited root,
    no busy commands, masked faults and no pending record. Require legacy
@@ -85,7 +85,7 @@ before the HAL allows the controller to use it.
    and fences the batch before invalidation. It leaves queued
    invalidation, pass-through and interrupt remapping off. The same
    unit serves startup, [driver grants](driver-dma.md), faults, retirement
-   and `GO`. Only the supervisor can map the unit.
+   and `go`. Only the supervisor can map the unit.
 
 Follow [vtd_start](../vtd.c). Its root table selects a bus. Each bus can have a context
 table that selects a device and function. The default PCI address `00:01.0`
@@ -161,7 +161,7 @@ markers again and leaves translation **on with an empty root**. The
 controller and VT-d registers disappear from the CPU map when CR3 changes.
 The probe pages stay reserved for inspection. If any check fails, the
 guest stops and resets before the prompt. It never offers suspect pages
-to another owner. `RUN` still requires process isolation and preemption.
+to another owner. `run` still requires process isolation and preemption.
 
 This is a boot-time check of the [reference machine's DMA rule](https://github.com/Mega-DOS/MD-Design/blob/main/docs/specs/02-reference-machine.md#m5--devices-and-dma).
 The trusted firmware interval precedes it. The HAL assumes the pinned

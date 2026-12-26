@@ -15,6 +15,7 @@ import shlex
 import tempfile
 import zlib
 
+FILE_COMMANDS = (":load", ":save", ":dump")
 CHUNK = 4096
 LIMIT = 2 * 1024 * 1024
 ACK, NAK = b"\x06", b"\x15"
@@ -45,7 +46,7 @@ def check_cancel(port):
     if port.cancel.is_set():
         port.execute("chardev-send-break", id="com1")
         port.recover()
-        raise Refused("Transfer interrupted. Inspect BUFFERS")
+        raise Refused("Transfer interrupted. Inspect buffers")
 
 
 def decimal(value):
@@ -73,8 +74,10 @@ def packets(payload):
 def begin(port, verb, name, frames):
     if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_.-]{0,15}", name):
         raise Refused("Invalid buffer name")
+    # Only the fixed protocol words change spelling on the request side.
+    # Keep the name out of both transformations.
     suffix = b" FRAMES\r\n" if frames else b"\r\n"
-    port.write(verb + b" " + name.encode("ascii") + suffix)
+    port.write(verb.lower() + b" " + name.encode("ascii") + suffix.lower())
     reply = port.until(b"\r\n")
     expected = (b"INCOMPLETE " if verb == b"DUMP" else b"READY ") + verb + suffix
     if reply != expected:
@@ -99,7 +102,7 @@ def upload(port, name, payload, frames=None):
         response = port.take(1)
         if response == NAK:
             port.recover()
-            raise Refused("Upload rejected. Inspect BUFFERS for incomplete data")
+            raise Refused("Upload rejected. Inspect buffers for incomplete data")
         if response != ACK:
             raise RuntimeError("Lost upload acknowledgement. Stopping COM1")
     port.expect(b"*")
@@ -198,11 +201,11 @@ def file_command(port, line):
     words = line.split()
     if not words:
         return None
-    op = words[0].lower()
+    op = words[0]
     if op in ("save", "dump") or (op == "load" and len(words) > 2):
         return f"Use :{op} NAME PATH for a binary transfer"
-    if op not in (":load", ":save", ":dump"):
-        return None
+    if op not in FILE_COMMANDS:
+        return "Unknown host command" if op.startswith(":") else None
     try:
         try:
             _, name, filename = shlex.split(line)

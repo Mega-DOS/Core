@@ -34,7 +34,7 @@ before any VT-d table publication.
 The [checks](../x86_64/capabilities.h) admit four-level paging with
 4 KiB pages. The inherited page attribute table must give ordinary pages
 write-back memory and device pages uncached access through slots 0 and 3.
-`REGS` shows leaf 1 and extended leaf 80000001 EDX in hex, then the
+`regs` shows leaf 1 and extended leaf 80000001 EDX in hex, then the
 physical width and cache-line byte count in decimal. The CPU must already be in paged long mode. Five-level
 paging, PCID tags and user control of segment bases are unsupported.
 The [first switch](adr/0001-untagged-translations.md) enables NX and supervisor write protection and clears
@@ -75,7 +75,7 @@ the EFI-supplied ACPI root, XSDT and up to 32 children. A header and then
 the whole table must fit a retained ACPI reclaim or NVS descriptor.
 Each table is checksummed and limited to 64 KiB. One MCFG must agree
 with the decoder for segment zero, buses 0 through 255. We retain those
-pages but drop their mappings on the CR3 switch. `STATUS` prints the saved
+pages but drop their mappings on the CR3 switch. `status` prints the saved
 base and byte count in hexadecimal. Neither ACPI nor ECAM is needed to
 print it.
 
@@ -85,7 +85,7 @@ Run `make test-discovery` for malformed inputs and the synthetic
 `PCIe ECAM B0000000  bytes 10000000` with UTM 5.0.9. Each matched the
 inclusive range for `pcie-mmcfg-mmio` in QMP's `info mtree`. Each boot
 accounted for 32,768 pages. [Repeat the boots](../../tools/docs/README.md#prepare-the-host)
-and compare `MAP`, `STATUS` and `READ 1`.
+and compare `map`, `status` and `read 1`.
 
 ## Where the CPU goes on a fault
 
@@ -129,7 +129,7 @@ write to a denied retry, then see why the controller stops a second time.
 
 The [measured register values](../../boot/docs/first-boot.md) come
 from this particular emulated device. The monitor retains those values so
-`STATUS` can report them after the controller's registers disappear from
+`status` can report them after the controller's registers disappear from
 the CPU's address space. The native guest leaves the disk offline.
 
 ## How a page becomes inaccessible
@@ -251,7 +251,7 @@ scratch register with two patterns, reads back the divisor and checks
 FIFO support. Dividing the input clock by 16 with divisor 1 gives
 115200 baud. It selects eight data bits, no parity and one stop bit,
 then discards firmware input. A fresh check after ACPI validation
-establishes the same port for reading, sending, BREAK, recovery and GO.
+establishes the same port for reading, sending, BREAK, recovery and `go`.
 
 Only the FADT's 8042 flag allows probing the keyboard at byte ports
 `60` and `64`. Even then a screen, a route and a bounded command
@@ -293,7 +293,7 @@ APIC may occupy the first MSI page. It masks both legacy PICs and all inherited
 routes, clears the old countdown, then installs the selected NMI input
 and console routes. A level-triggered input stays masked from the
 interrupt acknowledgement until polling has drained both devices.
-GO refuses to proceed with a pending or in-service vector. The [timer](../q35/timer.c) checks the divide-by-16
+`go` refuses to proceed with a pending or in-service vector. The [timer](../q35/timer.c) checks the divide-by-16
 setting and 250,000 initial count on each arm and zero on cancellation.
 
 At the monitor prompt, QEMU's `info pic` shows the destination, vector,
@@ -329,7 +329,7 @@ so a [BREAK](../GLOSSARY.md) still differs from receiving a zero byte.
 ## Why a FIFO flush isn't enough
 
 A UART FIFO is a small queue on the device. COM1 also has queues in
-QEMU and on the host. Suppose a transfer fails with `POKE` still waiting
+QEMU and on the host. Suppose a transfer fails with `poke` still waiting
 in a host pipe. Emptying the UART alone gives those bytes room to arrive.
 
 [`uart_condition`](../uart.h) decodes the Line Status Register. Bit 3
@@ -398,7 +398,8 @@ The two port numbers each have a read and a write meaning.
 | `0x60` | Next byte | Keyboard command or data for a pending controller command |
 
 Look at [`decode_key`](../keys.c). The press of **H** gives `0x23`.
-The entry at that index holds lowercase `h`. Releasing the key gives
+The plain table gives `h`. Holding either Shift key selects `H` from
+the shifted table. Releasing the letter gives
 `0xA3`, the same number with bit 7 set. Ignoring the release keeps a
 single tap from printing twice. Shift releases matter because they change
 how the next press is interpreted. Delete starts with an extra `0xE0`.

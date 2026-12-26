@@ -34,12 +34,12 @@ firmware identifier, distinct from a [kernel handle](../../microkernel/GLOSSARY.
    block count. The same sector number relative to the partition would
    point somewhere else.
 
-Try `MAP` later. Its first three lines came from these reads. They survive
+Try `map` later. Its first three lines came from these reads. They survive
 because the loader copied bytes while the firmware interfaces were valid.
 
 ## Which controller did firmware use?
 
-Read the `Device path` line of `MAP`. The [route parser](../route.c)
+Read the `Device path` line of `map`. The [route parser](../route.c)
 walks the copied bytes, checking each node’s type and length before
 reading its payload. The supported ACPI root (PNP0A03, UID zero) identifies
 Q35 segment zero and bus zero. The PCI node has two bytes after its header.
@@ -131,7 +131,7 @@ the stack after the [four reserved argument slots](https://learn.microsoft.com/e
 [The decoder](../map.c) accepts complete version 1 descriptors with an
 eight-byte aligned stride large enough for the known prefix. It keeps
 runtime pages reserved even when a descriptor calls them conventional.
-The monitor reads the same saved bytes for `MAP`.
+The monitor reads the same saved bytes for `map`.
 
 The image owns the entire handoff, including the path copies and map
 buffer. It stays live for this boot. The Q35 board follows the physical ACPI

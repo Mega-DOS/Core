@@ -168,7 +168,7 @@ def check_live_binding(port, *, interrupt=False, read=False):
         # Lift the limit as soon as QMP captures the actual grant.
         port.execute("block_set_io_throttle", device="d", bps=0, bps_rd=4096,
                      bps_wr=0, iops=0, iops_rd=0, iops_wr=0)
-    port.write(b"READ 1\r\n" if read else b"TEST DRIVERFAULT\r\n")
+    port.write(b"read 1\r\n" if read else b"test driverfault\r\n")
     deadline = time.monotonic() + 3
     while True:
         require(time.monotonic() < deadline, "Did not observe the live driver")
