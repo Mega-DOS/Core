@@ -25,5 +25,7 @@ struct input console_read(void);
 int serial_read(void);
 int serial_after_reset(void);
 [[noreturn]] void stop(const char *reason);
+// Terminal Q35 isolation experiment. Leaves the CPU halted for inspection.
+[[noreturn]] void dma_takeover(const struct handoff *boot);
 // Armed Stage 0 monitor only. The trusted page and operator address are distinct.
 [[noreturn]] void raw_handoff(const struct machine *state, uintptr_t page, uintptr_t entry);

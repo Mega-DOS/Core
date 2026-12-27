@@ -6,7 +6,7 @@
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 
 #include <md/monitor/target.h>
-#include "q35/machine.h"
+#include "q35/dma.h"
 
 const struct surface *board_screen(const struct machine *state) { return &state->screen; }
 uint64_t board_free_pages(const struct machine *state) { return state->memory.free; }
@@ -58,4 +58,9 @@ void board_status(const struct machine *state) {
     text("  allowed write "); number(dma->answer, 16); text("\r\n");
     denied("Outside buffer ", &dma->outside);
     denied("After revoke   ", &dma->revoked);
+}
+
+void report_takeover(const struct machine *state) {
+    board_status(state);
+    text("\r\nTAKEOVER OK\r\n");
 }

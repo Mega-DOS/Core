@@ -1,8 +1,8 @@
 // hal/board/q35/dma/nvme_probe.c  |  Exercise VT-d with three NVMe Identify commands.
 //
-// Only this startup check uses the admin queue. There are no I/O queues,
-// disk addresses or media commands. Run once on the disposable Q35 guest
-// while OVMF's mappings still cover BAR0. See ../../../docs/dma.md.
+// This probe uses only the admin queue. There are no I/O queues,
+// disk addresses or media commands. Cold boot uses OVMF's mappings.
+// The terminal takeover test uses the HAL device window. See ../../../docs/dma.md.
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 
@@ -40,7 +40,7 @@ static bool start_admin(uintptr_t base, const struct vtd_unit *unit) {
 
 static bool identify(uintptr_t base, unsigned slot, uintptr_t destination) {
     // Submit only one command at a time. Slots 0, 1 and 2 start zeroed
-    // and are never recycled. PRP1 points to the first data page.
+    // and are used once per probe. PRP1 points to the first data page.
     // To the controller it is a device address, checked by VT-d.
     volatile uint32_t *sq = pages.submit + slot * 16;
     volatile uint32_t *cq = pages.complete + slot * 4;
@@ -100,9 +100,8 @@ static const char *exercise(uintptr_t base, struct dma_proof *proof) {
     return NULL;
 }
 
-void prove_dma(struct machine *state) {
+static void probe(struct machine *state) {
     for (unsigned i = 0; i < PAGE; ++i) pages.guard[i] = 0xa5;
-    vtd_start(&state->dma, &pages);
     enable_probe_master(state);
     const char *error = exercise(state->nvme_bar, &state->dma);
     // Even a timeout must take the controller offline before reporting
@@ -112,4 +111,20 @@ void prove_dma(struct machine *state) {
     if (error) stop(error);
     vtd_retire(&pages, &state->dma);
     if (!intact(pages.answer, 0x5a) || !intact(pages.guard, 0xa5)) stop("DMA late write");
+}
+
+void prove_dma(struct machine *state) {
+    vtd_start(&state->dma, &pages);
+    probe(state);
+}
+
+void prove_takeover(struct machine *state) {
+    vtd_takeover(&state->dma, &pages);
+    // The controller and all retiring DMA are idle. A new completion
+    // must supply the phase bit itself, even on a reused queue page.
+    for (unsigned i = 0; i < PAGE / 4; ++i) {
+        pages.submit[i] = 0;
+        pages.complete[i] = 0;
+    }
+    probe(state);
 }

@@ -52,6 +52,9 @@ struct process_result process_driver(const struct machine *s, enum nvme_operatio
 bool process_snapshot(const struct machine *s, struct process_result *out) {
     (void)s; (void)out; return false;
 }
+[[noreturn]] void dma_takeover(const struct handoff *boot) {
+    (void)boot; abort();
+}
 [[noreturn]] void raw_handoff(const struct machine *s, uintptr_t page, uintptr_t entry) {
     (void)s; (void)page; (void)entry; abort();
 }

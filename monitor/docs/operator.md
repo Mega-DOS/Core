@@ -41,6 +41,7 @@ An overlong line or an invalid byte invalidates the entire command.
 | `dump name [frames]` | Extract incomplete bytes for diagnosis. The buffer remains incomplete. |
 | `place name [address]` | [Copy the complete buffer to scratch](#place-bytes-in-scratch) and report its physical range. |
 | `go address` | [Give up the machine](#give-up-the-machine) at a hexadecimal entry in physical scratch. **No guaranteed return or BREAK recovery.** |
+| `go takeover` | End the session to [test a VT-d root change](../../hal/docs/dma.md#change-roots-after-a-read). **No return or BREAK.** |
 | `peek name offset` | Read one byte at a hexadecimal offset from the start of the buffer. |
 | `exam name offset` | [Show up to 64 bytes](#examine-memory) from a hexadecimal buffer offset. |
 | `exam address` | Show up to 64 bytes starting at a physical address in the scratch range printed by `status`. |
@@ -232,7 +233,11 @@ give up the monitor. There is no confirmation. Expect to lose the prompt,
 BREAK, all buffers and any parked program. The destination runs with
 kernel privileges. For a protected program, use [`run`](#run-an-uploaded-program).
 
-Enter `status` first. For a scratch base of `37D000`, try this exact
+To exercise DMA retirement, run `read 1` and then `go takeover`.
+Look for a new root, two fault records and `TAKEOVER OK`. The CPU halts
+for inspection. Use `:quit` to end the emulator.
+
+For a raw jump, enter `status` first. For a scratch base of `37D000`, try this exact
 sequence. Otherwise substitute your base plus the same hex offsets.
 The first halt catches an accidental start at the base.
 

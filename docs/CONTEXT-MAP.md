@@ -94,6 +94,9 @@ the reference frame budget through a proposed replacement.
   After the HAL [retires DMA](../hal/docs/driver-dma.md), the monitor
   [checks the boot disk](../monitor/storage/disk.c) before showing 512 bytes
   beginning with `4546492050415254` (`EFI PART`).
+- `go takeover` ends the session with a [VT-d root switch](../hal/docs/dma.md#change-roots-after-a-read).
+  Compare the [QMP and device trace checks](../test/q35/storage/check_dma.py)
+  with the [simulated register cases](../hal/test/board/q35/test_takeover.c).
 
 Link each new source owner under **Where code belongs**. Keep all guides,
 maps and decisions under a `docs/` hierarchy. Add terms to the

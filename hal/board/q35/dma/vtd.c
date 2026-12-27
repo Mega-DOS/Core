@@ -6,23 +6,14 @@
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 
+#include "q35/vtd_root.h"
 #include "q35/dma.h"
 #include "cpu/x86_64/cpu.h"
 
-// The caller identity maps the chipset window. These
-// volatile loads and stores access hardware, not firmware services.
-enum {
-    VERSION = 0, CAP = 8, ECAP = 0x10, COMMAND = 0x18, STATUS = 0x1c,
-    ROOT = 0x20, CONTEXT = 0x28, FAULTS = 0x34, FAULT_CONTROL = 0x38,
-    READ = 1, WRITE = 2, BOTH = READ | WRITE
-};
-static const uint32_t SET_ROOT = 1u << 30, TRANSLATE = 1u << 31;
-#define REG32(offset) (*(volatile uint32_t *)(unit->base + (offset)))
-#define REG64(offset) (*(volatile uint64_t *)(unit->base + (offset)))
-
 // Static zeroes deny everything by default. Root and context entries
 // use two 64-bit words each. The three levels below them use one each.
-alignas(PAGE) static uint64_t root[512], context[512], top[512], directory[512];
+alignas(PAGE) static uint64_t cold[512], warm[512], context[512], top[512], directory[512];
+static uint64_t *root = cold;
 alignas(PAGE) static uint64_t leaves[2][512];
 
 static uint64_t *leaf(uintptr_t address) {
@@ -81,21 +72,10 @@ static bool flush(const struct vtd_unit *unit, bool contexts) {
 }
 
 bool vtd_clean(const struct vtd_unit *unit) {
-    return REG32(STATUS) == (SET_ROOT | TRANSLATE) && REG64(ROOT) == (uintptr_t)root
-        && !REG32(FAULTS) && !(REG64(unit->fault + 8) >> 63);
+    return vtd_active(unit, root);
 }
 
-void vtd_start(struct dma_proof *proof, const struct dma_pages *pages) {
-    struct vtd_unit *unit = &proof->unit;
-    if (REG32(VERSION) != 0x10) stop("VT-d missing or unsupported");
-    if (!q35_vtd_layout(REG64(CAP), REG64(ECAP), unit)) stop("VT-d capabilities");
-    // No inherited root, translation, queued invalidations, interrupt
-    // remapping, commands in flight or pending faults. Require masked
-    // fault delivery. Only now are the two computed blocks safe to read.
-    if (REG32(STATUS) || REG64(ROOT) || REG64(CONTEXT) >> 63 || REG64(unit->iotlb) >> 63
-        || REG32(FAULTS) || REG64(unit->fault + 8) >> 63
-        || REG32(FAULT_CONTROL) != (1u << 31)) stop("VT-d inherited state");
-
+static void grant_probe(struct dma_proof *proof, const struct dma_pages *pages) {
     // Only bus 0 has a context table. Only the matched endpoint is present.
     // Context high word: domain 1 in bits 23:8, address width code 1
     // for three levels. No pass-through, no fault suppression.
@@ -109,7 +89,20 @@ void vtd_start(struct dma_proof *proof, const struct dma_pages *pages) {
     grant((uintptr_t)pages->submit, READ);
     grant((uintptr_t)pages->complete, WRITE);
     grant(proof->answer, WRITE);
+}
 
+void vtd_start(struct dma_proof *proof, const struct dma_pages *pages) {
+    struct vtd_unit *unit = &proof->unit;
+    if (REG32(VERSION) != 0x10) stop("VT-d missing or unsupported");
+    if (!q35_vtd_layout(REG64(CAP), REG64(ECAP), unit)) stop("VT-d capabilities");
+    // No inherited root, translation, queued invalidations, interrupt
+    // remapping, commands in flight or pending faults. Require masked
+    // fault delivery. Only now are the two computed blocks safe to read.
+    if (REG32(STATUS) || REG64(ROOT) || REG64(CONTEXT) >> 63 || REG64(unit->iotlb) >> 63
+        || REG32(FAULTS) || REG64(unit->fault + 8) >> 63
+        || REG32(FAULT_CONTROL) != (1u << 31)) stop("VT-d inherited state");
+
+    grant_probe(proof, pages);
     publish(root);
     dma_fence();
     REG64(ROOT) = proof->root;
@@ -163,10 +156,36 @@ alignas(PAGE) static uint64_t driver_table[512];
 enum { DRIVER_SLOT = NVME_DEVICE_BASE >> 21 };
 static_assert(NVME_DMA_PAGES <= 512 && NVME_DEVICE_BASE % (512 * PAGE) == 0);
 
-static bool empty_root(void) {
-    for (unsigned i = 0; i < 512; ++i)
-        if (root[i]) return false;
-    return true;
+// At a monitor boundary the driver has already retired. Check the
+// entire old root BEFORE touching even the slot for this requester.
+void vtd_check_retired(const struct dma_proof *proof) {
+    if (root != cold || proof->root != (uintptr_t)cold || !vtd_idle(proof, cold))
+        stop("VT-d old root");
+}
+
+void vtd_takeover(struct dma_proof *proof, const struct dma_pages *pages) {
+    const struct vtd_unit *unit = &proof->unit;
+    vtd_check_retired(proof);
+    if (!empty_root(warm)) stop("VT-d new root");
+    // Keep both pages in the image. Close the old domain with a global
+    // context flush and a read/write drain. Publish an empty replacement
+    // before issuing SRTP (bit 30), keeping TE (bit 31) set throughout.
+    if (!flush(unit, true)) stop("VT-d old drain");
+    publish(warm);
+    dma_fence();
+    REG64(ROOT) = (uintptr_t)warm;
+    REG32(COMMAND) = TRANSLATE | SET_ROOT;
+    if (!acknowledged(unit, TRANSLATE | SET_ROOT)) stop("VT-d new root");
+    root = warm;
+    if (!flush(unit, true) || !vtd_idle(proof, warm)) stop("VT-d new drain");
+    // Neither root can walk the lower tables now. Start with an empty
+    // tree even if the old owner's private tables held stale entries.
+    for (unsigned i = 0; i < 512; ++i) {
+        context[i] = top[i] = directory[i] = 0;
+        leaves[0][i] = leaves[1][i] = 0;
+    }
+    grant_probe(proof, pages);
+    if (!flush(unit, true) || !vtd_clean(unit)) stop("VT-d takeover grants");
 }
 
 static void clear_buffers(void) {
@@ -179,7 +198,7 @@ void driver_grant(const struct dma_proof *proof, uintptr_t report, bool for_read
                   struct nvme_binding *binding) {
     const struct vtd_unit *unit = &proof->unit;
     uint8_t requester = proof->requester;
-    if (!vtd_clean(unit) || !empty_root()) stop("VT-d inherited binding");
+    if (!vtd_clean(unit) || !empty_root(root)) stop("VT-d inherited binding");
     if (!q35_nvme_binding((uintptr_t)buffers, report, for_read, binding)) stop("NVMe grant pages");
     // Retire any startup directory pointers while the empty root blocks
     // all walks. Identify needs only admin queues and a result page.
@@ -207,7 +226,7 @@ void driver_revoke(const struct dma_proof *proof) {
     directory[DRIVER_SLOT] = 0;
     for (unsigned i = 0; i < NVME_DMA_PAGES; ++i) driver_table[i] = 0;
     publish(driver_table);
-    if (!flush(unit, true) || !vtd_clean(unit) || !empty_root())
+    if (!flush(unit, true) || !vtd_clean(unit) || !empty_root(root))
         stop("NVMe driver retirement");
     clear_buffers();
 }

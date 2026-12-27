@@ -12,6 +12,9 @@ from test.q35.startup.check_guest import (banner, check_status, check_vtd, nvme_
                          require, vtd_aperture)
 from test.q35.monitor.check_screen import compare, video_bytes
 from test.q35.startup.refusal import check_refusal
+from test.q35.startup.check_apic import check_handoff
+from test.q35.storage.check_driver_dma import check_driver_dma
+from test.q35.storage.check_storage import statistics
 
 PAGE = 4096
 TAKEOVER_EVENTS = ("vtd_dmar_enable", "vtd_dmar_fault", "vtd_iotlb_page_update",
@@ -26,7 +29,7 @@ def check_before_takeover(trace):
             "Refusal reached native NVMe stop or VT-d setup")
 
 
-def check_memory(port, status, *, serial="MD0001"):
+def check_memory(port, status, *, serial="MD0001", image_status=None):
     unit = vtd_aperture(port)
     require(f"VT-d unit {unit.base:X}  IOTLB {unit.iotlb:X}  fault {unit.fault:X}\r\nVT-d root "
             in status, "STATUS does not match QMP VT-d aperture")
@@ -45,7 +48,7 @@ def check_memory(port, status, *, serial="MD0001"):
     require(answer == revoked and guard == answer + PAGE, "Wrong protected page")
     for record in first, last:
         require(record & 0xc00000ff8000ffff == 0x8000000500000000 | sid, "Wrong write fault")
-    base = int(re.search(r"image ([0-9A-F]+)  map entries", status)[1], 16)
+    base = int(re.search(r"image ([0-9A-F]+)  map entries", image_status or status)[1], 16)
     end = base + PAGE * int(re.search(r"image (\d+)  retained", status)[1])
     require(all(base <= p < end and not p % PAGE for p in (root, answer - 2*PAGE, guard)),
             "DMA pages outside the image")
@@ -84,6 +87,11 @@ def check_trace(log, answer, requester, unit):
     _, stopped, after_stop = before.rpartition("pci_nvme_mmio_stopped")
     require(enabled and stopped and invalidate in after_stop
             and "vtd_dmar_enable" not in native, "Missing takeover or translation disabled")
+    check_identifies(native, answer, requester, unit)
+
+
+def check_identifies(native, answer, requester, unit):
+    invalidate = f"vtd_reg_write addr {unit.iotlb:#x} size 0x8 value 0x9003000000000000"
     # Observe which translations the remapper actually used. In this
     # fixture the two preceding pages hold the admin queues, in order.
     translations = set()
@@ -136,7 +144,58 @@ def trace_options(trace, events):
     return ("-D", str(trace), *(arg for event in events for arg in ("-trace", event)))
 
 
+def check_switch(log, old, new, answer, sid, unit):
+    # QMP reads RTADDR, which by itself would miss a write without a
+    # set-root command. Require the whole transition in the device trace.
+    roots = re.findall(r"^vtd_reg_write addr 0x20 size 0x8 value (0x[0-9a-f]+)$", log, re.M)
+    require(roots == [hex(old), hex(new)], f"Unexpected VT-d roots {roots}")
+    _, enabled, native = log.partition("vtd_dmar_enable enable 1")
+    require(enabled and "vtd_dmar_enable" not in native, "VT-d translation gap")
+    split = f"vtd_reg_write addr 0x20 size 0x8 value {new:#x}\n"
+    prior, start, after = native.partition(split)
+    context = "vtd_reg_write addr 0x28 size 0x8 value 0xa000000000000000\n"
+    drain = f"vtd_reg_write addr {unit.iotlb:#x} size 0x8 value 0x9003000000000000\n"
+    select = "vtd_reg_write addr 0x18 size 0x4 value 0xc0000000\n"
+    require(start and prior.endswith(context + drain) and after.startswith(select + context + drain)
+            and native.count("vtd_reg_write addr 0x18 ") == 1, "Unsafe VT-d switch sequence")
+    _, completed, retired = prior.rpartition("cqid 1 ")
+    require(completed and "pci_nvme_mmio_stopped" in retired,
+            "Missing driver retirement before root change")
+    check_identifies(after, answer, sid, unit)
+
+
 def check_dma(guest, base, vga, scenario):
+    with scenario("dma-takeover") as output:
+        trace = output / "takeover.trace"
+        with guest(*base, extra=trace_options(trace, EVENTS)) as port:
+            banner(port)
+            unit = vtd_aperture(port)
+            initial = port.line(b"status").decode()
+            sid = nvme_requester(port)
+            old = check_vtd(port, unit, retired=True)
+            before = statistics(port)
+            sector = base[-1][512:1024]
+            rows = [sector[i:i + 32].hex().upper() for i in range(0, 512, 32)]
+            expected = "READ 1 OK 512 bytes\r\n" + "\r\n".join(rows) + "\r\n*"
+            require(port.line(b"read 1") == expected.encode()
+                    and statistics(port) - before == 34 * 512, "Missing native sector read")
+            check_driver_dma(port)
+            require(check_vtd(port, unit, retired=True) == old, "Driver changed the active root")
+            require(physical(port, unit.base + 0x38, "w")[0] & (1 << 31),
+                    "VT-d fault interrupt unmasked")
+            port.operator("go takeover")
+            status = port.until(b"TAKEOVER OK\r\n").decode()
+            print(status)
+            new = check_vtd(port, unit, retired=True)
+            require(old != new and not any(physical(port, old, count=512)),
+                    "Old root is still active or grants access")
+            check_driver_dma(port)
+            check_handoff(port)
+            answer, _ = check_memory(port, status, image_status=initial)
+            require(statistics(port) - before == 34 * 512, "Takeover used media I/O")
+            print(f"QMP    retired root {old:X}, new empty root {new:X}")
+        check_switch(trace.read_text(), old, new, answer, sid, unit)
+
     with scenario("dma-isolation") as output:
         trace = output / "dma.trace"
         options = (*vga, *trace_options(trace, EVENTS))

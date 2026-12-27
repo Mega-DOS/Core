@@ -18,6 +18,11 @@ static_assert(sizeof(struct dma_pages) == 4 * PAGE);
 
 void enable_probe_master(const struct machine *state);
 uint16_t stop_nvme(const struct machine *state, bool mastering);
+void vtd_check_retired(const struct dma_proof *proof);
+void vtd_takeover(struct dma_proof *proof, const struct dma_pages *pages);
+void prove_takeover(struct machine *state);
+void check_takeover(const struct handoff *boot, const struct machine *state);
+void report_takeover(const struct machine *state);
 void vtd_start(struct dma_proof *proof, const struct dma_pages *pages);
 bool vtd_clean(const struct vtd_unit *unit);
 bool vtd_denied(const struct dma_proof *proof, struct dma_fault *fault, uintptr_t address);

@@ -171,3 +171,46 @@ interrupts stay masked. This test covers polled admin commands only.
 The [ring 3 driver](driver-dma.md) gets a fresh binding after this check.
 Interrupt remapping, concurrent requests, physical hardware and real-device
 drain behavior require separate evidence.
+
+## Change roots after a read
+
+On a disposable Q35 guest, issue `read 1` and then `go takeover`.
+The second command ends the monitor session. It exercises the transition
+inside the current privileged image. The old and new roots occupy separate
+4 KiB frames. Both remain charged to the image until reset. No replacement
+kernel starts and no frame returns to the allocator.
+
+1. The [one-way entry](../cpu/x86_64/protection.c) masks interrupts, cancels
+   the timer and verifies that the user and driver windows have gone away.
+   With one CPU and no returning path, no new request can enter.
+   [Check the PCI assignment](../board/q35/devices.c) against the boot path,
+   the namespace and both saved fault requester IDs. Inspect **all** words
+   of the old root before clearing any entry. Stop if any device can still
+   master the bus. Reset the controller and verify zero queue registers.
+2. [Check the active unit](../include/private/q35/vtd_root.h) again.
+   Require the expected empty root, translation enabled, idle invalidation
+   registers, no outstanding fault and masked fault delivery. After the
+   two intentional faults QEMU can retain bit 30, interrupt pending,
+   even with a clear fault record. Allow that bit only at this boundary.
+   Cold entry still requires clear status, no root and only the mask bit.
+3. [Drain and switch](../board/q35/dma/vtd.c) with bus mastering disabled.
+   Invalidate cached contexts and translations globally with read and write
+   draining. Publish the empty replacement, write its address and issue
+   Set Root Table Pointer with Translation Enable still set. Invalidate
+   and drain again. Verify the new root before reusing the disconnected
+   lower tables. A latched address alone cannot demonstrate a new walk.
+4. Clear the old queue contents. On the new root, grant only the three
+   [Identify pages](../board/q35/dma/nvme_probe.c) and repeat the allowed,
+   outside and revoked writes. The old root stays empty. Disable the
+   controller again, clear its queue registers and disconnect the new
+   root's last mapping. Remove the CPU device window. Success prints
+   `TAKEOVER OK` and halts for inspection. A failed check takes the
+   terminal stop and reset path. No caller can reuse uncertain backing.
+
+Run [the DMA regression](../../docs/test/regression.md#how-to-check-dma-isolation)
+for the independent COM1, QMP and device observations. The
+[host register fixture](../test/board/q35/test_takeover.c) simulates
+a nonempty root, a mismatched requester, a stale selection, lost
+translation, a busy invalidation, a live fault and unmasked delivery.
+It checks the decision to refuse those observations. It cannot demonstrate
+a physical remapper's acknowledgement or drain behavior.

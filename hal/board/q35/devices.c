@@ -362,6 +362,16 @@ void driver_dma_stop(const struct machine *state) {
     retire_queues(state, true);
 }
 
+void check_takeover(const struct handoff *boot, const struct machine *state) {
+    // Match the live PCI endpoint against the boot path before reusing
+    // any device assignment from the previous native DMA probe.
+    struct boot_route route;
+    if (!q35_boot_route(boot, state->dma.requester, &route)
+        || route.nsid != state->dma.nsid) stop("VT-d takeover requester");
+    check_driver_binding(state, false);
+    vtd_check_retired(&state->dma);
+}
+
 void quiesce_devices(const struct machine *state) {
     // The monitor runs between driver invocations. Nothing may still be
     // mastering the bus. Recheck all functions on this single-bus board

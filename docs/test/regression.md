@@ -147,7 +147,7 @@ before changing the supported hardware.
 
 ## How to check DMA isolation
 
-Run `make dma` from MD-Core. `make test` includes the DMA scenario, five capability refusal scenarios, and the alternate-serial storage scenario.
+Run `make dma` from MD-Core. `make test` includes cold isolation, a live root change, five capability refusal scenarios, and the alternate-serial storage scenario.
 Use the [normal firmware and toolchain](../README.md#run-the-monitor).
 The reference run used QEMU 10.0.12 with its text trace backend,
 `pc-q35-10.0`, TCG, one Nehalem CPU, 128 MiB RAM, Intel IOMMU and NVMe
@@ -204,6 +204,16 @@ The [host check](../../test/q35/storage/check_dma.py) compares three observation
    three Identify commands, each fault and its acknowledgement, and the invalidation
    between the second and third commands. The parser expects the pinned
    QEMU event names and text format.
+
+For [the live takeover](../../hal/docs/dma.md#change-roots-after-a-read)
+compare `scenarios/dma-takeover/takeover.trace` with COM1 and QMP. Require
+an exact sector read, idle controller and empty old root. Check the ordered
+global drains around the root write and set-root command, with translation
+enabled throughout. The new root has to support the three Identify commands.
+Compare both fault destinations and all 8,192 marker bytes. Check both
+empty root pages and the retired CPU and device views after the halt.
+The [host refusals](../../hal/test/board/q35/test_takeover.c) use simulated
+registers for bad requester, root and transition observations.
 
 Then boot without the IOMMU, with `dma-drain=off`, with
 `dma-translation=off`, with a device translation cache,

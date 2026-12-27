@@ -40,6 +40,7 @@ retain their uppercase spelling.
 | `peek SOURCE 1` | Read one produced byte by hexadecimal offset. |
 | `exam SOURCE 0` | Display up to 64 produced bytes in hex and ASCII from the specified offset. |
 | `place SOURCE [address]` | Copy a complete nonempty source into physical scratch at the base or a hexadecimal origin. Report inclusive bounds and decimal byte count. |
+| `go takeover` | End with a single CR. The [DMA experiment](../../hal/docs/dma.md#change-roots-after-a-read) prints its observations and halts after `TAKEOVER OK`. No prompt follows. |
 | `go address` | [Surrender the guest](operator.md#give-up-the-machine). End with a single CR. Successful transfer produces no monitor reply or prompt. Treat all later bytes as raw output. |
 | `exam address` | Display up to 64 bytes in the physical scratch range from `status`. |
 | `load SOURCE` | Host sends one artifact into an empty reserved buffer. Publish only after verification. |

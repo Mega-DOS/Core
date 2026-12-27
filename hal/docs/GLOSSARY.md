@@ -108,3 +108,9 @@ A serial line condition distinct from all byte values. On an armed [developer co
 ## Linear framebuffer
 
 A region of display memory where software can draw pixels directly. Its stride is the distance between the starts of consecutive rows.
+
+**VT-d takeover**
+
+The [change of active DMA root](dma.md#change-roots-after-a-read) while
+translation stays enabled. The Q35 experiment starts and ends with an
+empty root and keeps both root frames reserved.

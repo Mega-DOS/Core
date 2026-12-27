@@ -118,6 +118,8 @@ test-remapping:
 	$(HOST_CC) \
 		hal/test/board/q35/test_vtd.c hal/board/q35/dma/vtd_layout.c -o .build/test-vtd
 	.build/test-vtd
+	$(HOST_CC) hal/test/board/q35/test_takeover.c -o .build/test-takeover
+	.build/test-takeover
 
 test-route:
 	$(HOST_CC) hal/test/firmware/uefi/test_exit.c -o .build/test-exit

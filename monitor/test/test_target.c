@@ -273,6 +273,9 @@ struct process_result process_test(const struct machine *s, enum fixture test, u
     fprintf(stderr, "Unexpected monitor stop: %s\n", reason);
     exit(1);
 }
+[[noreturn]] void dma_takeover(const struct handoff *boot) {
+    (void)boot; abort();
+}
 [[noreturn]] void raw_handoff(const struct machine *s, uintptr_t page, uintptr_t entry) {
     (void)s; (void)page; (void)entry; abort();
 }

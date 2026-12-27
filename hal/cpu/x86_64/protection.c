@@ -367,14 +367,30 @@ void driver_unbind(const struct machine *state) {
 
 [[noreturn]] void raw_enter(uintptr_t entry, uintptr_t stack_top);
 
-[[noreturn]] void raw_handoff(const struct machine *state, uintptr_t page, uintptr_t entry) {
-    if ((page & (PAGE - 1)) || entry - page >= PAGE) stop("GO entry");
+static void enter_device_window(const struct machine *state) {
     quiesce_console();
     // One CPU, no global translations (PGE) or tagged contexts (PCIDE).
     // The process window and driver aperture must already be detached.
     if (!user_ready(state)
         || pages[1] || pages[3] || pages[5] || directory[1]) stop("GO protection");
     open_device_window(state);
+}
+
+[[noreturn]] void dma_takeover(const struct handoff *boot) {
+    struct machine *state = boot_machine();
+    enter_device_window(state);
+    check_takeover(boot, state);
+    quiesce_devices(state);
+    prove_takeover(state);
+    quiesce_devices(state);
+    close_device_window(state);
+    report_takeover(state);
+    cpu_halt();
+}
+
+[[noreturn]] void raw_handoff(const struct machine *state, uintptr_t page, uintptr_t entry) {
+    if ((page & (PAGE - 1)) || entry - page >= PAGE) stop("GO entry");
+    enter_device_window(state);
     quiesce_devices(state);
     close_device_window(state);
 

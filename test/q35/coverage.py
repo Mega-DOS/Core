@@ -12,7 +12,7 @@ BILLY = (
     "go-malformed-address", "billy-auto", "billy-patched",
 )
 DMA = (
-    "dma-isolation", "iommu-missing", "iommu-no-dma-drain", "iommu-no-dma-translation",
+    "dma-takeover", "dma-isolation", "iommu-missing", "iommu-no-dma-drain", "iommu-no-dma-translation",
     "iommu-device-iotlb", "iommu-scalable-mode",
 )
 NATIVE = (
