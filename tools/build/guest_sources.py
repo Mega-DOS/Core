@@ -99,6 +99,11 @@ EXCEPTIONS = {
         "Drives the i8042 through x86 I/O ports 0x60 and 0x64.",
         "Keep port access on this board. The scan decoder is already separate.",
     ),
+    "hal/board/q35/dma/nvme_binding.c": (
+        "Q35 board",
+        "Checks the Q35 identity-mapped reservations and assigns NVMe slot rights.",
+        "Keep the physical grant private to the Q35 CPU and VT-d writers.",
+    ),
     "hal/board/q35/dma/nvme_probe.c": (
         "Q35 board",
         "Tests VT-d with NVMe admin queues under inherited mappings and x86 fences.",

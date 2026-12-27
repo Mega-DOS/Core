@@ -320,6 +320,7 @@ void user_unmap(void) {
 static struct device_window devices;
 alignas(PAGE) static uint64_t driver_pt[512];
 static_assert(WINDOW_PAGE == PAGE && WINDOW_REGISTER_PAGES == NVME_REGISTER_PAGES);
+static_assert(NVME_CPU_REPORT_SLOT + NVME_REPORT_PAGES <= 512);
 
 static void open_device_window(const struct machine *state) {
     if (state->nvme_bar < RAM_BYTES || state->dma.unit.base < RAM_BYTES
@@ -335,26 +336,23 @@ static void close_device_window(const struct machine *state) {
 }
 
 void driver_bind(const struct machine *state, uintptr_t report, bool io) {
-    uintptr_t frames[5];
+    struct nvme_binding binding;
+    if (directory[1]) stop("driver window occupied");
     open_device_window(state);
-    driver_dma_start(state, frames, io);
+    driver_dma_start(state, report, io, &binding);
     // Slots zero and one alias the first two BAR pages at the driver's
     // fixed virtual addresses. The board has excluded all MSI-X pages.
-    static_assert(NVME_REGISTER_PAGES == 2); // The driver expects queues at slot 2.
     for (unsigned i = 0; i < NVME_REGISTER_PAGES; ++i)
         driver_pt[i] = (state->nvme_bar + i * PAGE) | USER | PRESENT | WRITE | DEVICE | NX;
-    for (unsigned i = 0; i < 5; ++i) {
+    for (unsigned i = 0; i < NVME_DMA_PAGES; ++i) {
         // A missing frame denotes a hole in both address spaces.
-        if (!frames[i]) continue;
-        // The CPU only writes submissions. It reads completions and data.
-        uint64_t rights = i == 0 || i == 2 ? WRITE : 0;
-        driver_pt[i + 2] = frames[i] | USER | PRESENT | NX | rights;
+        const struct nvme_grant_page *page = &binding.pages[i];
+        uint64_t rights = page->cpu_write ? WRITE : 0;
+        driver_pt[NVME_CPU_DMA_SLOT + i] = page->frame ? page->frame | USER | PRESENT | NX | rights : 0;
     }
-    // Only `read` needs space beyond the first private result page.
-    // None of these pages appears in the VT-d grant.
-    unsigned count = io ? NVME_REPORT_PAGES : 1;
-    for (unsigned i = 0; i < count; ++i)
-        driver_pt[7 + i] = (report + i * PAGE) | USER | PRESENT | WRITE | NX;
+    // The report has its own CPU-only grant.
+    for (unsigned i = 0; i < binding.report_pages; ++i)
+        driver_pt[NVME_CPU_REPORT_SLOT + i] = (binding.report + i * PAGE) | USER | PRESENT | WRITE | NX;
     directory[1] = (uintptr_t)driver_pt | USER | PRESENT | WRITE;
 }
 
@@ -362,7 +360,7 @@ void driver_unbind(const struct machine *state) {
     // We're back on the kernel CR3. Disconnect the user window before
     // reset. DMA may still be running until driver_dma_stop returns.
     directory[1] = 0;
-    for (unsigned i = 0; i < 7 + NVME_REPORT_PAGES; ++i) driver_pt[i] = 0;
+    for (unsigned i = 0; i < NVME_CPU_REPORT_SLOT + NVME_REPORT_PAGES; ++i) driver_pt[i] = 0;
     driver_dma_stop(state);
     close_device_window(state);
 }

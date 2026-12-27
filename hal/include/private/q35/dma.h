@@ -7,6 +7,7 @@
 
 #pragma once
 #include "q35/machine.h"
+#include "q35/nvme_binding.h"
 
 struct dma_pages {
     alignas(PAGE) volatile uint32_t submit[PAGE / 4];
@@ -25,8 +26,10 @@ void vtd_retire(const struct dma_pages *pages, const struct dma_proof *proof);
 
 // Single suspended caller on Q35. See docs/driver-dma.md. The HAL
 // retains the pages through both CPU unmapping and controller reset.
-void driver_dma_start(const struct machine *state, uintptr_t frames[5], bool io);
+void driver_dma_start(const struct machine *state, uintptr_t report, bool io,
+                      struct nvme_binding *binding);
 void driver_dma_stop(const struct machine *state);
 void quiesce_devices(const struct machine *state);
-void driver_grant(uintptr_t frames[5], bool io, const struct dma_proof *proof);
+void driver_grant(const struct dma_proof *proof, uintptr_t report, bool io,
+                  struct nvme_binding *binding);
 void driver_revoke(const struct dma_proof *proof);

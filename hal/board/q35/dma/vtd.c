@@ -155,12 +155,13 @@ void vtd_retire(const struct dma_pages *pages, const struct dma_proof *proof) {
     if (!flush(unit, true) || !vtd_clean(unit)) stop("VT-d retirement");
 }
 
-// Five private pages in the retained, identity-mapped image. A separate
+// The driver pages stay in the retained, identity-mapped image. A separate
 // last-level table keeps the startup proof's identity grants unreachable.
 // IOVA 0x20000000 selects top[0], directory[256], then slots 0..4.
-alignas(PAGE) static volatile uint64_t buffers[5][PAGE / 8];
+alignas(PAGE) static volatile uint64_t buffers[NVME_DMA_PAGES][PAGE / 8];
 alignas(PAGE) static uint64_t driver_table[512];
-enum { DRIVER_BASE = 0x20000000, DRIVER_SLOT = DRIVER_BASE >> 21 };
+enum { DRIVER_SLOT = NVME_DEVICE_BASE >> 21 };
+static_assert(NVME_DMA_PAGES <= 512 && NVME_DEVICE_BASE % (512 * PAGE) == 0);
 
 static bool empty_root(void) {
     for (unsigned i = 0; i < 512; ++i)
@@ -169,27 +170,26 @@ static bool empty_root(void) {
 }
 
 static void clear_buffers(void) {
-    for (unsigned i = 0; i < 5; ++i)
+    for (unsigned i = 0; i < NVME_DMA_PAGES; ++i)
         for (unsigned j = 0; j < PAGE / 8; ++j) buffers[i][j] = 0;
     dma_fence();
 }
 
-void driver_grant(uintptr_t frames[5], bool io, const struct dma_proof *proof) {
+void driver_grant(const struct dma_proof *proof, uintptr_t report, bool io,
+                  struct nvme_binding *binding) {
     const struct vtd_unit *unit = &proof->unit;
     uint8_t requester = proof->requester;
     if (!vtd_clean(unit) || !empty_root()) stop("VT-d inherited binding");
+    if (!q35_nvme_binding((uintptr_t)buffers, report, io, binding)) stop("NVMe grant pages");
     // Retire any startup directory pointers while the empty root blocks
     // all walks. Identify needs only admin queues and a result page.
     // Leave the I/O slots empty in both views unless `read` needs them.
     clear_buffers();
     for (unsigned i = 0; i < 512; ++i) directory[i] = 0;
-    for (unsigned i = 0; i < 5; ++i) {
-        if (!io && (i == 2 || i == 3)) {
-            frames[i] = driver_table[i] = 0;
-            continue;
-        }
-        frames[i] = (uintptr_t)buffers[i];
-        driver_table[i] = frames[i] | (i == 0 || i == 2 ? READ : WRITE);
+    for (unsigned i = 0; i < NVME_DMA_PAGES; ++i) {
+        const struct nvme_grant_page *page = &binding->pages[i];
+        unsigned rights = page->dma == NVME_DMA_READ ? READ : WRITE;
+        driver_table[i] = page->frame ? page->frame | rights : 0;
     }
     directory[DRIVER_SLOT] = (uintptr_t)driver_table | BOTH;
     context[2 * requester] = (uintptr_t)top | 1;
@@ -205,7 +205,7 @@ void driver_revoke(const struct dma_proof *proof) {
     root[0] = 0;
     context[2 * requester] = 0;
     directory[DRIVER_SLOT] = 0;
-    for (unsigned i = 0; i < 5; ++i) driver_table[i] = 0;
+    for (unsigned i = 0; i < NVME_DMA_PAGES; ++i) driver_table[i] = 0;
     publish(driver_table);
     if (!flush(unit, true) || !vtd_clean(unit) || !empty_root())
         stop("NVMe driver retirement");

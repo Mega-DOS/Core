@@ -54,6 +54,7 @@ BOARDS = {
         "hal/board/q35/interrupt/timer.c", "hal/board/q35/evidence.c",
         "hal/board/q35/console/video.c", "hal/board/q35/console/serial.c",
         "hal/board/q35/console/keyboard.c", "hal/board/q35/dma/nvme_probe.c",
+        "hal/board/q35/dma/nvme_binding.c",
         "hal/board/q35/dma/vtd.c",
     ),
     "virt": (

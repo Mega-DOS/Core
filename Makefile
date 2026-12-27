@@ -105,6 +105,9 @@ test-windows:
 
 test-remapping:
 	$(HOST_CC) \
+		hal/test/board/q35/test_binding.c hal/board/q35/dma/nvme_binding.c -o .build/test-binding
+	.build/test-binding
+	$(HOST_CC) \
 		hal/test/board/q35/test_dmar.c hal/board/q35/dma/dmar.c hal/board/q35/pci/bar.c -o .build/test-dmar
 	.build/test-dmar
 	$(HOST_CC) \

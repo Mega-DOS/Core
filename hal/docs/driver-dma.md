@@ -48,6 +48,14 @@ The driver also sees the two register frames at `40200000` and `40201000`
 in hex. The [user layout](../../drivers/docs/README.md) stays fixed while
 the physical addresses can move. No mapping includes the MSI-X pages.
 
+The [binding](../board/q35/dma/nvme_binding.c) assigns each queue and
+the data page a named slot. It checks the full RAM reservations for
+alignment, extent and overlap before granting a single page. The
+[CPU mapper](../cpu/x86_64/protection.c) and [VT-d writer](../board/q35/dma/vtd.c)
+consume the same frames with separate permissions. The separately linked
+driver sees its fixed addresses. Run `make test-remapping` for
+[valid grants and rejected reservations](../test/board/q35/test_binding.c).
+
 [vtd.c](../board/q35/dma/vtd.c) checks for an active unit, empty root and clear fault state.
 It clears five reserved image pages, each 4 KiB. Only `read` receives all
 five. Both identification fixtures use the admin pair and the answer
@@ -60,13 +68,13 @@ addresses for the kernel to map. The device
 sees a different address space. The startup probe and driver share
 [register offsets and queue requirements](../../drivers/include/public/md/drivers/nvme_regs.h).
 
-| Device address | Use | Device access |
-| --- | --- | --- |
-| 0x20000000 | Admin submissions | Read |
-| 0x20001000 | Admin completions | Write |
-| 0x20002000 | I/O submissions | Read |
-| 0x20003000 | I/O completions | Write |
-| 0x20004000 | Read result | Write |
+| Device address | Use | Driver CPU access | Device access |
+| --- | --- | --- | --- |
+| 0x20000000 | Admin submissions | Read/write | Read |
+| 0x20001000 | Admin completions | Read | Write |
+| 0x20002000 | I/O submissions | Read/write | Read |
+| 0x20003000 | I/O completions | Read | Write |
+| 0x20004000 | Read result | Read | Write |
 
 Only the [verified requester](dma.md#two-sets-of-page-tables) can walk these tables. The HAL publishes the new tables, waits
 for global context and IOTLB invalidations and checks VT-d before enabling
