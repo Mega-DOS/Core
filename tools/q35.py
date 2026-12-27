@@ -516,6 +516,8 @@ def main():
     print("\nPS/2 and COM1 together")
     with guest(*base, extra=vga) as port:
         display["keyboard_help"] = check_keyboard(port, BUILD)
+        from check_manual import check_manual
+        check_manual(port)
     from check_buffers import check_buffers, inventory
     print("\nNamed monitor buffers")
     with guest(*base, extra=vga) as port:

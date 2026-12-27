@@ -2,6 +2,24 @@
 
 *Co-authored by Mega-DOS contributors and OpenAI Codex.*
 
+## Check the command manual
+
+[Monitor evidence](monitor.json) records the expected guest `help` bytes,
+host terminal controls and tutorial requests for this revision. Run
+`make test-host` to compare them with the [host operator interface](../../tools/test_manual.py)
+and the live suite's expected replies. Run `make regression` to check
+those replies over COM1 and the Q35 keyboard with both firmware pairs.
+The [quick start](../../tools/check_manual.py) repeats on both inputs.
+COPY and COUNT use the serial file client. The
+[artifact scenario](../../tools/check_artifacts.py) supplies BOOT and CUT.
+
+Give the website build a clean checkout of that commit in `MD_CORE`.
+The website compares the revision embedded in the rendered manual with
+the checkout, reads this evidence from Git and checks the examples,
+signatures and source links offline. After changing a command, update
+the expected reply and its manual entry together, then repeat both checks.
+A page build alone cannot establish that a guest answered.
+
 ## How to check program diagnostics
 
 `make native` runs the [MIX walkthrough](../../monitor/docs/program.md#keeping-diagnostics-separate)

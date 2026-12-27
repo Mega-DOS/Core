@@ -1,0 +1,44 @@
+{
+  "help": "help  test fail  test user  test fault  test timer  status  regs  map\r\npeek address  poke address byte  (hex, physical scratch in status)\r\nexam address  exam name offset  (hex, up to 64 bytes)  place name [address]\r\ngo address  (hex, scratch, privileged, no return or BREAK)\r\ncreate name size  buffers  drop name  (decimal bytes, K or M)\r\nput name 48 31 C0  (or 4831C0, - for zero bytes)  peek name offset\r\ntest nvme  test driverfault  read block  (decimal, 512 bytes)\r\nrun name [input [output [log]]]  (- omits a stream)  regs  cont  abort  BREAK suspends\r\nload / save / dump name [frames]  (binary COM1)\r\n*",
+  "host": [
+    ":load name path",
+    ":save name path",
+    ":dump name path",
+    ":break",
+    ":quit"
+  ],
+  "examples": {
+    "accepted": [
+      "status",
+      "exam BOOT 40",
+      "exam CUT FF0",
+      "help",
+      "test fail",
+      "create NOTE 4K",
+      "put NOTE 48454C4C4F",
+      "exam NOTE 0",
+      "buffers",
+      "peek NOTE 4",
+      "drop NOTE",
+      "create COPY 4K",
+      ":load COPY .build/copy.exe",
+      "create COUNT 4K",
+      ":load COUNT .build/count.exe",
+      "create SOURCE 5",
+      "put SOURCE 00 0D 0A 1A FF",
+      "create DEST 5",
+      "create LOG 32",
+      "run COPY SOURCE DEST LOG",
+      "create LENGTH 8",
+      "run COUNT DEST LENGTH",
+      "exam DEST 0",
+      "exam LENGTH 0"
+    ],
+    "refused": [
+      "exam CUT 1000",
+      "test FAIL",
+      "HELP",
+      "peek NOTE 5"
+    ]
+  }
+}

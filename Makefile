@@ -175,6 +175,7 @@ ifeq ($(shell uname -s),Darwin)
 	$(CLANG) -fobjc-arc -Wall -Wextra -Werror -fsyntax-only tools/mac_view.m
 endif
 	python3 -B tools/test_docs.py
+	python3 -B tools/test_manual.py
 	python3 -B tools/test_switch.py
 	python3 -B tools/test_build.py
 	python3 -B tools/test_ports.py
