@@ -57,25 +57,30 @@ The HAL and transfer code must establish the stated lifetimes and
 permissions before acting on a plan. In particular, leaving boot
 services, changing mappings and stopping device access are separate
 events. The calculation performs no copies, reclaim, mappings or device
-operations. The fixtures use representative requests while the
-[bootstrap inventory](https://github.com/Mega-DOS/MD-Design/issues/20)
-is being defined.
+operations. The scratch plan cannot establish ownership. A live system must
+also preserve frame-pool reservations, uploaded-program stack backing and
+every other current claim before using a plan.
 
 ## Repeat the two Q35 cases
 
 Run `make test-placement`. The [host fixture](../test/test_placement.c)
-normalizes both serial maps and calls the same planner. It preserves
-every nonconventional RAM descriptor and the 96-frame hole at
-`0xA0000–0x100000`. The EFI image occupies 642 of the retained frames.
-The externally decoded ECAM and flash extents stay outside the calculation.
+normalizes both serial maps and calls the same planner. It treats a
+conventional descriptor as available only when its attributes equal `0xF`
+and its base is at or above 1 MiB. Lower conventional pages, every
+boot-services descriptor and every other nonconventional RAM descriptor
+stay retained. The 96-frame hole at `0xA0000–0x100000` remains charged. The
+EFI image occupies 642 of the retained frames. The externally decoded ECAM
+and flash extents stay outside the calculation.
 
-| Captured layout | UEFI descriptors | ECAM base | Conventional frames | Other retained plus hole | Image frames | Cold plan peak | Warm plan peak |
+| Captured layout | UEFI descriptors | ECAM base | Available conventional frames | Other retained plus hole | Image frames | Cold plan peak | Warm plan peak |
 | --- | ---: | --- | ---: | ---: | ---: | ---: | ---: |
-| [Q35](../test/fixtures/q35.map) | 90 | `0xE0000000` | 19,847 | 12,279 | 642 | 12,942 | 12,948 |
-| [Q35 UTM](../test/fixtures/q35-utm.map) | 110 | `0xB0000000` | 22,914 | 9,212 | 642 | 9,875 | 9,881 |
+| [Q35](../test/fixtures/q35.map) | 90 | `0xE0000000` | 19,688 | 12,438 | 642 | 13,101 | 13,107 |
+| [Q35 UTM](../test/fixtures/q35-utm.map) | 110 | `0xB0000000` | 22,754 | 9,372 | 642 | 10,035 | 10,041 |
 
-The cold example adds 21 frames, including three distinct table frames
-and two fixed frames for planner scratch and output. The model uses
+The cold example starts its floating module at `0x382000`. The fixed kernel
+destination and planner workspace are at `0x390000` and `0x3A0000`. It adds
+21 frames, including three distinct table frames and two fixed frames for
+planner scratch and output. The model uses
 the retained loader image for its existing stack, code and input
 descriptors. The new four-frame bootstrap stack is charged separately.
 The two-frame workspace limit is checked at compile time.
@@ -83,16 +88,18 @@ The warm case takes a different conventional range on each layout and
 assigns 13 frames to live transfer code, source bytes, stack, tables,
 exception state, handoff, device-reachable backing and planner storage.
 Two users share one handoff frame. The fixture exercises two ACPI frames
-inside the already retained ACPI range. A separate frame at `0x7000`
-holds the fresh directory and sample payloads from copy through device
-retirement while the previous handoff is still live. Across copy, transfer, kernel
-takeover, device retirement and steady phases, the warm plan adds
+inside the already retained ACPI range. Fresh directory and sample payload
+frames are selected above 1 MiB, from `0x39C000` on Q35 and `0x389000` on
+Q35 UTM, through device retirement while the previous handoff is still live.
+Across copy, transfer, kernel takeover, device retirement and steady
+phases, the warm plan adds
 22, 27, 26, 21 and 18 occupied frames above the captured reservations.
 It can reuse the source once its copy ends and the handoff once its
 final reader retires.
 
-The fixture refuses a fixed kernel destination with a live frame in
-its middle. It also tries an omitted map frame, a transient frame lacking
+The fixture refuses fixed placement at `0x7000`, inside conventional RAM
+below the floor. It also refuses a fixed kernel destination with a live frame
+in its middle. It tries an omitted map frame, a transient frame lacking
 an owner, overlapping and wrapping ranges, a writable/executable alias,
 a strict hole, device windows, firmware-retained backing and insufficient
 RAM. Every refusal checks that the result object is unchanged.

@@ -24,8 +24,8 @@ struct fixture {
 };
 
 static const struct fixture fixtures[] = {
-    {"microkernel/test/fixtures/q35.map", 0xe0000000, 0x7e54000, 0x383000, 90, 19847, 12921},
-    {"microkernel/test/fixtures/q35-utm.map", 0xb0000000, 0x7b6f000, 0x783000, 110, 22914, 9854},
+    {"microkernel/test/fixtures/q35.map", 0xe0000000, 0x7e54000, 0x383000, 90, 19688, 13080},
+    {"microkernel/test/fixtures/q35-utm.map", 0xb0000000, 0x7b6f000, 0x783000, 110, 22754, 10014},
 };
 
 static void expect_refusal(const struct placement_problem *problem) {
@@ -63,6 +63,7 @@ static void reject_cold_cases(struct placement_problem problem, struct placement
         {fixture->ecam, PLACEMENT_PAGE, true, 0, 0, PLACEMENT_READ},   // Device window
         {0xffc00000, PLACEMENT_PAGE, true, 0, 0, PLACEMENT_READ},      // Flash
         {fixture->acpi, PLACEMENT_PAGE, true, 0, 0, PLACEMENT_READ},   // Retained ACPI
+        {0x7000, PLACEMENT_PAGE, true, 0, 0, PLACEMENT_READ},         // Below conservative Q35 floor
         {UINT64_MAX - 0xfff, 0x2000, true, 0, 0, PLACEMENT_READ},     // Wrapped end
         {0, (uint64_t)(fixture->available + 1) * PLACEMENT_PAGE, false, 0, 0, PLACEMENT_READ},
         {0x390000, PLACEMENT_PAGE, true, 0, 0, PLACEMENT_WRITE | PLACEMENT_EXECUTE},
@@ -133,10 +134,17 @@ static void warm_map(const struct fixture *fixture, struct placement_map map,
     assert(placement_plan(&problem, &workspace, &result));
     assert(result.physical[0] == 0x390000);
     assert(result.physical[1] == base + 0x1000 && result.physical[2] == base + 0x8000);
-    assert(result.physical[3] == 0 && result.physical[4] == 0x4000);
-    assert(result.physical[5] == 0x5000 && result.physical[6] == 0x6000);
+    if (fixture->warm == 0x383000) {
+        assert(result.physical[3] == 0x398000 && result.physical[4] == 0x382000);
+        assert(result.physical[5] == 0x38e000 && result.physical[6] == 0x38f000);
+        assert(result.physical[7] == 0x39c000);
+    } else {
+        assert(result.physical[3] == 0x382000 && result.physical[4] == 0x386000);
+        assert(result.physical[5] == 0x387000 && result.physical[6] == 0x388000);
+        assert(result.physical[7] == 0x389000);
+    }
     assert(result.installed == 32768 && result.retained == fixture->retained);
-    assert(result.physical[7] == 0x7000 && result.physical[7] != live[OLD_HANDOFF].range.base);
+    assert(result.physical[7] != live[OLD_HANDOFF].range.base);
     assert(result.used[copy] == fixture->retained + 22);
     assert(result.used[transfer] == fixture->retained + 27);
     assert(result.used[takeover] == fixture->retained + 26);
@@ -199,8 +207,9 @@ static void measured_map(const struct fixture *fixture) {
         }
         if (type == EFI_LOADER_CODE) image += (unsigned)frames;
         assert(region_count < sizeof regions / sizeof *regions);
+        bool conventional = type == EFI_CONVENTIONAL && base >= 0x100000 && attributes == 0xF;
         regions[region_count++] = (struct placement_region){
-            {base, frames * PLACEMENT_PAGE}, type == EFI_CONVENTIONAL ? PLACEMENT_AVAILABLE : PLACEMENT_RETAINED
+            {base, frames * PLACEMENT_PAGE}, conventional ? PLACEMENT_AVAILABLE : PLACEMENT_RETAINED
         };
     }
     assert(fields == EOF && !ferror(file));
@@ -211,7 +220,7 @@ static void measured_map(const struct fixture *fixture) {
     const struct placement_request requests[] = {
         {0, 3 * PLACEMENT_PAGE, false, 0, 0, 0},         // A startup module
         {0x390000, 8 * PLACEMENT_PAGE, true, 0, 0, 0},   // Kernel image destination
-        {0, 2 * PLACEMENT_PAGE, true, 0, 0, 0},          // Fixed planner workspace
+        {0x3a0000, 2 * PLACEMENT_PAGE, true, 0, 0, 0},    // Fixed planner workspace above the floor
         {0, 4 * PLACEMENT_PAGE, false, 0, 0, 0},         // Bootstrap stack
         {0, PLACEMENT_PAGE, false, 0, 0, 0},             // Handoff directory
         {0, PLACEMENT_PAGE, false, 0, 0, 0},             // Translation root
@@ -221,10 +230,10 @@ static void measured_map(const struct fixture *fixture) {
     struct placement_result result;
     const struct placement_problem problem = {.map = map, .requests = requests, .request_count = 8, .phases = 1};
     assert(placement_plan(&problem, &workspace, &result));
-    assert(result.physical[0] == 0x2000 && result.physical[1] == 0x390000);
-    assert(result.physical[2] == 0 && result.physical[3] == 0x5000);
-    assert(result.physical[4] == 0x9000);
-    assert(result.physical[5] == 0xa000 && result.physical[6] == 0xb000 && result.physical[7] == 0xc000);
+    assert(result.physical[0] == 0x382000 && result.physical[1] == 0x390000);
+    assert(result.physical[2] == 0x3a0000 && result.physical[3] == 0x385000);
+    assert(result.physical[4] == 0x389000);
+    assert(result.physical[5] == 0x38a000 && result.physical[6] == 0x38b000 && result.physical[7] == 0x38c000);
     assert(result.installed == 32768);
     assert(result.retained == fixture->retained);
     assert(result.installed - result.peak == fixture->available - 21);
