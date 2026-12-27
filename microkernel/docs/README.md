@@ -4,7 +4,7 @@
 
 [Context map](../../docs/CONTEXT-MAP.md) · [Previous · Leaving firmware](../../hal/docs/uefi.md)
 
-[Memory accounting](#read-a-line-of-map) · [Process lifetime](#follow-a-process-result) · [Glossary](GLOSSARY.md)
+[Memory accounting](#read-a-line-of-map) · [Replacement placement](placement.md) · [Process lifetime](#follow-a-process-result) · [Glossary](GLOSSARY.md)
 
 The [boot directory guide](handoff.md) describes the common A4 decoder and
 the A4/A5 host encoding fixtures.

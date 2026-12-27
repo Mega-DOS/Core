@@ -52,3 +52,15 @@ A read-only description of the job guarantee, initial grants and arguments
 given to a process at launch. Each grant identifies its handle, rights and
 [interface view](https://github.com/Mega-DOS/MD-Design/blob/5a7abb44a58a19a755c9bf0dc9bc912613f1e160/GLOSSARY.md#L257-L259),
 the set of interface versions available through that grant.
+
+**Transient backing**
+
+Installed RAM with current users whose last-use phases are known. Every
+frame in a transient region must have live ownership evidence before the
+[placement planner](placement.md) can schedule its reuse.
+
+**Placement phase**
+
+A period over which current users and requested destinations have fixed
+lifetimes for accounting. A frame remains occupied throughout its
+last-use phase.

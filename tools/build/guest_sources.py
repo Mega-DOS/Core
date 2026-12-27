@@ -8,8 +8,8 @@ Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """
 
 # Compile both guest objects and exercise the host interface before any
-# live startup path consumes the experimental A4 directory.
-UNLINKED_PORTABLE = ("microkernel/handoff.c",)
+# live startup path consumes the directory or placement planner.
+UNLINKED_PORTABLE = ("microkernel/handoff.c", "microkernel/placement.c")
 
 PORTABLE = (
     "hal/firmware/uefi/map.c", "hal/firmware/uefi/route.c",
