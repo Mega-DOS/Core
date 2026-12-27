@@ -116,6 +116,8 @@ test-remapping:
 	.build/test-vtd
 
 test-route:
+	$(HOST_CC) hal/test/firmware/uefi/test_exit.c -o .build/test-exit
+	.build/test-exit
 	$(HOST_CC) hal/test/board/q35/test_identity.c -o .build/test-identity
 	.build/test-identity
 	$(HOST_CC) drivers/test/test_namespace.c -o .build/test-namespace

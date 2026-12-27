@@ -37,8 +37,9 @@ libraries keep private headers scoped to their own target.
 these declarations. Runtime authority comes from the machine's mappings
 and Process grants.
 
-The UEFI adapter in `hal/firmware/uefi/` belongs to HAL. The microkernel keeps its
-small source set flat. The renderer and font live in `executive/lib/display/`.
+The UEFI adapter in `hal/firmware/uefi/` belongs to HAL. The microkernel owns
+[the x64 entry stub](../microkernel/cpu/x86_64/kernel_start.S) and the
+[startup checklist](../microkernel/docs/README.md). The renderer and font live in `executive/lib/display/`.
 Storage code lives in `drivers/nvme/`, with CPU-specific user support
 in `drivers/nvme/cpu/`, and the pure parser in `drivers/gpt/`. Stage 0's
 serial writer stays in the monitor.
@@ -55,7 +56,9 @@ stack checkers in `hal/tools/` and drivers keeps the NVMe COFF checker in
 `drivers/tools/`. Keep focused host tests with their owner and
 cross-module host tests in `test/host/`. Keep COPY and COUNT in
 `test/guest/examples/`, other uploads in `test/guest/probes/` and the
-native entry stub in `test/guest/x86_64/`.
+native entry stub in `test/guest/x86_64/`. The
+[ABI probe](../test/guest/x86_64/abi/probe.S) in that directory runs only
+as a [disposable supervisor test](test/regression.md#trace-native-entry).
 
 ### What runs together?
 

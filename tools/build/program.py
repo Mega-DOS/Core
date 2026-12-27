@@ -10,6 +10,11 @@ from pathlib import Path
 import argparse
 import struct
 
+if __package__:
+    from tools.build.x86_native import ABI
+else:
+    from x86_native import ABI
+
 SPIN = bytes.fromhex("48ffc0ebfb")  # inc rax; loop, leaving RSP untouched
 EXIT = bytes.fromhex("b82a000000cd80")  # exit status 42 through the Stage 0 trap
 
@@ -17,10 +22,10 @@ EXIT = bytes.fromhex("b82a000000cd80")  # exit status 42 through the Stage 0 tra
 def find_writer(role, load):
     """Find one role and load its handle, or exit 1 before writing."""
     # EAX is the failure status. R8D counts remaining entries and R9
-    # points at the current one. Leave RCX intact for a second lookup.
+    # points at the current one. Leave RDI intact for a second lookup.
     # Use the grant count in the kernel's read-only MDLP header.
     return bytes.fromhex(
-        "b801000000 448b4120 4c8d4930 "  # MOV EAX,1 / MOV R8D,[RCX+32] / LEA R9,[RCX+48]
+        "b801000000 448b4720 4c8d4f30 "  # MOV EAX,1 / MOV R8D,[RDI+32] / LEA R9,[RDI+48]
         "4585c0 7502 cd80 "              # TEST R8D,R8D / JNZ past exit / INT 80h
         f"418339{role:02x} 7409 "        # CMP dword [R9],role / JE to handle load
         "4983c110 41ffc8 ebea "          # ADD R9,16 / DEC R8D / JMP back to TEST
@@ -64,6 +69,7 @@ def executable(code):
         raise ValueError("code must contain 1..4096 bytes")
     pe = bytearray(512)
     pe[:2] = b"MZ"
+    pe[0x24:0x34] = ABI
     struct.pack_into("<I", pe, 0x3c, 0x80)
     pe[0x80:0x84] = b"PE\0\0"
     struct.pack_into("<HHIIIHH", pe, 0x84, 0x8664, 1, 0, 0, 0, 240, 0x22)

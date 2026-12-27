@@ -10,15 +10,21 @@
 
 OVMF is the guest's implementation of UEFI, the interface between firmware
 and a boot program. Firmware finds `\EFI\BOOT\BOOTX64.EFI`, places the image
-in RAM and starts [`efi_main`](../firmware/uefi/loader.c). Look near the **bottom** of
-that file. The linker put the address of this function in the executable
-header. There is no C library startup routine.
+in RAM and calls [`efi_entry`](../firmware/uefi/x86_64/efi.S). The image remains
+a PE32+ EFI application, subsystem 10.
 
-The CPU is already executing 64-bit code. A register is a small storage
-location inside that CPU. The first two registers that matter here are
-`RCX`, holding a handle for this image, and `RDX`, pointing to the system
-table. The [x64 calling convention](https://uefi.org/specs/UEFI/2.11/02_Overview.html#x64-platforms)
-lets the C compiler receive them as the arguments `image` and `system`.
+The [firmware calling convention](https://uefi.org/specs/UEFI/2.11/02_Overview.html#x64-platforms)
+puts the image handle in RCX and the system table pointer in RDX.
+The adapter moves them to RDI and RSI for [`efi_main`](../firmware/uefi/loader.c).
+All x64 C, including the loader, uses [System V AMD64 and LP64](../../docs/tools/build.md#native-x64-objects).
+
+The caller can expect RDI, RSI and XMM6 through XMM15 to survive a
+return to firmware. Native C may overwrite them, so the adapter saves
+and restores them. Two pushes and a 168-byte reservation take the stack
+from 8 modulo 16 to a multiple of 16 before the native call. RBX, RBP
+and R12 through R15 are nonvolatile on both sides. Stage 0 registers
+no additional callbacks. The [returning callback fixture](../../test/guest/x86_64/abi/probe.S)
+exercises this same inbound path.
 
 ## Where the disk information comes from
 
@@ -87,11 +93,10 @@ Follow `display_source` in [loader.c](../firmware/uefi/loader.c). The optional
 describes the mode firmware is already using. On this board at most one
 display matters. The loader asks UEFI to locate the protocol by GUID.
 
-At `firmware_locate_protocol` in [efi.S](../firmware/uefi/x86_64/efi.S), RCX points to that GUID.
-RDX is zero to start a fresh search. R8 points to the C variable where
-firmware will store the result. The assembly jumps through byte 320 of
-the boot services table. Firmware uses the return address Clang already
-put on the stack.
+At `firmware_locate_protocol` in [efi.S](../firmware/uefi/x86_64/efi.S), RDI
+points to that GUID, RSI is zero and RDX points to storage for the result.
+The bridge moves these into RCX, RDX and R8, then calls through byte 320
+of the boot services table. Firmware returns to the bridge.
 
 Follow the result to `mode`, then `mode->info`. Copy the physical base,
 byte extent, width, height, pixels per scan line and format. A missing
@@ -101,32 +106,33 @@ checks those numbers after exit. No firmware pointer goes with them.
 
 ## The last two firmware calls
 
-Look for `firmware_map` followed by `firmware_exit(image, key)`.
+Follow [the last transaction](../include/private/uefi/exit.h).
 [GetMemoryMap and ExitBootServices](https://uefi.org/specs/UEFI/2.11/07_Services_Boot_Services.html)
-form a pair. The first returns a description of memory and a key for that
-version of the map. The second checks the key. If the map changed, the
-loader can ask for a fresh one. Three attempts bound the loop.
+form a pair. Each snapshot has a key. If firmware rejects a stale key,
+the loader restores the full map capacity, reads a fresh snapshot and
+rechecks the platform. Three attempts bound the loop. Any other exit
+error stops the CPU. After the first attempt, even a diagnostic must
+avoid firmware graphics. [Host fixtures](../test/firmware/uefi/test_exit.c)
+check the keys, retry limit and both terminal paths.
 
-Now open [efi.S](../firmware/uefi/x86_64/efi.S) at `firmware_exit`. The C declaration tells Clang
-how to call the function. The assembly label supplies its body. Read the
-two instructions in [AT&T operand order](https://sourceware.org/binutils/docs/as/i386_002dVariations.html).
+Follow `firmware_exit` in [efi.S](../firmware/uefi/x86_64/efi.S).
+The native caller has put the image in RDI and the key in RSI. The
+adapter reserves 40 bytes and moves them to RCX and RDX. In AT&T
+operand order, `mov boot_services(%rip), %rax` reads the table pointer.
+The [boot services table](https://uefi.org/specs/UEFI/2.11/04_EFI_System_Table.html)
+has a 24-byte header and 26 eight-byte slots before ExitBootServices.
+That makes `call *232(%rax)` the indirect call through its slot.
+The bridge releases the reservation and returns the status in RAX.
 
-| Source | What the CPU does |
-| --- | --- |
-| `mov boot_services(%rip), %rax` | Locate the global relative to the next instruction. Copy the table pointer stored there into register RAX. |
-| `jmp *232(%rax)` | Add **232 bytes** to the table address, read the function pointer there and jump to that address. |
+| Service | Space reserved before CALL | Where the extra arguments go |
+| --- | --- | --- |
+| ExitBootServices | 40 bytes | 32 writable home bytes and 8 bytes for alignment |
+| GetMemoryMap | 40 bytes | R8 holds the fifth argument. Copy it to offset 32 before reusing R8. |
+| Graphics Output Blt | 88 bytes | Copy R8, R9 and four native stack arguments into six slots at offsets 32 through 72. |
 
-Why 232? The [UEFI boot services table](https://uefi.org/specs/UEFI/2.11/04_EFI_System_Table.html)
-starts with a 24-byte header. On x64 the 26 slots before
-`ExitBootServices` occupy another 208 bytes. Firmware fills the slot with
-the actual function address. The stub leaves the image handle in RCX and
-the key in RDX.
-
-Why jump? Clang already emitted a call to our stub. That call saved the
-address of the next C instruction on the stack. A jump adds nothing to
-the stack. Firmware can return straight to that address with its status
-in RAX. This matters for `firmware_map` too. Its fifth argument lives on
-the stack after the [four reserved argument slots](https://learn.microsoft.com/en-us/cpp/build/x64-calling-convention).
+The firmware CALL pushes another eight bytes. Inside GetMemoryMap the
+descriptor version pointer is therefore at RSP + 40. Blt sees the last
+argument at RSP + 80. Both calls start with RSP at 8 modulo 16.
 
 ## What survives the memory map
 
@@ -158,23 +164,21 @@ The temporary record has its own magic, version, length and explicit armed
 value. This experiment leaves the installed [MDBH contract](https://github.com/Mega-DOS/MD-Design/blob/main/docs/specs/04-execution-abi.md#a4--handoff-directory)
 unchanged. No installed boot flags can select this path. See [boot review #11](https://github.com/Mega-DOS/MD-Design/issues/11).
 
-The x64 build uses Clang’s COFF calling convention with fixed-width
-fields. The stack switch passes no arguments in vector registers.
-After the switch, `kernel_entry` receives the physical record address in
-`RCX` and the byte count in `RDX`. It runs in ring 0 and never returns.
-
 ## The first call on our own stack
 
-On success firmware returns to the C loader. From there, `enter` in [takeover.S](../cpu/x86_64/takeover.S)
-receives a third argument in `R8`, the aligned top of the new 16 KiB stack.
-It masks ordinary interrupts, clears the direction flag and loads RSP
-with the high end of the new stack. RSP is the stack pointer. A push
-moves it down toward lower addresses.
+Only a successful exit reaches [`enter`](../cpu/x86_64/takeover.S).
+RDI and RSI carry the physical QMD0 v3 record and its exact length.
+RDX supplies the high end of the reserved 16 KiB bootstrap stack.
+The HAL masks ordinary interrupts, clears DF, installs that stack and
+zeros all remaining general registers, including RBP and RDX.
 
-`sub $32, %rsp` reserves four eight-byte slots. The dollar sign makes 32
-a literal. The four slots keep the stack 16-byte aligned before the call.
-This time we **do** want `call` because the new stack has no
-return address yet. If the kernel ever returns, `ud2` deliberately faults.
+The final JMP reaches [`kernel_start`](../../microkernel/cpu/x86_64/kernel_start.S)
+with RSP aligned to 16 and no return address or home area. The first
+CALL puts its return address at the top of the new stack, leaving RSP
+at 8 modulo 16 in `kernel_entry`. That address points at UD2, so a
+return raises an invalid instruction exception. The loader has no
+continuation. The [Q35 trace](../../docs/test/regression.md#trace-native-entry)
+checks the transfer and the test kernel's unexpected return.
 
 Next, follow [the kernel startup checks](../../microkernel/docs/README.md).
 The old firmware page tables are still active at this point.

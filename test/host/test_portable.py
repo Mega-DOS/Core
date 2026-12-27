@@ -21,6 +21,27 @@ class PortableBuild(unittest.TestCase):
                 portable.compile_unit(Path("executive/lib/display/text.c"), cpu, obj)
                 self.assertEqual(obj.read_bytes()[:2], expected)
 
+    def test_x64_native_model_and_convention(self):
+        with TemporaryDirectory() as tmp:
+            source = Path(tmp) / "exchange.c"
+            obj = source.with_suffix(".obj")
+            source.write_text("""
+                #include <stdint.h>
+                #include <stddef.h>
+                static_assert(sizeof(long) == 8 && sizeof(void *) == 8);
+                static_assert(_Generic((uint64_t)0, unsigned long: 1, default: 0));
+                static_assert(_Generic((intptr_t)0, long: 1, default: 0));
+                static_assert(sizeof(wchar_t) == 4 && (char)-1 < 0);
+                long exchange(long x) { return x; }
+            """)
+            portable.compile_unit(source, "x86_64", obj)
+            # MOV RAX,RDI in the actual COFF, with no Windows home area.
+            self.assertIn(bytes.fromhex("4889f8c3"), obj.read_bytes())
+            source.write_text("#ifdef __OPTIMIZE__\n__attribute__((ms_abi))\n#endif\n"
+                              "long exchange(long x) { return x; }")
+            with self.assertRaisesRegex(ValueError, "convention"):
+                portable.compile_unit(source, "x86_64", obj)
+
     def test_reject_an_x64_object_in_the_arm_set(self):
         with TemporaryDirectory() as tmp:
             source = Path("monitor/io/stream.c")

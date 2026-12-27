@@ -34,14 +34,14 @@ the interactive monitor. Follow the Q35 build below.
 
 1. Select common sources, UEFI adaptation, CPU files and board files.
    Each translation unit gets the [header roots it can use](#check-header-and-link-ownership).
-   The x64 Windows triple selects the native calling convention for
-   C and assembly. Device discovery still runs inside the selected board.
+   The [native x64 build](#native-x64-objects) uses System V AMD64
+   and LP64. Device discovery still runs inside the selected board.
 2. [Preprocess](../../tools/build/build.py) each selected assembly file into the private
    build directory. Check the actual instructions, including board
    constants, then assemble those same files. The loader abandons its
    firmware stack at [enter](../../hal/cpu/x86_64/takeover.S). The call graph
-   charges its home slots to the bootstrap stack. Check each object and
-   linked image against the selected machine.
+   charges the first kernel CALL to the new bootstrap stack. Check each
+   object and linked image against the selected machine and ABI.
 3. Build objects and the embedded driver header in a new temporary
    directory per invocation. Publish successful images under
    `.build/x86_64-q35/`. Relative links keep `.build/monitor.efi` and
@@ -52,6 +52,43 @@ the interactive monitor. Follow the Q35 build below.
 Run `PYTHONPATH=. python3 -B test/host/test_ports.py` for the [selection checks](../../test/host/test_ports.py).
 They include an old image beside an unsupported request, an omitted EFI
 adapter, a wrong stack register and an image of the wrong CPU type.
+
+## Native x64 objects
+
+[ADR 0014](https://github.com/Mega-DOS/MD-Design/blob/5a7abb44a58a19a755c9bf0dc9bc912613f1e160/docs/adr/0014-native-abi.md)
+chooses System V AMD64 with LP64 and no red zone. The [model checks](../../tools/build/x86_model.h)
+require eight-byte pointers and `long`, four-byte `int`, signed plain
+`char` and the specified integer typedefs. All Stage 0 C runs with
+general registers only. Floating-point calls and a complete ABI 1
+toolchain remain outside this experiment.
+
+1. [Clang](../../tools/build/ports.py) generates position-independent code
+   for `x86_64-unknown-none-elf`. The first pass disables LLVM optimization
+   passes while retaining the same preprocessor settings. Inspect the IR
+   for calls, foreign conventions and the no-red-zone attribute.
+2. [The native builder](../../tools/build/x86_native.py) consumes Clang assembly.
+   It removes ELF metadata, maps constants to read-only COFF data, preserves
+   local zero storage and alignment, and binds direct calls within the
+   image. It requires static references. GOT, TLS and unknown sections
+   fail. The Windows target is used only to assemble the checked instructions.
+   No C passes through Windows type selection.
+3. Check AMD64 COFF relocations before linking. Code uses REL32 and
+   initialized data can carry ADDR64 pointers. A link-only `.mdabi`
+   section declares `MD0-SYSV-LP64-NR` on each input. The linker drops it.
+   The builder writes the same identifier in the reserved DOS words at
+   0x24 of newly linked x64 images. The runner and monitor reject stale
+   images. This is a compatibility check for disposable ABI 0 builds.
+   A final record format and native subsystem assignment remain open.
+
+The tested tools are Apple Clang 21.0.0 and Zig 0.14.1's LLD 19.1.7.
+The translator depends on this assembly syntax and the LLVM option
+`-no-x86-call-frame-opt`. That option keeps outgoing arguments in the
+fixed frame recorded by `-fstack-usage`. Use `-Os` throughout to avoid
+temporary push/pop pairs for small constants. Unknown helpers, recursion,
+unverified stack frames and indirect C calls stop the build. Run
+`make portable`, `make test` and `make regression` before changing tools.
+Inspect the [native entry traces](../test/regression.md#trace-native-entry)
+as well as the build reports.
 
 ## Boot the Arm checkpoint
 
@@ -94,7 +131,7 @@ there is no x64 return-address charge. The measured EFI bound was 2,224 of
 ## Check guest portability
 
 Run `make portable` with Python 3.9 or later and Clang supporting C23
-and both Windows COFF targets. The check runs in `make test` too.
+with freestanding x64 code generation and both COFF assemblers. The check runs in `make test` too.
 It needs no linker, emulator, firmware or Arm host. The measured run
 used Apple Clang 21.0.0 (clang-2100.5.3.3).
 
@@ -184,10 +221,8 @@ runs [build.py](../../tools/build/build.py) on the host. Follow `compile_image`.
 COFF stands for Common Object File Format. PE32+ is the 64-bit executable
 format the firmware loads. Each object is a piece the linker can combine.
 
-The compiler target selects x86-64 instructions, the COFF object format
-and the calling convention that UEFI expects. The host can be an Arm Mac.
-The guest has no host libraries. The linker selects `efi_main` as the entry
-point. The Q35 image contains the loader, HAL, microkernel, monitor,
+The host can be an Arm Mac. The guest has no host libraries. LLD selects
+[`efi_entry`](../../hal/firmware/uefi/x86_64/efi.S) on Q35 and `efi_main` on ArmVirt. The Q35 image contains the loader, HAL, microkernel, monitor,
 display library and GPT parser. ArmVirt links its startup code, memory
 accounting and firmware diagnostic font.
 
@@ -199,7 +234,7 @@ compiler settings and leaves a readable listing at `.build/loader.s`.
 ```sh
 python3 -B - <<'PY'
 from pathlib import Path
-from subprocess import run
+from tools.build.x86_native import native_assembly
 from tools.build.headers import checked_flags
 from tools.build.ports import selected
 
@@ -207,7 +242,7 @@ port = selected()
 source = Path("hal/firmware/uefi/loader.c")
 command = port.cpu.compiler() + port.cpu.flags() + ["-Os"]
 includes = checked_flags(source, port.cpu.arch, command)
-run(command + includes + ["-S", source, "-o", ".build/loader.s"], check=True)
+native_assembly(command + includes, source, Path(".build/loader.s"))
 PY
 grep -B 2 -A 2 'callq.*firmware_exit' .build/loader.s
 ```
@@ -215,15 +250,15 @@ grep -B 2 -A 2 'callq.*firmware_exit' .build/loader.s
 Here is the relevant output from Apple Clang 21.0.0.
 
 ```text
-movq    48(%rsp), %rdx
-movq    %rbx, %rcx
+movq    (%rsp), %rsi
+movq    %rbx, %rdi
 callq   firmware_exit
 testq   %rax, %rax
 je      .LBB0_43
 ```
 
-Read the first line as “copy eight bytes from the stack into RDX.”
-That is the map key. The next line copies the image handle into RCX.
+Read the first line as “copy eight bytes from the stack into RSI.”
+That is the map key. The next line copies the image handle into RDI.
 The `q` suffix means a 64-bit operation. After the call, the compiler
 tests the status in RAX. A zero result takes the success branch.
 Local labels, stack offsets and temporary registers can change on another
@@ -258,13 +293,17 @@ call graph and stack checks as the privileged image.
 
 | Critical output | Entry points | Stack budget |
 | --- | --- | --- |
-| Firmware loader | `efi_main` | 4 KiB on our side of the firmware boundary |
-| Native kernel, HAL and monitor | `enter`, `irq_entry`, `spurious_entry`, `fault_entry` | 16 KiB per kernel stack |
-| Ring transitions | `user_enter`, `timer_entry`, `stream_entry`, `exit_entry` and the [exception stubs](../../hal/cpu/x86_64/switch.S) | 64 bytes parked on the caller's stack, up to 176 bytes on a separate 16 KiB entry stack |
-| NVMe driver | `nvme_main` | 4 KiB including the initial 40 bytes |
+| Firmware loader | `efi_entry`, `efi_main` | 4 KiB on our side of the firmware boundary |
+| Native kernel, HAL and monitor | `kernel_start`, `irq_entry`, `spurious_entry`, `fault_entry` | 16 KiB per kernel stack |
+| Ring transitions | `user_enter`, `timer_entry`, `stream_entry`, `exit_entry` and the [exception stubs](../../hal/cpu/x86_64/switch.S) | 48 bytes parked on the caller's stack, up to 176 bytes on a separate 16 KiB entry stack |
+| NVMe driver | `driver_start`, `nvme_main` | 4 KiB including the initial eight-byte CALL slot |
 
-The driver has its own graph. Four eight-byte argument slots plus a
-return slot give the entry alignment a C function expects. The CPU
+The measured loader path uses 1,912 bytes, including the incoming
+40 bytes, 184 bytes of saved state and alignment, and the longest
+outgoing firmware bridge. The kernel path uses 1,671 bytes with one
+263-byte interrupt allowance. A terminal fault uses 135 bytes on
+its own stack. These bounds include hardware frames, return addresses
+and alignment slack. The driver has its own 264-byte path. The CPU
 switches stacks when the driver enters the kernel. The build reports
 the longest path for each output and stops before replacing the working
 image if a bound is unknown or exceeds its budget. The operator's

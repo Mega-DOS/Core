@@ -1,73 +1,119 @@
-// hal/firmware/uefi/x86_64/efi.S  |  Bridge x64 C calls to UEFI services.
+// hal/firmware/uefi/x86_64/efi.S  |  The Microsoft x64 boundary of the native loader.
 //
-// The jump stubs borrow their caller's return address. The native CPU
-// switches stacks after these services have ended. Follow one call
-// in ../../../docs/uefi.md before changing an offset.
+// OVMF calls with RCX/RDX and a home area. Every C routine on this side
+// uses System V. See ../../../docs/uefi.md for the two stack layouts.
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 
-// AT&T syntax uses source, destination. A percent sign names a register,
-// a dollar sign introduces a constant and parentheses access memory.
-// .text selects executable code. .globl makes a label visible to the
-// linker so a C call can name it. The label itself emits no instruction.
-//
-// Clang uses RCX, RDX, R8 and R9 for up to four arguments. Extra arguments
-// go on the stack. A tail jump to the service leaves that layout intact.
-// The firmware's RET goes straight back to C with its status in RAX.
 .text
+// A two-pointer EFI callback, including the image entry itself. System V
+// already preserves RBX, RBP and R12-R15. Save the remaining Microsoft
+// nonvolatiles. At entry RSP is 8 mod 16, so 184 bytes realign the call.
+.globl efi_entry
+efi_entry:
+    push %rdi
+    push %rsi
+    sub $168, %rsp
+    movaps %xmm6, 0(%rsp)
+    movaps %xmm7, 16(%rsp)
+    movaps %xmm8, 32(%rsp)
+    movaps %xmm9, 48(%rsp)
+    movaps %xmm10, 64(%rsp)
+    movaps %xmm11, 80(%rsp)
+    movaps %xmm12, 96(%rsp)
+    movaps %xmm13, 112(%rsp)
+    movaps %xmm14, 128(%rsp)
+    movaps %xmm15, 144(%rsp)
+    mov %rcx, %rdi                    // image handle
+    mov %rdx, %rsi                    // system table
+    cld
+    call efi_main                     // native loader, may return an EFI error
+    movaps 0(%rsp), %xmm6
+    movaps 16(%rsp), %xmm7
+    movaps 32(%rsp), %xmm8
+    movaps 48(%rsp), %xmm9
+    movaps 64(%rsp), %xmm10
+    movaps 80(%rsp), %xmm11
+    movaps 96(%rsp), %xmm12
+    movaps 112(%rsp), %xmm13
+    movaps 128(%rsp), %xmm14
+    movaps 144(%rsp), %xmm15
+    add $168, %rsp
+    pop %rsi
+    pop %rdi
+    ret                               // RAX holds the status
+
+// Each outgoing CALL needs 32 writable home bytes and an aligned RSP.
+// Copy later arguments first, before reusing their source registers.
+#define EFI_ARGS mov %rcx, %r9 ; mov %rdx, %r8 ; mov %rsi, %rdx ; mov %rdi, %rcx
+#define EFI_SHORT sub $40, %rsp ; EFI_ARGS
+#define EFI_FIVE sub $40, %rsp ; mov %r8, 32(%rsp) ; EFI_ARGS
+#define EFI_RETURN add $40, %rsp ; ret
+
 .globl firmware_locate
 firmware_locate:
-    // RDX points to the disk path pointer. Find its handle. RIP-relative
-    // addressing finds our global even if OVMF relocated the image.
+    EFI_SHORT
     mov boot_services(%rip), %rax
-    jmp *184(%rax)                    // LocateDevicePath
+    call *184(%rax)                   // LocateDevicePath
+    EFI_RETURN
 
 .globl firmware_read
 firmware_read:
-    // This service belongs to a disk instance. RCX already points to its
-    // protocol table. ReadBlocks follows Revision, Media and Reset (3 x 8).
-    jmp *24(%rcx)                     // EFI_BLOCK_IO_PROTOCOL.ReadBlocks
+    EFI_FIVE
+    call *24(%rcx)                    // Block I/O ReadBlocks
+    EFI_RETURN
 
 .globl firmware_blt
 firmware_blt:
-    // Blt follows QueryMode and SetMode (two pointers). RCX holds GOP,
-    // RDX the pixel buffer, R8 the operation and R9 the source X.
-    // Preserve source Y, destination, size and stride on the stack.
-    // The tail jump lets firmware return directly to C.
-    jmp *16(%rcx)
+    // GOP Blt has ten arguments. Old RSP+8 is the seventh. The return
+    // address stays above the new home area, six slots and alignment pad.
+    sub $88, %rsp
+    mov %r8, 32(%rsp)
+    mov %r9, 40(%rsp)
+    mov 96(%rsp), %rax
+    mov %rax, 48(%rsp)
+    mov 104(%rsp), %rax
+    mov %rax, 56(%rsp)
+    mov 112(%rsp), %rax
+    mov %rax, 64(%rsp)
+    mov 120(%rsp), %rax
+    mov %rax, 72(%rsp)
+    EFI_ARGS
+    call *16(%rcx)                    // GraphicsOutput.Blt
+    add $88, %rsp
+    ret
 
 .globl firmware_protocol
 firmware_protocol:
-    // HandleProtocol asks a handle for one particular interface by GUID.
+    EFI_SHORT
     mov boot_services(%rip), %rax
-    jmp *152(%rax)                    // HandleProtocol
+    call *152(%rax)                   // HandleProtocol
+    EFI_RETURN
 
 .globl firmware_locate_protocol
 firmware_locate_protocol:
-    // This EFI call asks for the first matching protocol on any handle.
-    // RCX = protocol GUID, RDX = null search key, R8 = output pointer.
-    // LocateProtocol follows the 24-byte header and 37 eight-byte slots.
+    EFI_SHORT
     mov boot_services(%rip), %rax
-    jmp *320(%rax)                    // LocateProtocol
+    call *320(%rax)                   // LocateProtocol
+    EFI_RETURN
 
 .globl firmware_variable
 firmware_variable:
-    // GetVariable lives in a different table. We only use it for BootCurrent
-    // while firmware still owns the machine.
+    EFI_FIVE
     mov runtime_services(%rip), %rax
-    jmp *72(%rax)                     // GetVariable
+    call *72(%rax)                    // GetVariable
+    EFI_RETURN
 
 .globl firmware_map
 firmware_map:
-    // The fifth argument (where to put the descriptor version) is on the
-    // caller's stack. Another CALL here would shift it by eight bytes.
+    EFI_FIVE
     mov boot_services(%rip), %rax
-    jmp *56(%rax)                     // GetMemoryMap
+    call *56(%rax)                    // GetMemoryMap, version in slot five
+    EFI_RETURN
 
 .globl firmware_exit
 firmware_exit:
-    // The C caller put the image handle in RCX and the map key in RDX.
-    // Load the table pointer into RAX, then fetch a function pointer from
-    // byte offset 232. The star means "jump through that pointer".
+    EFI_SHORT
     mov boot_services(%rip), %rax
-    jmp *232(%rax)                    // ExitBootServices
+    call *232(%rax)                   // ExitBootServices
+    EFI_RETURN

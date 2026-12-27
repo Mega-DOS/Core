@@ -5,6 +5,7 @@ Each boot gets an independent overlay. See docs/test/regression.md.
 Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """
 
+from test.q35.execution.check_abi import check_abi
 from test.q35.execution.check_process import check_cpus, check_process, check_timer
 from test.q35.execution.check_program_image import (check_control, check_diagnostics, check_exit,
                                                    check_output, check_program_image, check_unsafe)
@@ -14,6 +15,8 @@ from tools.console.screen import capture, save_screen
 
 
 def check_native(guest, base, vga, scenario, *, build_output, program_hashes):
+    with scenario("native-abi") as output:
+        check_abi(guest, base, output, build_output)
     with scenario("program-streams") as output, guest(*base, extra=vga) as port:
         check_streams(port, output, build_output, program_hashes)
     check_cpus(guest, base, vga, scenario)

@@ -16,8 +16,8 @@ For a change, find its [owner](CONTEXT-MAP.md#where-code-belongs) and read the c
 
 ## Run the monitor
 
-Use a POSIX host with Python 3.9 or later, Make, Clang with x64 COFF and C23
-support, and LLVM's `lld-link`. The build can also use `zig lld-link`. To
+Use a POSIX host with Python 3.9 or later, Make, Clang with C23 and
+[freestanding x64 and COFF support](tools/build.md#native-x64-objects), and LLVM's `lld-link`. The build can also use `zig lld-link`. To
 install just a local toolchain fallback, run
 `python3 -m pip install --no-deps --target .build/tools ziglang==0.14.1`.
 

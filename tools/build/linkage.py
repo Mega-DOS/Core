@@ -26,6 +26,7 @@ EFI_SOURCES = {
     "virt": SHARED_EFI | ARM_ONLY,
     "q35": (set(PORTABLE) | set(EXCEPTIONS)) - ARM_ONLY,
 }
+NVME_START = Path("drivers/nvme/cpu/x86_64/driver_start.S")
 NVME = Path("drivers/nvme/nvme.c")
 NVME_SUPPORT = Path("drivers/nvme/cpu/x86_64/support.c")
 NVME_API = {"driver_exit", "driver_order", "driver_relax"}
@@ -76,7 +77,7 @@ EFI_IMPORTS = {
     ("hal/board/virt/start.c", "microkernel/memory.c"): "memory_account",
     ("hal/cpu/x86_64/presentation.c", "monitor/monitor.c"): "text",
     ("hal/cpu/x86_64/presentation.c", "monitor/io/format.c"): "number",
-    ("hal/cpu/x86_64/takeover.S", "microkernel/start.c"): "kernel_entry",
+    ("hal/cpu/x86_64/takeover.S", "microkernel/cpu/x86_64/kernel_start.S"): "kernel_start",
     ("microkernel/memory.c", "hal/firmware/uefi/map.c"): "map_count map_extent",
     ("microkernel/process.c", "hal/cpu/x86_64/protection.c"): "driver_bind driver_unbind user_code user_map user_ready user_unmap",
     ("microkernel/process.c", "hal/board/q35/devices.c"): "driver_namespace",
@@ -111,8 +112,10 @@ EFI_IMPORTS = {
 }
 EFI_EXPORTS = {name: Path(provider) for (_, provider), names in EFI_IMPORTS.items() for name in names.split()}
 EFI_EXPORTS["efi_main"] = EFI_ENTRY
+EFI_EXPORTS["efi_entry"] = Path("hal/firmware/uefi/x86_64/efi.S")
+EFI_EXPORTS["kernel_entry"] = Path("microkernel/start.c")
 ARM_ENTRY = Path("hal/board/virt/start.c")
-USER_EXPORTS = NVME_API | {"nvme_main", "program_main", "start"}
+USER_EXPORTS = NVME_API | {"driver_start", "nvme_main", "program_main", "start"}
 
 
 def _name(data, field, strings, end, unit):
@@ -198,6 +201,9 @@ def _symbols(data, machine, unit):
             literals[name] = data[raw:raw+size]
         else:
             definitions.add(name)
+    if machine == 0x8664:
+        from tools.build.x86_native import check_native
+        check_native(data, unit)
     return definitions, references, literals
 
 
@@ -214,7 +220,8 @@ def _membership(port, image):
         return sources, {"efi_main": EFI_ENTRY}
     if (port.cpu.arch, port.platform) == ("x86_64", "q35"):
         if image == "nvme":
-            return (NVME, NVME_SUPPORT), {"nvme_main": NVME, **dict.fromkeys(NVME_API, NVME_SUPPORT)}
+            return (NVME_START, NVME, NVME_SUPPORT), {
+                "driver_start": NVME_START, "nvme_main": NVME, **dict.fromkeys(NVME_API, NVME_SUPPORT)}
         if image in PROGRAMS:
             main = Path(f"test/guest/{PROGRAMS[image]}/{image}.c")
             return (PROGRAM_ENTRY, main), {"start": PROGRAM_ENTRY, "program_main": main}
@@ -242,6 +249,8 @@ def _allowed(image, source, provider, name):
         return (_efi_owner(source) == _efi_owner(provider)
                 or name in EFI_IMPORTS.get((source.as_posix(), provider.as_posix()), "").split())
     if image == "nvme":
+        if source == NVME_START:
+            return provider == NVME and name == "nvme_main"
         return source == NVME and provider == NVME_SUPPORT and name in NVME_API
     return source == PROGRAM_ENTRY and name == "program_main"
 

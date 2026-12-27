@@ -33,11 +33,12 @@ calls and floating-point use. This is an integer-only prototype.
 
 In [switch.S](../cpu/x86_64/switch.S), `user_enter` parks the kernel caller's stack.
 It restores integer registers from a supervisor-only frame. On first
-entry RCX points to MDLP, RDX holds its byte length and the other
-general registers start clear. `iretq` consumes RIP, CS, flags, RSP and SS,
-enabling interrupts as the processor changes privilege. The user stack holds no kernel return
-address. For the built-in C driver, `cpu_prepare` lowers the initial
-stack pointer by 40 bytes for the x64 argument slots and return slot.
+entry RDI points to MDLP, RSI holds its byte length and the other
+general registers start clear except RSP. `iretq` consumes RIP, CS,
+flags, RSP and SS, enabling interrupts with DF clear. The empty user
+stack is 16-byte aligned for both [programs](../../test/guest/x86_64/start.S)
+and the [driver](../../drivers/nvme/cpu/x86_64/driver_start.S). Each stub
+makes its own first System V call. The kernel supplies no return slot.
 The driver exits through the gate. See the [Intel system programming manual, volume 3](https://www.intel.com/content/www/us/en/developer/articles/technical/intel-sdm.html).
 
 Ring 3 can call two interrupt gates. `int 80h` exits, while

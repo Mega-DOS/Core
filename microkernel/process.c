@@ -141,10 +141,10 @@ static void stream_call(const struct cpu_call *call) {
     cpu_answer(status, done, bytes);
 }
 
-static void prepare(unsigned entry, uint32_t length, bool driver) {
+static void prepare(unsigned entry, uint32_t length) {
     clear(&report, sizeof report);
     process_ticks = 0;
-    cpu_prepare(entry, length, driver);
+    cpu_prepare(entry, length);
 }
 
 static bool can_resume(const struct machine *state) {
@@ -253,7 +253,7 @@ struct process_result process_run(const struct machine *state, const uint8_t *co
     volatile uint8_t *page = user_code;
     for (size_t i = 0; i < length; ++i) page[i] = code[i];
     bind_streams(streams);
-    prepare(entry, record.length, false);
+    prepare(entry, record.length);
     return execute(state, UPLOADED);
 }
 
@@ -266,7 +266,7 @@ struct process_result process_continue(const struct machine *state) {
 
 struct process_result process_test(const struct machine *state, enum fixture test, uintptr_t scratch) {
     if (stopped || !user_ready(state)) return (struct process_result){.outcome = REFUSED};
-    prepare(0, record.length, false);
+    prepare(0, record.length);
     cpu_fixture(test, scratch);
     return execute(state, test == SPINNER ? TIMER_TEST : BUILTIN);
 }
@@ -277,7 +277,7 @@ struct process_result process_driver(const struct machine *state, enum nvme_oper
     if (stopped || !user_ready(state)) return (struct process_result){.outcome = REFUSED};
     bool io = mode == NVME_READ_BLOCK;
     const struct launch *launch = io ? &read_record : &admin_record;
-    prepare(cpu_stage_driver(), launch->length, true);
+    prepare(cpu_stage_driver(), launch->length);
     report.value.mode = mode;
     report.value.nsid = driver_namespace(state);
     report.value.lba = lba;

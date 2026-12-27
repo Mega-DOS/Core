@@ -6,6 +6,13 @@
 
 The machine-specific part of the bootstrap core that controls privileged processor operations and hardware protection.
 
+**Native x64 ABI**
+
+The register, type and stack rules for calls between native modules.
+[System V AMD64 with LP64](../../docs/tools/build.md#native-x64-objects) gives
+`long` and pointers eight bytes each. No code may rely on scratch space
+below RSP. Only the [firmware adapter](uefi.md) uses Microsoft x64.
+
 **Physical address width**
 
 The number of address bits the CPU can put in a page-table entry for a physical frame. Installed RAM can occupy only part of that address space.

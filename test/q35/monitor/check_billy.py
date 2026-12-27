@@ -187,8 +187,8 @@ def surrender(port, fixture, entry, code, marker, video_bytes=None, *, send_go=N
     flags = int(re.search(r"RFL=([0-9a-f]+)", regs)[1], 16)
     rsp = int(re.search(r"RSP=([0-9a-f]+)", regs)[1], 16)
     # These particular programs leave the actual jump register unchanged.
-    rcx = int(re.search(r"RCX=([0-9a-f]+)", regs)[1], 16)
-    require("HLT=1" in regs and rcx == entry and rip == entry + len(code)
+    rdi = int(re.search(r"RDI=([0-9a-f]+)", regs)[1], 16)
+    require("HLT=1" in regs and rdi == entry and rip == entry + len(code)
             and not (flags & 0x600 or rsp % 4096),
             f"Unexpected stop after GO: {regs[:850]}")
     # IER is clear, IIR reports enabled FIFO and no interrupt, LCR still

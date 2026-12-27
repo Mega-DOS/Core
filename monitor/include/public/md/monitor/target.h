@@ -27,6 +27,7 @@ void cpu_print_driver_result(const struct process_result *event);
 // PE subsystem and instruction alignment are part of the entry contract.
 struct program_target {
     bool enabled;
+    char abi[17]; // Stage 0 only. Compare every byte in the reserved DOS header.
     uint16_t machine, subsystem;
     uint64_t base;
     uint32_t text_rva, entry_alignment;

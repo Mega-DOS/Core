@@ -8,6 +8,8 @@
 
 ## Who is in charge now?
 
+Start with the [kernel stub](../cpu/x86_64/kernel_start.S). It owns the
+first CALL on the bootstrap stack and traps if that call returns.
 Open [start.c](../start.c) at `kernel_entry`. The CPU is executing privileged
 code on our own stack. The firmware has given up control, but its address
 translations still work and its disk controller may still be active.

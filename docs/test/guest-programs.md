@@ -71,10 +71,10 @@ read-execute page with no dependencies and wraps it in the same
 [PE envelope](../../tools/build/program.py) as the assembly examples.
 The monitor receives these programs as uploaded files.
 
-[The entry stub](../../test/guest/x86_64/start.S) receives the read-only launch record in RCX
-and its byte length in RDX. It reserves 32 bytes for four x64 argument
-slots. The call to `program_main` pushes another eight bytes. Both count
-toward the 4 KiB stack allowance. On return the stub exits through
+[The entry stub](../../test/guest/x86_64/start.S) receives the read-only launch record in RDI
+and its byte length in RSI. RSP starts aligned to 16. The call to
+`program_main` pushes the first eight bytes on the 4 KiB stack.
+On return the stub exits through
 `int 80h` with the result in RAX.
 
 [streams.h](../../test/guest/x86_64/streams.h) checks the record and finds each grant by role.

@@ -18,7 +18,7 @@ struct machine { const char *model; };
 struct sample { uint8_t bank, accumulator; };
 
 const struct program_target program_target = {
-    .enabled = true, .machine = 0x8664, .subsystem = 1,
+    .abi = "MD0-SYSV-LP64-NR", .enabled = true, .machine = 0x8664, .subsystem = 1,
     .base = 0x40000000, .text_rva = 4096, .entry_alignment = 1
 };
 

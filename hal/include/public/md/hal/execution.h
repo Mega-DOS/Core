@@ -40,7 +40,7 @@ void driver_unbind(const struct machine *state);
 // Consume any pending console BREAK once, after completing the current call.
 bool process_break(void);
 
-void cpu_prepare(unsigned entry, uint32_t record_bytes, bool driver);
+void cpu_prepare(unsigned entry, uint32_t record_bytes);
 struct cpu_event cpu_step(void);
 void cpu_answer(uint64_t status, uint64_t transferred, uint64_t bytes);
 bool cpu_safe(void);

@@ -14,6 +14,7 @@ from monitor.tools.artifacts import ACK, begin, packets, upload
 from test.q35.monitor.check_buffers import check_bytes, examination, ram
 from test.q35.startup.check_guest import banner, require
 from test.q35.monitor.check_screen import compare
+from tools.build.ports import CPUS, check_pe
 from tools.console.keyboard import type_keys
 
 
@@ -25,6 +26,7 @@ def command(port, line, expected="OK"):
 
 def install(port, path, name, program_hashes):
     image = path.read_bytes()
+    check_pe(image, CPUS["x86_64"], path)
     command(port, f"create {name} {len(image)}")
     program_hashes[path.name] = sha256(image).hexdigest()
     print("Upload SHA-256", path.name, program_hashes[path.name], flush=True)

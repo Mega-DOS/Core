@@ -20,6 +20,13 @@ def compile_unit(source, cpu, obj):
     target = CPUS[cpu]
     command = [*target.compiler(), *target.flags(), "-Os"]
     command.extend(checked_flags(source, cpu, command))
+    if cpu == "x86_64":
+        from tools.build.x86_native import assemble, native_assembly, native_ir
+        native_ir(command, ROOT / source)
+        code = native_assembly(command, ROOT / source, obj.with_suffix(".s"))
+        assemble(command[0], code, obj)
+        check_object(source, target, obj)
+        return
     command.append("-c")
     result = subprocess.run([*command, ROOT / source, "-o", obj], text=True, stderr=subprocess.PIPE)
     if result.returncode:

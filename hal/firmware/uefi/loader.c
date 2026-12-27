@@ -1,6 +1,6 @@
 // hal/firmware/uefi/loader.c  |  Build the last record the kernel will receive from firmware.
 //
-// UEFI starts efi_main on its own stack. We can ask about the boot disk
+// UEFI starts the loader on its own stack. We can ask about the boot disk
 // until ExitBootServices succeeds. The selected CPU supplies the terminal
 // halt and stack entry. See ../../docs/uefi.md for the call path.
 //
@@ -243,8 +243,10 @@ static void show_failure(const char *message) {
     }
 }
 
-// Start here. The PE entry point is selected by /entry:efi_main in
-// tools/build/build.py. UEFI supplies the image handle and EFI system table.
+#include "uefi/exit.h"
+
+// Arm enters here directly. On x64 efi_entry converts the firmware call
+// to a native call with the image handle and EFI system table.
 // Until the first exit attempt we can return an ordinary EFI load error.
 uint64_t efi_main(void *image, const struct system_table *system) {
     boot_services = system->boot;
@@ -266,29 +268,5 @@ uint64_t efi_main(void *image, const struct system_table *system) {
     // Only the receiving kernel can reject this expired record version.
     info.version = 0;
 #endif
-    // GetMemoryMap returns a snapshot and a key identifying that snapshot.
-    // ExitBootServices accepts only the current key. Even a convenience
-    // call that allocates memory between these two calls can invalidate it.
-    // Use preallocated storage and restore its full capacity on each retry.
-    for (int attempt = 0; attempt < 3; ++attempt) {
-        uint64_t key;
-        info.map_bytes = sizeof info.map;
-        if (firmware_map(&info.map_bytes, info.map, &key, &info.stride, &info.map_version))
-            break;
-        // This check only reads memory and writes preallocated storage.
-        // On a stale key, recheck the new map without touching the tree.
-        if (!platform_prepare(&info, attempt != 0)) {
-            // Abandon this key permanently. After even one failed exit
-            // firmware may be partly shut down and drawing is forbidden.
-            if (!attempt) show_failure("STOP  Cannot verify board or serial console");
-            break;
-        }
-        uint64_t result = firmware_exit(image, key);
-        // Success ends boot services for good. A downward-growing stack
-        // starts one byte past the backing array. The first push moves down.
-        if (!result) enter(&info, sizeof info, bootstrap.data + sizeof bootstrap.data);
-        if (result != 0x8000000000000002) break; // only EFI_INVALID_PARAMETER can retry
-    }
-    // Firmware might already be partly shut down. Never return or enter.
-    cpu_halt();
+    finish_boot(image, &info, bootstrap.data + sizeof bootstrap.data);
 }

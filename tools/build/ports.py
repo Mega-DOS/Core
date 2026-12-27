@@ -23,11 +23,14 @@ class CPU:
     stack: int
 
     def compiler(self):
-        # Windows triples select COFF and the corresponding native ABI.
+        if self.arch == "x86_64":
+            return [os.getenv("CLANG", "clang"), "--target=x86_64-unknown-none-elf"]
         return [os.getenv("CLANG", "clang"), f"--target={self.arch}-pc-windows-msvc"]
 
     def flags(self):
-        return ["-std=c23", f"-DMD_STACK_BYTES={self.stack}", "-ffreestanding",
+        native = ["-fpie", "-fdirect-access-external-data", "-fno-addrsig", "-fno-ident",
+                  "-fomit-frame-pointer", "-fsigned-char"] if self.arch == "x86_64" else []
+        return [*native, "-std=c23", f"-DMD_STACK_BYTES={self.stack}", "-ffreestanding",
                 "-mno-red-zone", "-mgeneral-regs-only", "-fno-stack-protector",
                 "-fno-asynchronous-unwind-tables", "-fno-unwind-tables",
                 "-fno-jump-tables", "-fno-optimize-sibling-calls", "-Wall", "-Wextra", "-Werror"]
@@ -38,7 +41,7 @@ CPUS = {
         "hal/firmware/uefi/x86_64/efi.S", "hal/cpu/x86_64/takeover.S", "hal/cpu/x86_64/entry.S",
         "hal/cpu/x86_64/switch.S", "hal/cpu/x86_64/handoff.S", "hal/cpu/x86_64/cpu.c",
         "hal/cpu/x86_64/window.c", "hal/cpu/x86_64/execution.c", "hal/cpu/x86_64/presentation.c",
-        "hal/cpu/x86_64/protection.c",
+        "hal/cpu/x86_64/protection.c", "microkernel/cpu/x86_64/kernel_start.S",
     ), 16384),
     "aarch64": CPU("aarch64", 0xaa64, (
         "hal/firmware/uefi/aarch64/efi.S", "hal/cpu/aarch64/takeover.S",
@@ -107,15 +110,21 @@ def check_object(source, cpu, obj):
     actual = int.from_bytes(header[:2], "little")
     if len(header) != 20 or actual != cpu.machine:
         raise ValueError(f"{source} for {cpu.arch}: COFF machine {actual:#06x}, expected {cpu.machine:#06x}")
+    if cpu.arch == "x86_64":
+        from tools.build.x86_native import check_native
+        check_native(obj.read_bytes(), source)
 
 
 def check_pe(data, cpu, unit):
+    from tools.build.x86_native import ABI
     # Verify the machine in the linked bytes before any image is embedded,
     # published or offered to firmware. The DOS header locates the PE header.
     if data[:2] == b"MZ" and len(data) >= 64:
         pe, = unpack_from("<I", data, 60)
         if (pe + 24 <= len(data) and data[pe:pe+4] == b"PE\0\0"
                 and unpack_from("<H", data, pe + 4)[0] == cpu.machine):
+            if cpu.arch == "x86_64" and data[0x24:0x34] != ABI:
+                raise ValueError(f"{unit}: incompatible native ABI")
             return
     raise ValueError(f"{unit}: expected {cpu.arch} PE image")
 

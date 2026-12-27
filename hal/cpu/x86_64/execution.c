@@ -14,18 +14,15 @@ void cpu_clear(void) {
     for (size_t i = 0; i < sizeof user_cpu; ++i) bytes[i] = 0;
 }
 
-void cpu_prepare(unsigned entry, uint32_t record_bytes, bool driver) {
+void cpu_prepare(unsigned entry, uint32_t record_bytes) {
     cpu_clear();
     user_cpu.cs = USER_CS;
     user_cpu.ss = USER_SS;
     user_cpu.rip = USER_TEXT + entry;
     user_cpu.rsp = USER_TOP;
     user_cpu.flags = 0x202; // Fixed bit 1, IF on and no I/O privilege.
-    user_cpu.rcx = USER_RECORD;
-    user_cpu.rdx = record_bytes;
-    // The C driver expects the stack alignment of an x64 CALL with four
-    // argument slots and an eight-byte return slot. It exits via INT 80h.
-    if (driver) user_cpu.rsp -= 40;
+    user_cpu.rdi = USER_RECORD;
+    user_cpu.rsi = record_bytes;
 }
 
 struct cpu_event cpu_step(void) {

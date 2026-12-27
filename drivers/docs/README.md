@@ -9,8 +9,10 @@ serial MD0001 and namespace 1 should contain 135168 blocks of 512 bytes.
 Run `test driverfault` and expect a fault at 40204000. Try `test nvme`
 again. A second identification exercises a fresh launch after the fault.
 
-Start at [nvme_main](../nvme/nvme.c). The kernel enters user mode with a private
-x64 stack, no arguments and one request in [nvme_report](../include/public/md/drivers/nvme.h).
+Start at [driver_start](../nvme/cpu/x86_64/driver_start.S). RDI points to
+the read-only MDLP, RSI holds 48 and RSP is the aligned top of the
+private stack. [nvme_main](../nvme/nvme.c) checks that header before
+using the request in [nvme_report](../include/public/md/drivers/nvme.h).
 These hexadecimal addresses refer to two separate views of the same pages.
 
 | CPU virtual address | NVMe address | Purpose |

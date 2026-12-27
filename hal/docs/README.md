@@ -392,8 +392,9 @@ Line 4 still uses vector `0x44` for COM1.
 
 Both vectors enter the same [assembly stub](../cpu/x86_64/entry.S). A wakeup tells
 us to check the devices. It does not tell us which data is still pending.
-The CPU saves its return state. The stub saves seven registers, reserves
-the 32 bytes expected by a C call and calls `console_interrupt`.
+The CPU saves 40 bytes after aligning the stack. The stub saves the nine
+System V volatile registers, including RDI and RSI. The total is 112 bytes,
+so the stack is still aligned for the call to `console_interrupt`.
 That routine preserves any serial error, acknowledges the local APIC
 and leaves the actual bytes for `console_read`.
 

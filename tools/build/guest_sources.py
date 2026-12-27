@@ -35,10 +35,26 @@ _STREAM_CALL = (
 )
 
 EXCEPTIONS = {
+    "test/guest/x86_64/abi/probe.S": (
+        "Q35 ABI fixture", "Implements the independent caller and mock firmware tables.",
+        "Keep the raw GO test specific to the selected CPU.",
+    ),
+    "test/guest/x86_64/abi/exchange.c": (
+        "Q35 ABI fixture", "Exchanges LP64 arguments with x64 assembly.",
+        "Keep the witness separate from the images it measures.",
+    ),
+    "microkernel/cpu/x86_64/kernel_start.S": (
+        "Microkernel", "Receives QMD0 after the x64 stack switch.",
+        "Keep the first instruction with its kernel port.",
+    ),
+    "drivers/nvme/cpu/x86_64/driver_start.S": (
+        "x64 user ABI", "Enters native driver C with an aligned stack.",
+        "Keep startup with the driver's CPU support.",
+    ),
     "hal/firmware/uefi/x86_64/efi.S": (
         "UEFI adapter and x64 CPU",
-        "Firmware calls tail-jump with x64 arguments.",
-        "Keep firmware table jumps native to each target.",
+        "Bridges System V and Microsoft x64 calls.",
+        "Keep firmware calls native to each target.",
     ),
     "hal/firmware/uefi/loader.c": (
         "UEFI adapter",
@@ -80,7 +96,7 @@ EXCEPTIONS = {
     ),
     "hal/cpu/x86_64/takeover.S": (
         "x64 CPU",
-        "Enters the kernel with an x64 stack top in R8 and four argument slots.",
+        "Enters the kernel with a clean stack from RDX and no return slot.",
         "Keep the x64 stack switch and its proof together.",
     ),
     "hal/board/q35/interrupt/timer.c": (
@@ -95,7 +111,7 @@ EXCEPTIONS = {
     ),
     "hal/cpu/x86_64/handoff.S": (
         "x64 CPU",
-        "GO disables interrupts, replaces RSP and jumps via RCX.",
+        "GO disables interrupts, replaces RSP and jumps via RDI.",
         "The final stack switch and branch belong to the native CPU.",
     ),
     "hal/board/q35/console/keyboard.c": (
@@ -208,7 +224,7 @@ EXCEPTIONS = {
     "test/guest/examples/count.c": _STREAM_CALL,
     "test/guest/x86_64/start.S": (
         "Unprivileged x64 CPU support",
-        "Receives RCX/RDX, reserves x64 argument slots and exits via int 0x80.",
+        "Receives RDI/RSI, calls native C and exits via int 0x80.",
         "Program entry and exit stubs remain native to each CPU ABI.",
     ),
     "test/guest/probes/pause.c": _STREAM_CALL,

@@ -24,6 +24,29 @@ The VGA fixture also verifies the pixels. A reset fails the check.
 the host verifies the accounting and halts its own QEMU process.
 The invalid handoff has a separate terminal marker.
 
+## Trace native entry
+
+Run `make native` for one pair or `make regression` for both.
+[The ABI scenario](../../test/q35/execution/check_abi.py) decodes the linked
+jump and call, then filters QEMU's TCG instruction and CPU log to those
+addresses and the user entry. Read `scenarios/native-abi/entries.trace`
+beside `com1.bin` and `qmp.jsonl`. Check the retained QMD0 length against
+physical RAM, the first kernel stack change and the eight-byte CALL slot.
+The driver and COUNT both start at 0x40001000, with a local MDLP at
+0x40003000 and RSP at 0x40006000. The driver receives 48 bytes. COUNT
+receives 64 with one input. A preceding process fills its registers and
+sets DF before each launch.
+
+The last command places a [separate assembly probe](../../test/guest/x86_64/abi/probe.S)
+and [C witness](../../test/guest/x86_64/abi/exchange.c) in scratch and executes
+raw `go`. They exchange nine integers, including `0x100000009L`, and check
+callee-saved sentinels. Local service tables exercise the real bridges,
+including a returning callback, writable home slots, GetMemoryMap and Blt.
+The test poisons registers before the HAL jump. Its returning kernel
+checks the stack, emits `A` and lands on UD2. Only that byte followed by
+`STOP  processor exception` and reset passes. This test uses the installed
+exception gates. The first production kernel CALL precedes installation.
+
 ## Check the command manual
 
 [Monitor evidence](monitor.json) records the expected guest `help` bytes,
@@ -52,7 +75,7 @@ in `scenarios/native-execution/diagnostics.png`. A short writer in either positi
 `dump`. A separate producer ignores a failed diagnostic write and exits zero.
 
 To inspect the grants while the program is still running, the checks
-use a loop with the same launch arguments. QMP reads RDX and the launch
+use a loop with the same launch arguments. QMP reads RDI, RSI and the launch
 page through the active page tables, including unused slots after reuse.
 The checks interrupt that loop with BREAK and release it with `abort`.
 

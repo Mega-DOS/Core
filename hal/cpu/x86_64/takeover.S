@@ -11,7 +11,20 @@ enter:
     // The old stack still holds our return address. Deliberately abandon it.
     cli                               // mask ordinary interrupts during takeover
     cld                               // string instructions advance as C expects
-    mov %r8, %rsp                     // third argument = aligned top of fresh stack
-    sub $32, %rsp                     // four eight-byte home slots for the callee
-    call kernel_entry                 // RCX = handoff address, RDX = byte length
-    ud2                               // trap if the kernel ever returns
+    mov %rdx, %rsp                    // third argument, aligned kernel stack
+    // Pass only the record in RDI and its length in RSI. Writing a
+    // 32-bit register also clears its upper half. No call or home slots.
+    xor %eax, %eax
+    xor %ebx, %ebx
+    xor %ecx, %ecx
+    xor %edx, %edx
+    xor %ebp, %ebp
+    xor %r8d, %r8d
+    xor %r9d, %r9d
+    xor %r10d, %r10d
+    xor %r11d, %r11d
+    xor %r12d, %r12d
+    xor %r13d, %r13d
+    xor %r14d, %r14d
+    xor %r15d, %r15d
+    jmp kernel_start                  // transfer ownership without a return

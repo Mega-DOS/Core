@@ -24,6 +24,16 @@ class LinkageTests(unittest.TestCase):
     def object(self, name, code, arch="x86_64", language="c"):
         obj = self.work / (name + ".obj")
         obj.parent.mkdir(exist_ok=True)
+        if arch == "x86_64" and "#pragma comment" not in code:
+            from tools.build.ports import CPUS
+            from tools.build.x86_native import MODEL, assemble, coff_source
+            cpu = CPUS[arch]
+            if language == "c":
+                code = coff_source(subprocess.check_output(
+                    cpu.compiler() + cpu.flags() + ["-include", MODEL, "-S", "-x", "c", "-", "-o", "-"],
+                    input=code, text=True))
+            assemble(cpu.compiler()[0], code, obj)
+            return obj
         flags = ["-ffreestanding", "-fno-stack-protector"] if language == "c" else []
         subprocess.run([os.environ.get("CLANG", "clang"), f"--target={arch}-pc-windows-msvc",
                         *flags, "-x", language,
@@ -37,7 +47,9 @@ class LinkageTests(unittest.TestCase):
     def driver(self):
         protocol = self.object("nvme", "extern void driver_order(void); void nvme_main(void) { driver_order(); }")
         support = self.object("support", "void driver_order(void) {} void driver_relax(void) {} void driver_exit(void) {}")
-        return [(Path("drivers/nvme/nvme.c"), protocol),
+        start = self.object("driver_start", "extern void nvme_main(void); void driver_start(void) { nvme_main(); }")
+        return [(Path("drivers/nvme/cpu/x86_64/driver_start.S"), start),
+                (Path("drivers/nvme/nvme.c"), protocol),
                 (Path("drivers/nvme/cpu/x86_64/support.c"), support)]
 
     def efi(self, call):
@@ -106,24 +118,24 @@ class LinkageTests(unittest.TestCase):
         return archive
 
     def test_only_checked_selected_archive_member_can_enter_link(self):
-        protocol, (source, support) = self.driver()
+        start, protocol, (source, support) = self.driver()
         wrong_image = self.object("foreign", "void program_main(void) {}")
         archive = self.archive(support, wrong_image)
         out = extract_member(archive, "support.obj", self.work / "extracted.obj")
-        check_link(self.port(), "nvme", [protocol, (source, out)])
+        check_link(self.port(), "nvme", [start, protocol, (source, out)])
         with self.assertRaisesRegex(ValueError, "link selected archive members"):
-            check_link(self.port(), "nvme", [protocol, (source, archive)])
+            check_link(self.port(), "nvme", [start, protocol, (source, archive)])
 
     def test_wrong_image_in_selected_archive_member_fails(self):
-        protocol, (source, _) = self.driver()
+        start, protocol, (source, _) = self.driver()
         foreign = self.object("foreign", "void program_main(void) {}")
         archive = self.archive(foreign)
         extracted = extract_member(archive, "foreign.obj", self.work / "foreign-extracted.obj")
         with self.assertRaisesRegex(ValueError, "forbidden provider for program_main"):
-            check_link(self.port(), "nvme", [protocol, (source, extracted)])
+            check_link(self.port(), "nvme", [start, protocol, (source, extracted)])
 
     def test_ambiguous_and_missing_archive_members_fail(self):
-        _, (_, support) = self.driver()
+        _, _, (_, support) = self.driver()
         duplicate = self.object("extra/support", "void driver_order(void) {}")
         archive = self.archive(support, duplicate)
         with self.assertRaisesRegex(ValueError, "ambiguous archive member support.obj"):
@@ -131,11 +143,21 @@ class LinkageTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "missing archive member missing.obj"):
             extract_member(archive, "missing.obj", self.work / "extracted.obj")
 
+    def test_same_machine_foreign_abi_is_rejected(self):
+        for annotation in ("", "__attribute__((sysv_abi)) "):
+            inputs = self.program()
+            # Both have 32-bit long. Only the second passes its first argument in RDI.
+            subprocess.run([os.environ.get("CLANG", "clang"), "--target=x86_64-pc-windows-msvc",
+                            "-fno-asynchronous-unwind-tables", "-x", "c", "-c", "-", "-o", inputs[1][1]],
+                           input=annotation + "long program_main(long x) {return x;}", text=True, check=True)
+            with self.assertRaisesRegex(ValueError, "native ABI"):
+                check_link(self.port(), "count", inputs)
+
     def test_machine_must_match_selected_image(self):
-        protocol, (source, _) = self.driver()
+        start, protocol, (source, _) = self.driver()
         arm_object = self.object("arm", "void driver_order(void) {}", arch="aarch64")
         with self.assertRaisesRegex(ValueError, r"COFF machine 0xaa64, expected 0x8664"):
-            check_link(self.port(), "nvme", [protocol, (source, arm_object)])
+            check_link(self.port(), "nvme", [start, protocol, (source, arm_object)])
 
     def test_armvirt_has_its_own_kernel_entry(self):
         loader = self.object("loader", "void efi_main(void) {}", arch="aarch64")
@@ -156,15 +178,15 @@ class LinkageTests(unittest.TestCase):
             check_link(self.port(arch="aarch64", platform="virt"), "nvme", [])
 
     def test_stale_or_repeated_link_entries_fail(self):
-        protocol, support = self.driver()
+        start, protocol, support = self.driver()
         with self.assertRaisesRegex(ValueError, "wrong image membership.*support.c"):
             check_link(self.port(), "nvme", [protocol])
         with self.assertRaisesRegex(ValueError, "duplicate source"):
-            check_link(self.port(), "nvme", [protocol, support, support])
+            check_link(self.port(), "nvme", [start, protocol, support, support])
         alias = self.work / "alias.obj"
         alias.symlink_to(protocol[1])
         with self.assertRaisesRegex(ValueError, "duplicate object input"):
-            check_link(self.port(), "nvme", [protocol, (support[0], alias)])
+            check_link(self.port(), "nvme", [start, protocol, (support[0], alias)])
 
     def test_undeclared_library_dependency_fails(self):
         inputs = self.efi("unavailable_api")
@@ -179,10 +201,10 @@ class LinkageTests(unittest.TestCase):
             check_link(self.port([src for src, _ in inputs]), "efi", inputs)
 
     def test_ambiguous_strong_provider_fails(self):
-        protocol, (source, _) = self.driver()
+        start, protocol, (source, _) = self.driver()
         duplicate = self.object("duplicate", "void nvme_main(void) {}")
         with self.assertRaisesRegex(ValueError, "duplicate provider for nvme_main"):
-            check_link(self.port(), "nvme", [protocol, (source, duplicate)])
+            check_link(self.port(), "nvme", [start, protocol, (source, duplicate)])
 
     def test_image_base_only_available_to_the_q35_protector(self):
         loader = (Path("hal/firmware/uefi/loader.c"), self.object("loader", "void efi_main(void) {}"))

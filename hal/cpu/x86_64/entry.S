@@ -8,10 +8,10 @@
 .text
 .globl load_descriptors
 load_descriptors:
-    // RCX and RDX point to the two packed {limit, base} records built in
+    // RDI and RSI point to the two packed {limit, base} records built in
     // protection.c. LGDT changes the table but leaves the old code selector
     // cached. A far return loads both a new instruction address and CS.
-    lgdt (%rcx)
+    lgdt (%rdi)
     pushq $8                          // GDT slot 1, kernel code
     lea .Lreload(%rip), %rax
     push %rax
@@ -23,7 +23,7 @@ load_descriptors:
     mov %ax, %es
     mov $24, %eax                     // GDT slots 3 and 4 describe the TSS
     ltr %ax                           // make the emergency stack pointers live
-    lidt (%rdx)                       // install the interrupt descriptor table
+    lidt (%rsi)                       // install the interrupt descriptor table
     ret
 
 .globl fault_entry
@@ -33,8 +33,7 @@ fault_entry:
     // a C call instead of trying to unwind either kind of processor frame.
     cld
     and $-16, %rsp
-    sub $32, %rsp
-    lea .Lfault(%rip), %rcx
+    lea .Lfault(%rip), %rdi
     call stop
     ud2
 .Lfault:
@@ -43,24 +42,26 @@ fault_entry:
 .globl irq_entry
 irq_entry:
     // The interrupt gate clears IF. Hardware aligned the stack and pushed
-    // SS, RSP, RFLAGS, CS and RIP (40 bytes). Save the seven x64 volatile
-    // integer registers too. 40 + 56 = 96, aligned for the C call after
-    // reserving another 32 bytes. The build forbids vector registers.
+    // SS, RSP, RFLAGS, CS and RIP (40 bytes). Save the nine System V volatile
+    // integer registers too. 40 + 72 = 112, aligned for the C call.
+    // The build forbids vector registers.
     push %rax
     push %rcx
     push %rdx
+    push %rsi
+    push %rdi
     push %r8
     push %r9
     push %r10
     push %r11
-    sub $32, %rsp
     cld
     call console_interrupt            // IRQ1 or IRQ4 woke the idle loop
-    add $32, %rsp
     pop %r11
     pop %r10
     pop %r9
     pop %r8
+    pop %rdi
+    pop %rsi
     pop %rdx
     pop %rcx
     pop %rax

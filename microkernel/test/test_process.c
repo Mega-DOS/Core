@@ -31,8 +31,8 @@ static void queue(struct cpu_event event) {
 bool user_ready(const struct machine *state) { return state->ready; }
 bool cpu_safe(void) { return safe; }
 
-void cpu_prepare(unsigned entry, uint32_t record_bytes, bool driver) {
-    assert(!live && entry == (driver ? 3 : 0) && record_bytes >= 48);
+void cpu_prepare(unsigned entry, uint32_t record_bytes) {
+    assert(!live && (entry == 3 || entry == 0) && record_bytes >= 48);
     live = true;
 }
 

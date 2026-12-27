@@ -43,6 +43,41 @@ class PortSelection(unittest.TestCase):
                     self.assertEqual(previous.read_bytes(), b"previous x64 image")
                     self.assertEqual(list(previous.parent.iterdir()), [previous])
 
+    def test_failed_abi_build_preserves_all_working_outputs(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for folder in ("tools", "test/guest", "drivers", "hal", "microkernel", "executive", "monitor"):
+                shutil.copytree(ROOT / folder, root / folder)
+            shutil.copyfile(ROOT / "Makefile", root / "Makefile")
+            build = root / ".build"
+            output = build / "x86_64-q35"
+            output.mkdir(parents=True)
+            if (ROOT / ".build/tools").exists():
+                (build / "tools").symlink_to(ROOT / ".build/tools")
+            previous = output / "monitor.efi"
+            previous.write_bytes(b"working EFI")
+            first = output / "copy.exe"
+            first.write_bytes(b"working copy")
+
+            def reject(action, reason):
+                result = subprocess.run(["make", action], cwd=root, capture_output=True, text=True, timeout=60)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(reason, result.stderr)
+                self.assertEqual(previous.read_bytes(), b"working EFI")
+                self.assertEqual(first.read_bytes(), b"working copy")
+                self.assertEqual(set(output.iterdir()), {previous, first})
+
+            entry = root / "hal/cpu/x86_64/entry.S"
+            entry.write_text(entry.read_text().replace("push %rdi", "push %rax"))
+            reject("build", "interrupt entry")
+            # COUNT follows COPY. A late failure must leave both images alone.
+            target = root / "test/guest/examples/count.c"
+            target.write_text("long program_main(long x) { volatile char area[4096]; "
+                              "area[x & 4095] = 1; return area[x & 4095]; }")
+            reject("programs", "Stack budget exceeded")
+            target.write_text("__attribute__((ms_abi)) long program_main(long x) {return x;}")
+            reject("programs", "calling convention")
+
     def test_arm_has_its_own_efi_and_only_the_shared_startup(self):
         arm = Port(CPUS["aarch64"], "virt")
         sources = arm.sources()
@@ -100,7 +135,19 @@ class PortSelection(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Assembly contract"):
                 prepare_assembly(port, Path(tmp), sources)
 
-    def test_firmware_tail_jump_cannot_move_the_callers_stack(self):
+    def test_missing_interrupt_save_cannot_pass(self):
+        from tools.build.build import prepare_assembly
+        port = Port(CPUS["x86_64"], "q35")
+        with TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            entry = work / "entry.S"
+            original = (ROOT / "hal/cpu/x86_64/entry.S").read_text()
+            for register in ("rdi", "rsi"):
+                entry.write_text(original.replace("push %" + register, "push %rax"))
+                with self.assertRaisesRegex(ValueError, "interrupt"):
+                    prepare_assembly(port, work, [entry if p.name == "entry.S" else p for p in port.sources()])
+
+    def test_firmware_bridge_cannot_move_the_callers_stack(self):
         from tools.build.build import prepare_assembly
         port = Port(CPUS["x86_64"], "q35")
         with TemporaryDirectory() as tmp:
@@ -119,7 +166,7 @@ class PortSelection(unittest.TestCase):
         source = (ROOT / "hal/cpu/x86_64/takeover.S").read_text()
         check_takeover(source)
         with self.assertRaisesRegex(ValueError, "stack entry"):
-            check_takeover(source.replace("%r8", "%rdx"))
+            check_takeover(source.replace("mov %rdx", "mov %r8"))
 
     def test_reject_wrong_machine_before_running(self):
         from tools.build.program import EXIT, executable

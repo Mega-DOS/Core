@@ -9,12 +9,11 @@ Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 import os
 from pathlib import Path
 from struct import unpack_from
-import subprocess
 from tempfile import TemporaryDirectory
 
 from hal.tools.x86_stack import bounds, check_budget
-from tools.build.build import checked_objects, link
-from tools.build.ports import ROOT, check_object, check_pe, publish, selected
+from tools.build.build import checked_objects, link, user_start
+from tools.build.ports import ROOT, check_pe, publish, selected
 from tools.build.program import executable
 
 
@@ -22,10 +21,9 @@ ENTRY = Path("test/guest/x86_64/start.S")
 
 
 def build(port, work, source):
-    objects, graph, frames = checked_objects(port.cpu, work, [source], port.cpu.flags(), "-Oz", {})
-    # start.S reserves four argument slots and CALL pushes the return
-    # address. INT 81h and INT 80h use the kernel's interrupt stack.
-    check_budget(bounds(graph, frames), "program_main", 40, 4096)
+    objects, graph, frames = checked_objects(port.cpu, work, [source], port.cpu.flags(), "-Os", {})
+    # CALL pushes the return slot. Both traps use the kernel's interrupt stack.
+    check_budget(bounds(graph, frames), "program_main", 8, 4096)
     image = work / "linked.exe"
     link(port, source.stem, [ENTRY, source], [work / "start.obj", *objects],
          ["/entry:start", "/nodefaultlib", "/fixed", "/base:0x40000000",
@@ -48,7 +46,7 @@ def build(port, work, source):
         raise ValueError(f"{source} needs more than a single static RX page")
     output = work / (source.stem + ".exe")
     output.write_bytes(executable(data[offset:offset+size]))
-    publish(port, output)
+    return output
 
 
 if __name__ == "__main__":
@@ -57,10 +55,11 @@ if __name__ == "__main__":
     port.output.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=port.output) as directory:
         work = Path(directory)
-        subprocess.run(port.cpu.compiler() + port.assembly_flags(ENTRY) + ["-c", ENTRY, "-o", work / "start.obj"], check=True)
-        check_object("test/guest/x86_64/start.S", port.cpu, work / "start.obj")
-        sources = sorted(Path("test/guest").rglob("*.c"))
+        user_start(port, ENTRY, work / "start.obj", "start", "program_main")
+        sources = sorted(p for p in Path("test/guest").rglob("*.c") if "abi" not in p.parts)
         if len({ENTRY.stem, *(s.stem for s in sources)}) != len(sources) + 1:
             raise ValueError("Duplicate uploaded program object")
-        for source in sources:
-            build(port, work, source)
+        # Verify the entire batch before replacing any working example.
+        outputs = [build(port, work, source) for source in sources]
+        for output in outputs:
+            publish(port, output)

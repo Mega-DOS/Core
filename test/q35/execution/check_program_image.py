@@ -21,9 +21,9 @@ def check_program_image(port):
     print(result.rstrip())
     from tools.build.program import EXIT, executable
     from test.q35.startup.check_guest import require
-    for offset, value in ((0x84, 0), (0x98+80, 1), (0x98+108, 1),
+    for offset, value in ((0x24, 0), (0x84, 0), (0x98+80, 1), (0x98+108, 1),
                           (0x98+16, len(EXIT)), (0x188+39, 0xe0)):
-        # Wrong CPU, unaligned stack, import directories, padding entry,
+        # Stale ABI, wrong CPU, unaligned stack, import directories, padding entry,
         # or writable code. A completed upload alone gives no authority.
         broken = bytearray(executable(EXIT))
         broken[offset] = value
@@ -197,7 +197,7 @@ def check_diagnostics(port, directory):
     # from MDLP+68, attempt 'A' and 'B', then XOR EAX,EAX before exit.
     command("create IGNORE 4K")
     upload(port, "IGNORE", executable(bytes.fromhex(
-        "8b4944 b801000000 ba41000000 cd81 b801000000 ba42000000 cd81 31c0 cd80")))
+        "8b4f44 b801000000 ba41000000 cd81 b801000000 ba42000000 cd81 31c0 cd80")))
     command("create BIN 3")
     command("create LOG 1")
     command("run IGNORE - BIN LOG", "Running\r\nDiagnostics incomplete\r\nUser CS 33  exit 0")
@@ -238,8 +238,9 @@ def check_control(port):
         require([i for i, v in enumerate(entries) if v] == [1, 3, 5], "Stray user page")
         require([v & ((1 << 63) | 7) for v in (entries[1], entries[3], entries[5])]
                 == [5, (1 << 63) | 5, (1 << 63) | 7], "User permissions")
+        require(int(re.search(r"RDI=([0-9a-f]+)", registers)[1], 16) == 0x40003000, "Bad MDLP address")
         length = 48 + 16 * len(roles)
-        require(int(re.search(r"RDX=([0-9a-f]+)", registers)[1], 16) == length, "Bad MDLP length")
+        require(int(re.search(r"RSI=([0-9a-f]+)", registers)[1], 16) == length, "Bad MDLP length")
         expected = [0x00300001504c444d, length, 12288, 12288, len(roles), 0]
         for role in roles:
             handle = {1: 10, 2: 11, 3: 12}[role]

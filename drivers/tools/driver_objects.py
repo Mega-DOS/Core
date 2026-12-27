@@ -17,10 +17,10 @@ def support(arch):
 
 
 # Instruction prefixes at the exported symbols, excluding any padding.
-# x64 uses MFENCE, PAUSE and MOV RAX,RCX / INT 80h. Arm uses DMB SY,
+# x64 uses MFENCE, PAUSE and MOV RAX,RDI / INT 80h. Arm uses DMB SY,
 # YIELD and MOV X8,XZR / SVC 0 with the status already in X0.
 OPERATIONS = {
-    "x86_64": {"driver_order": "0faef0c3", "driver_relax": "f390c3", "driver_exit": "4889c8cd80"},
+    "x86_64": {"driver_order": "0faef0c3", "driver_relax": "f390c3", "driver_exit": "4889f8cd80"},
     "aarch64": {"driver_order": "bf3f03d5c0035fd6", "driver_relax": "3f2003d5c0035fd6",
                 "driver_exit": "e8031faa010000d4"},
 }

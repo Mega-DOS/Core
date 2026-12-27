@@ -15,7 +15,8 @@ Save the first reports before repeating the run.
 ### Prepare the host
 
 Use the [monitor prerequisites](../README.md#run-the-monitor) with
-Clang and LLD supporting **both** Windows COFF targets. Both emulators
+Clang supporting the [freestanding x64 build](build.md#native-x64-objects)
+and Clang and LLD supporting both COFF targets. Both emulators
 need TCG, NVMe and their machine's IOMMU. The measured run used Python
 3.9.6, Apple Clang 21.0.0, Zig 0.14.1's LLD and both QEMU 10.0.12
 engines from UTM 5.0.9.

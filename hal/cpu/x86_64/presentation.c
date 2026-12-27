@@ -11,7 +11,7 @@
 #include "cpu/x86_64/user.h"
 
 const struct program_target program_target = {
-    .enabled = true, .machine = 0x8664, .subsystem = 1,
+    .abi = "MD0-SYSV-LP64-NR", .enabled = true, .machine = 0x8664, .subsystem = 1,
     .base = USER_TEXT - PAGE, .text_rva = PAGE, .entry_alignment = 1
 };
 

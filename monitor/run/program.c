@@ -65,6 +65,8 @@ const char *program_load(buffer_id id, struct program_image *out) {
     if (!bytes_equal(id, length, pe, "PE\0\0", 4)) return "Invalid PE signature";
     if (!read_u16(id, length, pe + 4, &machine) || machine != target->machine)
         return "Unsupported PE machine";
+    if (!target->abi[0] || !bytes_equal(id, length, 0x24, target->abi, sizeof target->abi - 1))
+        return "Unsupported native ABI";
     if (!read_u16(id, length, pe + 6, &sections) || sections != 1 ||
         !read_u16(id, length, pe + 20, &optional_bytes) || optional_bytes != 240 ||
         !read_u16(id, length, pe + 22, &characteristics)) return "Unsupported PE layout";

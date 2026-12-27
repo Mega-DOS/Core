@@ -36,9 +36,9 @@ class StackChecks(unittest.TestCase):
     def test_handoff_has_one_terminal_jump(self):
         source = (ROOT / "hal/cpu/x86_64/handoff.S").read_text()
         check_handoff(source)
-        for edit in ("call *%rcx", "jmp *%rdx", "push %rax\n    jmp *%rcx", ".byte 0xc3"):
+        for edit in ("call *%rdi", "jmp *%rdx", "push %rax\n    jmp *%rdi", ".byte 0xc3"):
             with self.assertRaisesRegex(ValueError, "raw handoff"):
-                check_handoff(source.replace("jmp *%rcx", edit))
+                check_handoff(source.replace("jmp *%rdi", edit))
 
     def test_unknown_target(self):
         for code in ("\tcallq\t*%rax", "\tjmp\t*%rdx", "\tjmp\ttail"):

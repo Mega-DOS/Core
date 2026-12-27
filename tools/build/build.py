@@ -14,9 +14,10 @@ from struct import unpack_from
 import subprocess
 import tempfile
 
-from hal.tools.x86_stack import ASM, calls, bounds, check_budget, check_assembly, check_kernel_stack
+from hal.tools.x86_stack import ASM, calls, bounds, check_budget, check_assembly, check_kernel_stack, check_start
 from drivers.tools.driver_objects import check_driver, support
 from tools.build.linkage import check_link
+from tools.build.x86_native import assemble, native_assembly, native_ir
 from tools.build.headers import checked_flags
 from tools.build.ports import BUILD, ROOT, check_object, check_pe, publish, selected
 
@@ -36,6 +37,17 @@ def link(port, image, sources, objects, options):
             raise ValueError(f"{source}: expected {expected}, received {obj}")
     check_link(port, image, list(zip(sources, objects)))
     subprocess.run(linker() + options + objects, check=True)
+    if port.cpu.arch == "x86_64":
+        # Only fresh links of verified objects can acquire the Stage 0
+        # image marker in the reserved DOS header words.
+        from tools.build.x86_native import ABI
+        output, = [Path(arg[5:]) for arg in options if arg.startswith("/out:")]
+        data = bytearray(output.read_bytes())
+        if data[0x24:0x34] != bytes(16):
+            raise ValueError(f"{image}: occupied DOS header")
+        data[0x24:0x34] = ABI
+        check_pe(data, port.cpu, image)
+        output.write_bytes(data)
 
 
 def prepare_assembly(port, work, sources):
@@ -71,25 +83,21 @@ def checked_objects(cpu, work, sources, flags, optimization, stubs):
             raise ValueError(f"Duplicate object {obj}")
         objects.append(obj)
         if src.suffix == ".s":
-            subprocess.run(compiler + ["-c", src, "-o", obj], check=True)
+            assemble(compiler[0], src.read_text(), obj)
             check_object(src, cpu, obj)
             continue
         scoped = checked_flags(src, cpu.arch, compiler + flags + [optimization],
                                generated=work / "driver_image.h")
-        # Ask Clang for unoptimized intermediate representation (IR) first.
-        # An optimizer could turn a recursive call into a loop before we saw it.
-        early_flags = checked_flags(src, cpu.arch, compiler + flags + ["-O0"],
-                                    generated=work / "driver_image.h")
-        ir = subprocess.check_output(compiler + flags + early_flags + ["-O0", "-S", "-emit-llvm", src, "-o", "-"],
-                                     text=True)
+        command = compiler + flags + scoped + [optimization]
+        ir = native_ir(command, src)
         for name, targets in calls(ir, True).items():
             early.setdefault(name, set()).update(targets)
         # Compile a second time for size. -S stops at assembly. The matching
         # .su report records each function's own stack bytes. Assemble this exact
         # .s file so the linker gets the instructions we just checked.
         asm = obj.with_suffix(".s")
-        subprocess.run(compiler + flags + scoped + [optimization, "-S", "-fstack-usage", src, "-o", asm], check=True)
-        compiled = calls(asm.read_text(), False)
+        code = native_assembly(command, src, asm)
+        compiled = calls(code, False)
         # Clang emits no .su for a translation unit containing only data.
         report = asm.with_suffix(".su")
         rows = report.read_text().splitlines() if compiled or report.exists() else ()
@@ -100,7 +108,7 @@ def checked_objects(cpu, work, sources, flags, optimization, stubs):
                 raise ValueError(f"Unverified frame {line}")
             frames[name] = int(size)
         final.update(compiled)
-        subprocess.run(compiler + ["-c", asm, "-o", obj], check=True)
+        assemble(compiler[0], code, obj)
         check_object(src, cpu, obj)
 
     if frames.keys() != final.keys():
@@ -109,20 +117,33 @@ def checked_objects(cpu, work, sources, flags, optimization, stubs):
     return objects, final, frames
 
 
+def user_start(port, source, obj, name, target):
+    code = subprocess.check_output(port.cpu.compiler() + port.assembly_flags(source)
+                                   + ["-E", "-P", ROOT / source], text=True)
+    check_start(code, name, target)
+    assemble(port.cpu.compiler()[0], code, obj)
+    check_object(source, port.cpu, obj)
+
+
 def build_driver(port, work):
     # Link separately. The EFI image carries only immutable bytes, never
     # a privileged call target. Internal relative calls stay in .text.
     # Stage 0 critical user target. Controller access can change media.
-    # Enter with four x64 argument slots and an eight-byte return slot.
+    # The startup CALL pushes the only eight-byte return slot.
     # Interrupts switch to a kernel stack, never this private user stack.
     target = work / "driver"
     target.mkdir()
     sources = [Path("drivers/nvme/nvme.c"), support(port.cpu.arch)]
-    objects, graph, frames = checked_objects(port.cpu, target, sources, port.cpu.flags(), "-Oz", {})
+    objects, graph, frames = checked_objects(port.cpu, target, sources, port.cpu.flags(), "-Os", {})
     check_driver(port.cpu, *objects)
-    check_budget(bounds(graph, frames), "nvme_main", 40, 4096)
+    check_budget(bounds(graph, frames), "nvme_main", 8, 4096)
+    entry_source = Path("drivers/nvme/cpu/x86_64/driver_start.S")
+    entry_object = target / "driver_start.obj"
+    user_start(port, entry_source, entry_object, "driver_start", "nvme_main")
+    sources.insert(0, entry_source)
+    objects.insert(0, entry_object)
     exe = target / "driver.exe"
-    link(port, "nvme", sources, objects, ["/entry:nvme_main", "/nodefaultlib", "/fixed",
+    link(port, "nvme", sources, objects, ["/entry:driver_start", "/nodefaultlib", "/fixed",
                    "/base:0x40000000", "/subsystem:native", "/timestamp:0",
                    "/stack:4096,4096", "/out:" + str(exe)])
     data = exe.read_bytes()
@@ -134,7 +155,7 @@ def build_driver(port, work):
     size, rva, raw, offset = unpack_from("<IIII", data, section + 8)
     if (unpack_from("<H", data, pe + 6)[0] != 1 or data[section:section+8] != b".text\0\0\0"
             or rva != 4096 or not 0 < size <= min(raw, 4096) or offset + raw > len(data)
-            or not rva <= entry < rva + size or any(data[opt+112:section])):
+            or entry != rva or any(data[opt+112:section])):
         raise ValueError("Driver must be one private static RX page")
     code = ",".join(map(str, data[offset:offset+size]))
     (work / "driver_image.h").write_text(
@@ -165,7 +186,7 @@ def compile_image(port, work):
     # image. Choose the EFI subsystem and our own entry instead of CRT startup.
     # Suppress the link timestamp so identical inputs can compare byte for byte.
     image = work / "monitor.efi"
-    link(port, "efi", port.sources(), objects, ["/subsystem:efi_application", "/entry:efi_main", "/nodefaultlib",
+    link(port, "efi", port.sources(), objects, ["/subsystem:efi_application", "/entry:efi_entry", "/nodefaultlib",
                               "/base:0x100000", "/timestamp:0", "/out:" + str(image)])
     # Only publish after a successful link. The temporary directory lives
     # under .build so a failed attempt leaves the previous EFI file intact.

@@ -13,7 +13,7 @@
 // Synthetic layout. Even a matching image has no authority on a CPU
 // without a user entry path. The second build exercises that refusal.
 const struct program_target program_target = {
-    .enabled = ENABLE_ENTRY, .machine = 0xaa64, .subsystem = 1,
+    .abi = "MD0-SYSV-LP64-NR", .enabled = ENABLE_ENTRY, .machine = 0xaa64, .subsystem = 1,
     .base = 0x50000000, .text_rva = 4096, .entry_alignment = 4
 };
 
@@ -49,6 +49,9 @@ int main(int argc, char **argv) {
     enum { OPTIONAL = 0x98, ENTRY = OPTIONAL + 16, SUBSYSTEM = OPTIONAL + 68 };
     data[OPTIONAL + 24 + 3] = 0x50;
     try_image(data, sizeof data, true);
+    data[0x24] ^= 1;
+    try_image(data, sizeof data, false); // Same machine, incompatible native ABI.
+    data[0x24] ^= 1;
     try_image(data, sizeof data - 1, false);
     data[ENTRY] = 1;
     try_image(data, sizeof data, false); // Inside code but misaligned.

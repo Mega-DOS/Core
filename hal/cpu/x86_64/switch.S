@@ -15,12 +15,10 @@ parked:
 .text
 .globl user_enter
 user_enter:
-    // Save the eight nonvolatile registers required by the x64 COFF
+    // Save the six nonvolatile registers required by the System V
     // caller. User code must never inherit these kernel pointers.
     push %rbx
     push %rbp
-    push %rsi
-    push %rdi
     push %r12
     push %r13
     push %r14
@@ -204,8 +202,6 @@ exit_entry:
     pop %r14
     pop %r13
     pop %r12
-    pop %rdi
-    pop %rsi
     pop %rbp
     pop %rbx
     ret

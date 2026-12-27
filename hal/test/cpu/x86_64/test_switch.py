@@ -37,6 +37,12 @@ class SwitchTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "stack usage"):
             check_switch(self.assembly, 8192)
 
+    def test_extra_machine_byte_cannot_hide_in_a_directive(self):
+        with self.assembly.open("a") as stream:
+            stream.write("\n.byte 0x50\n")
+        with self.assertRaisesRegex(ValueError, "stack usage"):
+            check_switch(self.assembly, 8192)
+
     def test_kernel_timer_path_has_its_own_stack_budget(self):
         # The user frame needs 176 bytes. The kernel stale tick needs at most
         # 63 bytes including worst alignment slack, so 176 is the bound.

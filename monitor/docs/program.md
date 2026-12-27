@@ -37,11 +37,16 @@ section is initialized, readable and executable, but not writable. Its raw
 extent is at most one page and can include file-alignment padding. The entry
 must fall inside the initialized virtual size, never in padding or zero-fill.
 
+The [builder](../../tools/build/program.py) stores `MD0-SYSV-LP64-NR` in
+the reserved DOS header bytes at 0x24 through 0x33. The selected CPU
+profile requires all 16 bytes. This provisional ABI 0 marker detects
+stale inputs. It cannot establish provenance or make uploaded code trusted.
+
 The validator stages the complete logical `.text` bytes in its own 4096 byte
 page. Process copies only a validated image into its private code page, which
 the HAL maps RX at `0x40001000`. The returned entry is an offset within that
-page. The launch stub supplies `RCX = MDLP` and
-the record length in RDX (48 bytes plus 16 per supplied stream, up to 96).
+page. Process supplies `RDI = MDLP` and
+the record length in RSI (48 bytes plus 16 per supplied stream, up to 96).
 The initial stack top is `0x40006000`. The image base page is reserved
 for the image layout and the stack occupies the next usable page
 after its lower guard. The validator does not perform relocations, map pages,
