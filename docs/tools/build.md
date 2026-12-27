@@ -154,7 +154,8 @@ inputs also fail. The builds pass ordinary objects to the linker today. The arch
 fixture extracts a selected member and audits it as an ordinary input. Keep file-local helpers `static` so they can never become
 providers for another file.
 
-Run `make test-host` for the [link fixtures](../../test/host/test_linkage.py).
+Run `make test-host` for the [link fixtures](../../test/host/test_linkage.py)
+and [driver object checks](../../drivers/test/test_driver_objects.py).
 Run `make regression` for the live machine tests. Runtime isolation
 depends on installed translations, Process grants and DMA retirement.
 The header and link checks establish which code may use a declaration
@@ -228,12 +229,12 @@ build. Compare the two argument registers with the [firmware stub](../../boot/ef
 The guest has fixed stacks. A recursive call can grow one without limit.
 One pass through Clang records calls before optimization can hide a cycle.
 The second generates the instructions we assemble and a `.su` file with
-each function's stack use. [build.py](../../tools/build/build.py) also checks the
+each function's stack use. [The x64 checker](../../hal/tools/x86_stack.py) also checks the
 hand-written assembly against a small set of known stubs.
 
 If A calls B and then C, A's frame stays live for both calls. B and C
 take turns. Count A plus the larger child and the return address.
-[The build tests](../../test/host/test_build.py) include a shared child, a cycle and
+[The x64 stack tests](../../hal/test/test_x86_stack.py) include a shared child, a cycle and
 unresolved destinations. See the [first run](../../hal/docs/uefi.md)
 for the first measured inputs. Count call alignment, return addresses,
 the switch to the kernel stack and one non-nesting interrupt. The 4 KiB

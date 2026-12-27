@@ -1,6 +1,6 @@
-"""test/host/test_build.py  |  Check call graphs before spending time booting a guest.
+"""hal/test/test_x86_stack.py  |  Check call graphs before spending time booting a guest.
 
-Small compiler excerpts exercise the assumptions in build.py. The build
+Small compiler excerpts exercise the assumptions in x86_stack.py. The build
 also inspects our real C and assembly on every run. See ../../docs/tools/README.md.
 
 Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
@@ -8,7 +8,8 @@ Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 
 import unittest
 
-from tools.build.build import ROOT, bounds, calls, check_handoff
+from hal.tools.x86_stack import bounds, calls, check_handoff
+from tools.build.ports import ROOT
 
 
 class StackChecks(unittest.TestCase):

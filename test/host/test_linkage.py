@@ -67,6 +67,23 @@ class LinkageTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "wrong image membership.*count.c"):
             check_link(self.port(), "copy", inputs)
 
+    def test_renamed_object_still_carries_its_source_identity(self):
+        inputs = self.program()
+        src = self.work / "copy.c"
+        src.write_text("void program_main(void) {}")
+        subprocess.run([os.environ.get("CLANG", "clang"), "--target=x86_64-pc-windows-msvc",
+                        "-c", src, "-o", inputs[1][1]], check=True)
+        with self.assertRaisesRegex(ValueError, "wrong COFF source"):
+            check_link(self.port(), "count", inputs)
+
+    def test_program_object_cannot_borrow_another_program_name(self):
+        from tools.build.build import link
+        inputs = self.program()
+        copy = self.object("copy", "void program_main(void) {}")
+        with self.assertRaisesRegex(ValueError, "expected count.obj"):
+            link(self.port(), "count", [s for s, _ in inputs], [inputs[0][1], copy],
+                 ["/out:" + str(self.work / "wrong.exe")])
+
     def test_privileged_input_cannot_enter_driver_image(self):
         inputs = self.driver()
         inputs.append((Path("boot/loader.c"), self.object("loader", "void efi_main(void) {}")))
@@ -116,6 +133,14 @@ class LinkageTests(unittest.TestCase):
         arm_entry = self.object("entry", "void kernel_entry(void) {}", arch="aarch64")
         inputs = [(Path("boot/loader.c"), loader), (Path("hal/virt/start.c"), arm_entry)]
         check_link(self.port([src for src, _ in inputs], arch="aarch64", platform="virt"), "efi", inputs)
+
+    def test_wrong_board_source_list_cannot_authorize_itself(self):
+        loader = self.object("loader", "void efi_main(void) {}", arch="aarch64")
+        keys = self.object("keys", "void decode(void) {}", arch="aarch64")
+        inputs = [(Path("boot/loader.c"), loader), (Path("hal/keys.c"), keys)]
+        port = self.port([src for src, _ in inputs], arch="aarch64", platform="virt")
+        with self.assertRaisesRegex(ValueError, "invalid privileged source"):
+            check_link(port, "efi", inputs)
 
     def test_driver_is_unsupported_on_armvirt(self):
         with self.assertRaisesRegex(ValueError, "unsupported link image nvme on aarch64/virt"):

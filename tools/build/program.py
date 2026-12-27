@@ -2,6 +2,7 @@
 
 The examples are small machine-code payloads inside one .text-only PE image.
 They are for monitor image validation and operator experiments, not production.
+See ../../monitor/docs/program.md for launch constraints.
 Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """
 

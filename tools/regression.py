@@ -27,7 +27,7 @@ REPORTS = BUILD / "regression"
 PC = Port(CPUS["x86_64"], "q35")
 ARM = Port(CPUS["aarch64"], "virt")
 PAIRS = {"q35": ("q35", BUILD / "firmware"), "q35-utm": ("utm", UTM / "Resources/qemu")}
-PYTHON = [sys.executable, "-Bu"]
+PYTHON = [sys.executable, "-Bum"]
 INPUTS = ("qemu", "resources", "code", "vars")
 
 
@@ -125,10 +125,10 @@ def run_guest(port, args, record, log, name, pair):
 
     # Both Q35 runs consume the same build directory, without rebuilding.
     if name != "q35-utm":
-        run(PYTHON + ["tools/build/build.py"] + (["--negative"] if arm else []))
+        run(PYTHON + ["tools.build.build"] + (["--negative"] if arm else []))
         if not arm:
-            run(PYTHON + ["tools/build/build_programs.py"])
-    command = PYTHON + [f"tools/{board}.py", "--negative" if arm else "--test"]
+            run(PYTHON + ["tools.build.build_programs"])
+    command = PYTHON + [f"tools.{board}", "--negative" if arm else "--test"]
     for key in (INPUTS if arm else ('qemu', 'resources')):
         value = getattr(args, f"{board}_{key}")
         if value is not None:

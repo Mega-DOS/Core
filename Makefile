@@ -174,7 +174,8 @@ endif
 	python3 -B test/host/test_docs.py
 	python3 -B test/host/test_manual.py
 	python3 -B hal/test/test_switch.py
-	python3 -B test/host/test_build.py
+	python3 -B hal/test/test_x86_stack.py
+	python3 -B drivers/test/test_driver_objects.py
 	python3 -B test/host/test_linkage.py
 	python3 -B test/host/test_ports.py
 	python3 -B hal/test/test_arm_stack.py

@@ -1,7 +1,7 @@
 """test/host/test_manual.py  |  Verify the offline manual against the operator UI.
 
 The keyboard and serial scenarios replay these requests in a real guest.
-See ../docs/test/regression.md.
+See ../../docs/test/regression.md.
 
 Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """

@@ -115,7 +115,7 @@ class PortSelection(unittest.TestCase):
                     prepare_assembly(port, work, selected)
 
     def test_wrong_boot_stack_register_is_not_a_verified_stub(self):
-        from tools.build.build import check_takeover
+        from hal.tools.x86_stack import check_takeover
         source = (ROOT / "hal/x86_64/takeover.S").read_text()
         check_takeover(source)
         with self.assertRaisesRegex(ValueError, "stack entry"):

@@ -18,9 +18,9 @@ from tools.build.ports import CPUS, ROOT, check_object
 
 def compile_unit(source, cpu, obj):
     target = CPUS[cpu]
-    command = [*target.compiler(), *target.flags()]
+    command = [*target.compiler(), *target.flags(), "-Os"]
     command.extend(checked_flags(source, cpu, command))
-    command.extend(["-Os", "-c"])
+    command.append("-c")
     result = subprocess.run([*command, ROOT / source, "-o", obj], text=True, stderr=subprocess.PIPE)
     if result.returncode:
         raise ValueError(f"{source} for {cpu}: compiler failed\n{result.stderr}")

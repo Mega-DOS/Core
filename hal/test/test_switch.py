@@ -11,7 +11,7 @@ import subprocess
 import tempfile
 import unittest
 
-from tools.build.build import check_switch
+from hal.tools.x86_stack import check_switch
 from tools.build.ports import selected
 
 

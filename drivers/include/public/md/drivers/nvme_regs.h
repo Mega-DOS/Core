@@ -1,7 +1,7 @@
 // drivers/include/public/md/drivers/nvme_regs.h  |  Common NVMe register layout on the Q35 fixture.
 //
 // The startup probe and the separately linked driver use different
-// mappings for these same BAR offsets. See drivers/docs/driver-dma.md.
+// mappings for these same BAR offsets. See hal/docs/driver-dma.md.
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 

@@ -48,7 +48,8 @@ class Regression(unittest.TestCase):
         self.engine.chmod(0o700)
 
     def boot(self, *args):
-        result = subprocess.run([sys.executable, "-B", "tools/regression.py", *args],
+        result = subprocess.run([sys.executable, "-Bm", "tools.regression", *args],
+                                env={k: v for k, v in os.environ.items() if k != "PYTHONPATH"},
                                 cwd=self.root, capture_output=True, text=True, timeout=12)
         self.assertNotEqual(result.returncode, 0)
         return result.stdout + result.stderr

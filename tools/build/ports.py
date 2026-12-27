@@ -40,6 +40,7 @@ CPUS = {
                                     "hal/protection.c"), 16384),
     "aarch64": CPU("aarch64", 0xaa64, ("hal/aarch64/efi.S", "hal/aarch64/takeover.S"), 16384),
 }
+PLATFORMS = {"x86_64": "q35", "aarch64": "virt"}
 BOARDS = {
     "q35": ("boot/route.c", "hal/q35.c", "hal/q35/bar.c", "hal/q35/apic.c", "hal/q35/madt.c", "hal/q35/msix.c",
             "hal/q35/dmar.c", "hal/q35/vtd_layout.c",
@@ -77,12 +78,10 @@ class Port:
 def selected(*, q35_only=False):
     arch = os.getenv("ARCH", "x86_64")
     board = os.getenv("PLATFORM", "q35")
-    if (arch, board) == ("aarch64", "virt"):
-        if q35_only:
-            raise SystemExit("aarch64/virt: monitor and user programs are Q35 only")
-        return Port(CPUS[arch], board)
-    if (arch, board) != ("x86_64", "q35"):
+    if PLATFORMS.get(arch) != board:
         raise SystemExit(f"Unsupported CPU/board pair {arch}/{board}")
+    if q35_only and board != "q35":
+        raise SystemExit(f"{arch}/{board}: monitor and user programs are Q35 only")
     return Port(CPUS[arch], board)
 
 

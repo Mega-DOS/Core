@@ -43,8 +43,8 @@ Storage code lives in `drivers/nvme/`, with CPU-specific user support
 in `drivers/nvme/cpu/`, and the pure parser in `drivers/gpt/`. Stage 0's
 serial writer stays in the monitor.
 
-Shared host build utilities live in `tools/build/`. HAL keeps its Arm
-stack checker in `hal/tools/` and drivers keeps the NVMe COFF checker in
+Shared host build utilities live in `tools/build/`. HAL keeps both CPU
+stack checkers in `hal/tools/` and drivers keeps the NVMe COFF checker in
 `drivers/tools/`. Keep focused host tests with their owner and
 cross-module host tests in `test/host/`. Keep COPY and COUNT in
 `test/guest/examples/`, other uploads in `test/guest/probes/` and the

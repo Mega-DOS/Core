@@ -6,6 +6,7 @@ both spelling and resolved file identity. See ../../docs/tools/build.md.
 Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """
 
+from functools import lru_cache
 from pathlib import Path
 import shlex
 import subprocess
@@ -57,6 +58,12 @@ def access(source, arch, root, public=False):
     return [root / name / "include/public" for name in names], quotes
 
 
+@lru_cache(maxsize=None)
+def builtin_headers(clang):
+    directory = subprocess.check_output([clang, "-print-resource-dir"], text=True).strip()
+    return (Path(directory) / "include").resolve()
+
+
 def checked_flags(source, arch, command, root=ROOT, *, public=False, generated=None):
     """Return flags only after the compiler has resolved the complete graph."""
     source = (root / source).resolve()
@@ -70,23 +77,31 @@ def checked_flags(source, arch, command, root=ROOT, *, public=False, generated=N
     else:
         generated = None
     flags.extend(arg for folder in quotes for arg in ("-iquote", str(folder)))
-    result = subprocess.run([*command, *flags, "-MM", "-MT", "unit", source],
+    result = subprocess.run([*command, *flags, "-M", "-MT", "unit", source],
                             text=True, capture_output=True)
     if result.returncode:
         raise ValueError(f"{source} for {arch}: dependency scan failed\n{result.stderr}")
     deps = shlex.split(result.stdout.replace("\\\n", " "))
-    # Apple Clang lists the host SDK manifest before the translation unit.
-    if len(deps) > 2 and Path(deps[1]).name == "SDKSettings.json" and deps[1].endswith(".sdk/SDKSettings.json"):
-        del deps[1]
+    # -M retains paths supplied through C_INCLUDE_PATH even when Clang
+    # treats them as system headers. Guests need only compiler builtins.
+    trusted = [builtin_headers(command[0])]
+    if not any(arg.startswith("--target=") for arg in command):
+        # Apple Clang lists its SDK manifest before the host input.
+        if len(deps) > 2 and deps[1].endswith(".sdk/SDKSettings.json"):
+            trusted.append((Path(deps.pop(1)).parent / "usr/include").resolve())
+        else:
+            trusted.append(Path("/usr/include"))
     if deps[:1] != ["unit:"] or len(deps) < 2 or Path(deps[1]).resolve() != source:
         raise ValueError(f"Unexpected dependency report for {source}")
     for name in deps[2:]:
         header = Path(name)
         real = header.resolve()
+        if any(real.is_relative_to(folder) for folder in trusted):
+            continue
         valid = (any(real.is_relative_to(p / "md" / p.parents[1].name) for p in includes)
                  or any(real.is_relative_to(q) for q in quotes if not generated or q != generated.parent)
                  or real == generated)
-        if not valid or real != header or ".." in header.parts:
+        if not valid or str(real) != name:
             raise ValueError(f"{source} for {arch}: forbidden header or alias {header}")
     return flags
 

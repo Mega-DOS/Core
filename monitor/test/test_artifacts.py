@@ -1,6 +1,6 @@
 """monitor/test/test_artifacts.py  |  Check host packet boundaries without QEMU.
 
-The reference wire trace is in ../monitor/docs/serial-protocol.md. For the
+The reference wire trace is in ../docs/serial-protocol.md. For the
 live round trip see check_artifacts.py and ../../docs/tools/README.md.
 
 Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.

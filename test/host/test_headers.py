@@ -9,6 +9,7 @@ Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from tools.build.headers import check_headers, checked_flags
 from tools.build.ports import CPUS
@@ -45,6 +46,13 @@ class CompilerBoundary(unittest.TestCase):
                             "../monitor/include/public/md/monitor/client.h", "missing.h"):
                 with self.subTest(cpu=cpu.arch, include=include), self.assertRaises(ValueError):
                     self.caller.write_text(f'#include "{include}"\n')
+                    self.check(cpu)
+
+    def test_inherited_system_path_does_not_hide_an_import(self):
+        self.caller.write_text("#include <state.h>\n")
+        with patch.dict("os.environ", {"C_INCLUDE_PATH": str(self.private.parent)}):
+            for cpu in CPUS.values():
+                with self.subTest(cpu=cpu.arch), self.assertRaises(ValueError):
                     self.check(cpu)
 
     def test_transitive_public_leak_and_symlink(self):

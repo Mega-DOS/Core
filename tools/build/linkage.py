@@ -13,7 +13,19 @@ from stat import S_ISREG
 from struct import unpack_from
 
 
-MACHINES = {("x86_64", "q35"): 0x8664, ("aarch64", "virt"): 0xaa64}
+from tools.build.guest_sources import EXCEPTIONS, PORTABLE
+from tools.build.ports import CPUS, PLATFORMS
+
+# Check the link against ownership independently of the port's build list.
+# ArmVirt stops in firmware handoff and startup accounting. Q35 has all
+# classified privileged units except the Arm-specific stubs and board.
+SHARED_EFI = {"boot/loader.c", "boot/map.c", "microkernel/memory.c", "executive/lib/display/font.c"}
+ARM_ONLY = {"hal/aarch64/efi.S", "hal/aarch64/takeover.S",
+            "hal/virt/start.c", "hal/virt/binding.c", "hal/virt/tree.c"}
+EFI_SOURCES = {
+    "virt": SHARED_EFI | ARM_ONLY,
+    "q35": (set(PORTABLE) | set(EXCEPTIONS)) - ARM_ONLY,
+}
 NVME = Path("drivers/nvme/nvme.c")
 NVME_SUPPORT = Path("drivers/nvme/cpu/x86_64/support.c")
 NVME_API = {"driver_exit", "driver_order", "driver_relax"}
@@ -121,6 +133,12 @@ def _symbols(data, machine, unit):
         index += 1 + aux
         if index > count or section > sections:
             raise ValueError(f"{unit}: invalid COFF symbol record")
+        # Clang keeps the original C basename in the COFF FILE record,
+        # even when we assemble the inspected .s output ourselves.
+        if storage == 103:
+            filename = data[offset+18:offset+18*(1+aux)].split(b"\0", 1)[0]
+            if filename.endswith(b".c") and filename != unit.name.encode():
+                raise ValueError(f"{unit}: wrong COFF source {filename!r}")
         if storage == 3 and aux == 1 and section > 0 and data[offset+32] == 2:
             mergeable.add(section)
         if storage == 2:
@@ -159,7 +177,7 @@ def _membership(port, image):
     if image == "efi":
         sources = tuple(port.sources())
         if any(not src.parts or src.is_absolute() or ".." in src.parts
-               or src.suffix not in (".c", ".S") or _efi_owner(src) is None for src in sources):
+               or str(src) not in EFI_SOURCES[port.platform] or _efi_owner(src) is None for src in sources):
             raise ValueError("efi: invalid privileged source inventory")
         return sources, {"efi_main": EFI_ENTRY}
     if (port.cpu.arch, port.platform) == ("x86_64", "q35"):
@@ -197,8 +215,8 @@ def _allowed(image, source, provider, name):
 def check_link(port, image, inputs):
     """Check (original source, exact object) pairs before passing objects to the linker."""
     arch = port.cpu.arch
-    machine = MACHINES.get((arch, port.platform))
-    if machine is None or port.cpu.machine != machine:
+    machine = CPUS[arch].machine if arch in CPUS else None
+    if machine is None or PLATFORMS.get(arch) != port.platform or port.cpu.machine != machine:
         raise ValueError(f"unsupported link image {image} on {arch}/{port.platform}")
     expected, required = _membership(port, image)
     expected_set = set(expected)

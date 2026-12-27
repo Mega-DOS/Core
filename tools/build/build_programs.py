@@ -1,7 +1,7 @@
 """tools/build/build_programs.py  |  Cross-build ordinary, uploadable Stage 0 images.
 
 Keep these programs out of the boot image. Reuse the guest C stack checker
-and the monitor examples' PE envelope. See ../docs/test/guest-programs.md.
+and the monitor examples' PE envelope. See ../../docs/test/guest-programs.md.
 
 Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """
@@ -12,7 +12,8 @@ from struct import unpack_from
 import subprocess
 from tempfile import TemporaryDirectory
 
-from tools.build.build import bounds, check_budget, checked_objects, link
+from hal.tools.x86_stack import bounds, check_budget
+from tools.build.build import checked_objects, link
 from tools.build.ports import ROOT, check_object, check_pe, publish, selected
 from tools.build.program import executable
 
