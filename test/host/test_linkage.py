@@ -26,11 +26,11 @@ class LinkageTests(unittest.TestCase):
         obj.parent.mkdir(exist_ok=True)
         if arch == "x86_64" and "#pragma comment" not in code:
             from tools.build.ports import CPUS
-            from tools.build.x86_native import MODEL, assemble, coff_source
+            from tools.build.x86_native import assemble, coff_source
             cpu = CPUS[arch]
             if language == "c":
                 code = coff_source(subprocess.check_output(
-                    cpu.compiler() + cpu.flags() + ["-include", MODEL, "-S", "-x", "c", "-", "-o", "-"],
+                    cpu.compiler() + cpu.flags() + ["-S", "-x", "c", "-", "-o", "-"],
                     input=code, text=True))
             assemble(cpu.compiler()[0], code, obj)
             return obj

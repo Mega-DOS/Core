@@ -18,7 +18,7 @@ ABI = b"MD0-SYSV-LP64-NR"
 def native_ir(command, source):
     # Inspect the same preprocessing choices as code generation, before
     # LLVM can inline, fold recursion or delete a foreign call.
-    ir = subprocess.check_output([*command, "-include", MODEL, "-Xclang", "-disable-llvm-passes",
+    ir = subprocess.check_output([*command, "-Xclang", "-disable-llvm-passes",
                                   "-S", "-emit-llvm", source, "-o", "-"], text=True)
     if 'target triple = "x86_64-unknown-none-elf"' not in ir:
         raise ValueError(f"{source}: expected native x86-64")
@@ -65,7 +65,7 @@ def coff_source(source):
 
 def native_assembly(command, source, asm):
     # Keep outgoing stack arguments in the fixed frame covered by .su.
-    subprocess.run([*command, "-include", MODEL, "-mllvm", "-no-x86-call-frame-opt",
+    subprocess.run([*command, "-mllvm", "-no-x86-call-frame-opt",
                     "-S", "-fstack-usage", source, "-o", asm], check=True)
     code = coff_source(asm.read_text())
     asm.write_text(code)

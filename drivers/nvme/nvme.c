@@ -161,9 +161,20 @@ static unsigned run(struct nvme_report *report) {
 
 // Only the built-in driver gets this private request page. The selected
 // user support passes the completion status to its native exit gate.
-void nvme_main(const uint32_t *launch, size_t bytes) {
-    // Both Stage 0 driver recipes use the fixed MDLP header without streams.
-    if (bytes != 48 || launch[0] != 0x504c444d || launch[1] != 0x00300001
-        || launch[2] != bytes || launch[3]) driver_exit(1);
+// Both driver recipes use the fixed MDLP header without stream grants.
+struct launch_header {
+    uint32_t magic;
+    uint16_t version, header;
+    uint32_t length, flags;
+    uint64_t minimum, maximum;
+    uint32_t grants, arguments;
+    uint64_t reserved;
+};
+static_assert(sizeof(struct launch_header) == 48);
+
+void nvme_main(const struct launch_header *launch, size_t bytes) {
+    if (bytes != sizeof *launch || launch->magic != 0x504c444d || launch->version != 1
+        || launch->header != bytes || launch->length != bytes || launch->flags
+        || launch->grants || launch->arguments || launch->reserved) driver_exit(1);
     driver_exit(run((struct nvme_report *)0x40207000));
 }

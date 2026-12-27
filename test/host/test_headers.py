@@ -48,6 +48,12 @@ class CompilerBoundary(unittest.TestCase):
                     self.caller.write_text(f'#include "{include}"\n')
                     self.check(cpu)
 
+    def test_native_model_cannot_hide_a_private_dependency(self):
+        # The forced model includes stdint.h before guest C is parsed.
+        self.caller.write_text('#ifdef UINTPTR_MAX\n#include "../monitor/include/private/state.h"\n#endif\n')
+        with self.assertRaisesRegex(ValueError, "forbidden header"):
+            self.check(CPUS["x86_64"])
+
     def test_private_machine_headers_follow_the_port(self):
         for name in ("q35/machine.h", "virt/tree.h", "cpu/aarch64/cpu.h"):
             self.file("hal/include/private/" + name, "struct machine;\n")

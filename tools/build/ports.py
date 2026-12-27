@@ -27,9 +27,12 @@ class CPU:
             return [os.getenv("CLANG", "clang"), "--target=x86_64-unknown-none-elf"]
         return [os.getenv("CLANG", "clang"), f"--target={self.arch}-pc-windows-msvc"]
 
-    def flags(self):
+    def flags(self, *, standalone_header=False):
         native = ["-fpie", "-fdirect-access-external-data", "-fno-addrsig", "-fno-ident",
                   "-fomit-frame-pointer", "-fsigned-char"] if self.arch == "x86_64" else []
+        if self.arch == "x86_64" and not standalone_header:
+            from tools.build.x86_native import MODEL
+            native.extend(["-include", str(MODEL)])
         return [*native, "-std=c23", f"-DMD_STACK_BYTES={self.stack}", "-ffreestanding",
                 "-mno-red-zone", "-mgeneral-regs-only", "-fno-stack-protector",
                 "-fno-asynchronous-unwind-tables", "-fno-unwind-tables",

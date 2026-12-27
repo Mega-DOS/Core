@@ -94,6 +94,12 @@ class PortSelection(unittest.TestCase):
         from struct import pack_into
         # Reuse the one-section PE builder. No instruction is executed.
         image = bytearray(executable(bytes(8)))
+        stale = bytearray(image)
+        pack_into("<H", stale, 0x98 + 68, 10)
+        check_efi(stale, CPUS["x86_64"], "fixture")
+        stale[0x24:0x34] = bytes(16)
+        with self.assertRaisesRegex(ValueError, "native ABI"):
+            check_efi(stale, CPUS["x86_64"], "fixture")
         pack_into("<H", image, 0x84, 0xaa64)
         opt = 0x98
         with self.assertRaisesRegex(ValueError, "EFI application"):

@@ -130,8 +130,9 @@ there is no x64 return-address charge. The measured EFI bound was 2,224 of
 
 ## Check guest portability
 
-Run `make portable` with Python 3.9 or later and Clang supporting C23
-with freestanding x64 code generation and both COFF assemblers. The check runs in `make test` too.
+Run `make portable` with Python 3.9 or later. Clang needs C23,
+freestanding x64 code generation and both COFF assemblers. The check
+runs in `make test` too.
 It needs no linker, emulator, firmware or Arm host. The measured run
 used Apple Clang 21.0.0 (clang-2100.5.3.3).
 
@@ -185,6 +186,11 @@ The checker verifies the resolved path and rejects foreign private
 headers, public headers that expose private state, and path aliases.
 The [header fixtures](../../test/host/test_headers.py) include an approved
 public client and illegal includes.
+
+The x64 guest C command includes the [model header](../../tools/build/x86_model.h)
+during dependency scanning too. Only that exact header gets an exception.
+Its dependencies still follow the source owner's rules. Standalone public
+header checks omit the forced header so missing includes remain visible.
 
 The [link checker](../../tools/build/linkage.py) verifies the COFF machine
 and exact source and object membership before passing objects to the
@@ -301,8 +307,9 @@ call graph and stack checks as the privileged image.
 The measured loader path uses 1,912 bytes, including the incoming
 40 bytes, 184 bytes of saved state and alignment, and the longest
 outgoing firmware bridge. The kernel path uses 1,671 bytes with one
-263-byte interrupt allowance. A terminal fault uses 135 bytes on
-its own stack. These bounds include hardware frames, return addresses
+263-byte interrupt allowance. A terminal fault uses 136 bytes on
+its own stack. The five hardware words, error and vector take 56 bytes.
+Rounding down to align the stack consumes eight more before CALL. These bounds include hardware frames, return addresses
 and alignment slack. The driver has its own 264-byte path. The CPU
 switches stacks when the driver enters the kernel. The build reports
 the longest path for each output and stops before replacing the working

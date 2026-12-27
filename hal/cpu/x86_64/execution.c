@@ -100,11 +100,11 @@ unsigned cpu_stage_driver(void) {
 
 void cpu_fixture(enum fixture test, uintptr_t scratch) {
     if (test == SPINNER) {
-        // MOV EBX,marker / PUSH RBX / INC RAX / CMP byte [RSP-16],0
-        // / JE back to INC / UD2. UD2 deliberately raises exception 6.
+        // Push both the stop flag and marker. Nothing lives below RSP.
+        // INC RAX / CMP byte [RSP+8],0 / JE back to INC / UD2 (fault 6).
         static const uint8_t spin[] = {
-            0xbb,0x78,0x56,0x34,0x12, 0x53, 0x48,0xff,0xc0,
-            0x80,0x7c,0x24,0xf0,0, 0x74,0xf6, 0x0f,0x0b
+            0xbb,0x78,0x56,0x34,0x12, 0x6a,0, 0x53, 0x48,0xff,0xc0,
+            0x80,0x7c,0x24,8,0, 0x74,0xf6, 0x0f,0x0b
         };
         __builtin_memcpy(user_code, spin, sizeof spin);
     } else if (test == DENIED) {
@@ -128,9 +128,10 @@ bool cpu_timer_progress(const uint8_t *stack, uint64_t *last) {
     // Only the INC, CMP and JE boundaries are in the running loop.
     // Expect a larger counter and the pushed marker on every tick.
     uint64_t marker;
-    __builtin_memcpy(&marker, stack + PAGE - 8, sizeof marker);
+    __builtin_memcpy(&marker, stack + PAGE - 16, sizeof marker);
     uint64_t ip = user_cpu.rip - USER_TEXT;
-    if ((ip != 6 && ip != 9 && ip != 14) || user_cpu.rsp != USER_TOP - 8
+    if ((ip != 8 && ip != 11 && ip != 16) || user_cpu.rsp != USER_TOP - 16
+        || user_cpu.rdi != USER_RECORD || user_cpu.rsi != 48
         || user_cpu.rbx != 0x12345678 || marker != user_cpu.rbx || user_cpu.rax <= *last)
         return false;
     *last = user_cpu.rax;
@@ -138,7 +139,7 @@ bool cpu_timer_progress(const uint8_t *stack, uint64_t *last) {
 }
 
 void cpu_finish_timer(uint8_t *stack) {
-    // The PUSH moved RSP down by eight. Change [RSP-16] so CMP and JE
+    // Change the flag at [RSP+8] so CMP and JE
     // fall through to UD2 without disturbing any saved register or flags.
-    stack[PAGE - 24] = 1;
+    stack[PAGE - 8] = 1;
 }

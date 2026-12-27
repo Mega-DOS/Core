@@ -12,6 +12,7 @@ import shlex
 import subprocess
 
 from tools.build.ports import ROOT
+from tools.build.x86_native import MODEL
 
 # A public header must compile with only these other public interfaces.
 PUBLIC = {
@@ -105,6 +106,9 @@ def checked_flags(source, arch, command, root=ROOT, *, public=False, generated=N
             trusted.append(Path("/usr/include"))
     if deps[:1] != ["unit:"] or len(deps) < 2 or Path(deps[1]).resolve() != source:
         raise ValueError(f"Unexpected dependency report for {source}")
+    # Only the native guest build may force the checked model. Continue
+    # checking every header reached through it against the source owner.
+    model = arch == "x86_64" and not public and str(MODEL) in command
     for name in deps[2:]:
         header = Path(name)
         real = header.resolve()
@@ -112,7 +116,7 @@ def checked_flags(source, arch, command, root=ROOT, *, public=False, generated=N
             continue
         valid = (any(real.is_relative_to(p / "md" / p.parents[1].name) for p in includes)
                  or any(real.is_relative_to(q) for q in quotes if not generated or q != generated.parent)
-                 or real == generated)
+                 or real == generated or (model and real == MODEL))
         private = root / "hal/include/private"
         if valid and real.is_relative_to(private):
             valid = hal_private(source.relative_to(root).parts, real.relative_to(private).parts, arch)
@@ -122,7 +126,7 @@ def checked_flags(source, arch, command, root=ROOT, *, public=False, generated=N
 
 
 def check_headers(root, cpu):
-    command = cpu.compiler() + cpu.flags() + ["-x", "c-header"]
+    command = cpu.compiler() + cpu.flags(standalone_header=True) + ["-x", "c-header"]
     for owner in PUBLIC:
         base = root / owner / "include/public"
         for header in sorted(base.rglob("*.h")):

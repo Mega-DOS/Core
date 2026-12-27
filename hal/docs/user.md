@@ -74,13 +74,14 @@ checks the actual RAM and walks the original page tables after return.
 ## Take the CPU back
 
 Run `test timer`. The loop increments RAX, compares a byte on its stack
-and branches back. It makes no service call. [user_slice](../cpu/x86_64/protection.c)
+and branches back. It pushes the stop flag and a marker, keeping both
+at or above RSP. It makes no service call. [user_slice](../cpu/x86_64/protection.c)
 asks the [Q35 timer](../board/q35/interrupt/timer.c) to arm the local APIC for one countdown before each entry. When it
 expires, vector 0x50 saves the exact interrupted context on the privilege
 stack. The kernel masks the timer and acknowledges the interrupt.
 
 On each tick the x64 port checks RIP against the three instruction
-boundaries in the loop, checks RSP and both copies of the marker and
+boundaries in the loop, checks RDI, RSI, RSP and both copies of the marker and
 requires RAX to advance. Resuming with saved flags also works between
 the compare and the branch. After four good ticks [Process](../../microkernel/process.c)
 asks the port to change just the compared byte. The program reaches UD2,

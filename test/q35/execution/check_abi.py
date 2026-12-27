@@ -38,7 +38,9 @@ def kernel_addresses(image):
     prefix = bytes.fromhex("fafc4889d431c031db")
     require(code.count(prefix) == 1, "Cannot identify native stack switch")
     transfer = code.index(prefix)
-    jump = transfer + 39
+    # CLI and CLD take one byte each, MOV takes three. Clearing five
+    # low registers takes two bytes each, the eight REX forms take three.
+    jump = transfer + 2 + 3 + 5*2 + 8*3
     stub = jump + 5 + unpack_from("<i", code, jump+1)[0]
     require(code[jump] == 0xe9 and code[stub] == 0xe8 and code[stub+5:stub+7] == b"\x0f\x0b",
             "Expected terminal jump to kernel CALL and UD2")

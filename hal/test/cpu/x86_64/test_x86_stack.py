@@ -18,6 +18,18 @@ class StackChecks(unittest.TestCase):
         frames = {"start": 32, "one": 16, "two": 32, "leaf": 16}
         self.assertEqual(bounds(graph, frames)["start"], (96, "start -> two -> leaf"))
 
+    def test_fault_budget_includes_vector_and_rounded_error_frame(self):
+        from hal.tools.x86_stack import ASM, check_kernel_stack
+        graph = {name: targets for name, (_, targets) in ASM.items()}
+        frames = {name: size for name, (size, _) in ASM.items()}
+        graph.update(efi_main={"enter"}, kernel_entry=set(), raw_handoff=set(),
+                     console_interrupt=set(), stop=set())
+        frames.update(efi_main=0, kernel_entry=0, raw_handoff=0, console_interrupt=0, stop=184)
+        # 56 tagged bytes round to 64. Another eight precede the C frame.
+        check_kernel_stack(256, graph, frames)
+        with self.assertRaisesRegex(ValueError, "fault_entry"):
+            check_kernel_stack(255, graph, frames)
+
     def test_cycle_before_inlining(self):
         graph = calls("define void @a() {\n  call void @b()\n}\n"
                       "define void @b() {\n  call void @a()\n}", True)

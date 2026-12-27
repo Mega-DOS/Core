@@ -42,6 +42,22 @@ class PortableBuild(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "convention"):
                 portable.compile_unit(source, "x86_64", obj)
 
+    def test_reject_an_absolute_text_relocation_with_a_valid_marker(self):
+        from struct import pack_into, unpack_from
+        with TemporaryDirectory() as tmp:
+            source = Path(tmp) / "call.c"
+            obj = source.with_suffix(".obj")
+            source.write_text("extern void f(void); void caller(void) {f();}")
+            portable.compile_unit(source, "x86_64", obj)
+            data = bytearray(obj.read_bytes())
+            self.assertEqual(data[20:25], b".text")
+            rel, = unpack_from("<I", data, 20 + 24)
+            self.assertEqual(unpack_from("<H", data, rel + 8), (4,))
+            pack_into("<H", data, rel + 8, 2)  # AMD64 ADDR32 instead of REL32.
+            obj.write_bytes(data)
+            with self.assertRaisesRegex(ValueError, "relocation 2"):
+                portable.check_object(source, portable.CPUS["x86_64"], obj)
+
     def test_reject_an_x64_object_in_the_arm_set(self):
         with TemporaryDirectory() as tmp:
             source = Path("monitor/io/stream.c")

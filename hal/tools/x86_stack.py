@@ -20,12 +20,22 @@ SERVICES = {
     "firmware_map": (5, "56(%rax)"), "firmware_exit": (2, "232(%rax)"),
 }
 VOLATILE = "rax rcx rdx rsi rdi r8 r9 r10 r11".split()
+
+
+def firmware_frame(count):
+    # At least four home slots and enough stack arguments, rounded
+    # up to 8 mod 16 so the next CALL starts on a 16-byte boundary.
+    return 16 * (max(count, 4) // 2) + 8
+
+
 ASM = {
-    **{name: (96 if count == 10 else 48, set()) for name, (count, _) in SERVICES.items()},
+    **{name: (firmware_frame(count) + 8, set()) for name, (count, _) in SERVICES.items()},
     "efi_entry": (184, {"efi_main"}), "user_enter": (48, set()), "raw_enter": (0, set()),
     "enter": (0, set()), "kernel_start": (0, {"kernel_entry"}),
     "load_descriptors": (16, set()), "irq_entry": (len(VOLATILE) * 8, {"console_interrupt"}),
-    "fault_entry": (15, {"stop"}), "spurious_entry": (0, set()),
+    # A fatal tagged trap arrives on its own aligned IST with seven
+    # words (five hardware, error and vector). Rounding consumes eight.
+    "fault_entry": (8, {"stop"}), "spurious_entry": (0, set()),
 }
 
 IRQ_HARDWARE = 15 + 5 * 8  # alignment, SS, RSP, RFLAGS, CS, RIP
@@ -120,7 +130,7 @@ def check_firmware(source):
         "add $168, %rsp", "pop %rsi", "pop %rdi", "ret",
     ]
     for name, (count, operand) in SERVICES.items():
-        frame = 88 if count == 10 else 40
+        frame = firmware_frame(count)
         expected.extend([".globl " + name, name + ":", f"sub ${frame}, %rsp"])
         for i in range(4, count):
             if i >= 6:
@@ -233,5 +243,5 @@ def check_kernel_stack(stack, final, frames):
     irq = IRQ_HARDWARE + max(sizes["irq_entry"][0], sizes["spurious_entry"][0], TICK_SAVE)
     for entry, extra, budget in (("efi_entry", 40, 4096), ("kernel_start", irq, stack),
                                  ("raw_handoff", 8, stack), ("irq_entry", IRQ_HARDWARE, stack),
-                                 ("fault_entry", 48, stack)):
+                                 ("fault_entry", 7 * 8, stack)):
         check_budget(sizes, entry, extra, budget)
