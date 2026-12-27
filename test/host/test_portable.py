@@ -23,10 +23,10 @@ class PortableBuild(unittest.TestCase):
 
     def test_reject_an_x64_object_in_the_arm_set(self):
         with TemporaryDirectory() as tmp:
-            source = Path("monitor/stream.c")
+            source = Path("monitor/io/stream.c")
             obj = Path(tmp) / "stream.obj"
             portable.compile_unit(source, "x86_64", obj)
-            with self.assertRaisesRegex(ValueError, "monitor/stream.c.*aarch64.*8664"):
+            with self.assertRaisesRegex(ValueError, "monitor/io/stream.c.*aarch64.*8664"):
                 portable.check_object(source, portable.CPUS["aarch64"], obj)
 
     def test_machine_dependency_names_source_and_target(self):

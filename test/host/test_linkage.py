@@ -45,7 +45,7 @@ class LinkageTests(unittest.TestCase):
         process = self.object("process", f"extern void {call}(void); void process_run(void) {{ {call}(); }}")
         buffers = self.object("buffers", "void stage0_stream_append(void) {} void buffer_drop(void) {}")
         return [(Path("hal/firmware/uefi/loader.c"), loader), (Path("microkernel/process.c"), process),
-                (Path("monitor/buffers.c"), buffers)]
+                (Path("monitor/buffers/buffers.c"), buffers)]
 
     def test_decoder_cannot_link_against_board_internals(self):
         inputs = [
@@ -62,7 +62,7 @@ class LinkageTests(unittest.TestCase):
 
     def test_handwritten_extern_to_resolvable_monitor_private_symbol_fails(self):
         inputs = self.efi("buffer_drop")
-        with self.assertRaisesRegex(ValueError, r"microkernel/process.c: forbidden reference to buffer_drop from monitor/buffers.c"):
+        with self.assertRaisesRegex(ValueError, r"microkernel/process.c: forbidden reference to buffer_drop from monitor/buffers/buffers.c"):
             check_link(self.port([source for source, _ in inputs]), "efi", inputs)
 
     def program(self):

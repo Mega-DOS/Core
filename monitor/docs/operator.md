@@ -86,6 +86,11 @@ BREAK, inspect the bytes with `exam` and the pins with `buffers`.
 The source and executable survive an abort. Only completed results
 can be saved or passed on.
 
+If `cont` returns `CONT refused`, the program still owns its buffers.
+Use `regs` and `buffers` to inspect the stop. Retry `cont` or issue
+`abort` to release the reservations. After abort, use `:dump` to copy
+an incomplete prefix for inspection. See [continuation refusals](program.md#when-continuation-is-refused).
+
 ## See the framebuffer
 
 With `make display`, look at `.build/live.png` after each prompt. The

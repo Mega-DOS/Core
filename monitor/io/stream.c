@@ -1,7 +1,7 @@
-// monitor/stream.c  |  Send a byte to COM1 or append it to a fixed memory span.
+// monitor/io/stream.c  |  Send a byte to COM1 or append it to a fixed memory span.
 //
 // Keep a failed write visible even if a later operation would fit.
-// See docs/README.md for the `test fail` example.
+// See monitor/docs/README.md for the `test fail` example.
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 

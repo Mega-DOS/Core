@@ -65,8 +65,9 @@ UEFI = ("hal/firmware/uefi/loader.c", "hal/firmware/uefi/map.c")
 # Selected for both CPU and board independently of their native entry
 # points. The inventory tracks remaining Stage 0 dependencies in these units.
 CORE = ("microkernel/memory.c", "executive/lib/display/text.c", "executive/lib/display/font.c", "hal/input/keys.c", "microkernel/start.c", "microkernel/process.c",
-        "monitor/monitor.c", "monitor/stream.c", "monitor/transfer.c", "monitor/buffers.c",
-        "monitor/hex.c", "monitor/disk.c", "drivers/gpt/gpt.c", "monitor/program.c")
+        "monitor/io/format.c", "monitor/run/lifecycle.c", "monitor/buffers/commands.c", "monitor/storage/checks.c",
+        "monitor/monitor.c", "monitor/io/stream.c", "monitor/io/transfer.c", "monitor/buffers/buffers.c",
+        "monitor/buffers/hex.c", "monitor/storage/disk.c", "drivers/gpt/gpt.c", "monitor/run/program.c")
 
 
 @dataclass(frozen=True)

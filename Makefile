@@ -58,8 +58,9 @@ dma: build
 	python3 -Bu tools/qemu/q35.py --dma $(Q35_ARGS)
 
 MONITOR_SOURCES = executive/lib/display/text.c executive/lib/display/font.c \
-	hal/firmware/uefi/map.c hal/firmware/uefi/route.c monitor/monitor.c monitor/hex.c monitor/disk.c \
-	drivers/gpt/gpt.c monitor/program.c monitor/buffers.c monitor/stream.c monitor/transfer.c
+	hal/firmware/uefi/map.c hal/firmware/uefi/route.c monitor/monitor.c monitor/buffers/hex.c monitor/storage/disk.c \
+	monitor/io/format.c monitor/run/lifecycle.c monitor/buffers/commands.c monitor/storage/checks.c \
+	drivers/gpt/gpt.c monitor/run/program.c monitor/buffers/buffers.c monitor/io/stream.c monitor/io/transfer.c
 
 test-display:
 	$(HOST_CC) executive/test/test_display.c executive/lib/display/text.c -o .build/test-display
@@ -75,7 +76,7 @@ test-target:
 	.build/test-target .build/fixtures/EXIT.EXE
 	for enabled in 0 1; do \
 		$(HOST_CC) -DENABLE_ENTRY=$$enabled \
-		monitor/test/test_program.c monitor/program.c monitor/buffers.c -o .build/test-program && \
+		monitor/test/test_program.c monitor/run/program.c monitor/buffers/buffers.c -o .build/test-program && \
 		.build/test-program .build/fixtures/EXIT.EXE || exit 1; \
 	done
 
@@ -122,9 +123,9 @@ test-route:
 	$(HOST_CC) \
 		hal/test/firmware/uefi/test_route.c hal/firmware/uefi/route.c -o .build/test-route
 	.build/test-route
-	$(HOST_CC) monitor/test/test_disk.c monitor/disk.c drivers/gpt/gpt.c -o .build/test-disk
+	$(HOST_CC) monitor/test/test_disk.c monitor/storage/disk.c drivers/gpt/gpt.c -o .build/test-disk
 	.build/test-disk
-	$(HOST_CC) test/host/test_boot_disk.c hal/firmware/uefi/route.c monitor/disk.c drivers/gpt/gpt.c -o .build/test-boot-disk
+	$(HOST_CC) test/host/test_boot_disk.c hal/firmware/uefi/route.c monitor/storage/disk.c drivers/gpt/gpt.c -o .build/test-boot-disk
 	.build/test-boot-disk
 
 test-console:
@@ -156,7 +157,7 @@ test-keys:
 
 test-buffers:
 	$(HOST_CC) \
-		monitor/test/test_buffers.c monitor/hex.c monitor/buffers.c -o .build/test-buffers
+		monitor/test/test_buffers.c monitor/buffers/hex.c monitor/buffers/buffers.c -o .build/test-buffers
 	.build/test-buffers
 
 test-process:
@@ -166,7 +167,7 @@ test-process:
 
 test-transfer:
 	$(HOST_CC) \
-		monitor/test/test_transfer.c monitor/transfer.c monitor/buffers.c -o .build/test-transfer
+		monitor/test/test_transfer.c monitor/io/transfer.c monitor/buffers/buffers.c -o .build/test-transfer
 	.build/test-transfer
 	python3 -B monitor/test/test_artifacts.py
 

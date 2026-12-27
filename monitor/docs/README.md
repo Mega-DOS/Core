@@ -10,6 +10,19 @@ The developer monitor is the microkernel’s privileged interface. It works
 before the first user process exists and when normal scheduling stops.
 Consumer builds omit it and its entry paths.
 
+## Follow a command
+
+The [session](../monitor.c) keeps the drafts, checks exact command
+spelling and presents replies on both consoles. The command selects
+one of four paths.
+
+| Try | Implementation | Check |
+| --- | --- | --- |
+| `put` and `exam` | [Buffer commands](../buffers/commands.c) and [hex input](../buffers/hex.c) | [Buffer fixtures](../test/test_buffers.c) |
+| `load` and `save` | [Framing](../io/transfer.c), [byte output](../io/stream.c) and [formatting](../io/format.c) | [Transfer fixtures](../test/test_transfer.c) |
+| `read 1` | [Storage report](../storage/checks.c) and [boot identity](../storage/disk.c) | [Disk fixtures](../test/test_disk.c) |
+| `run`, `cont` and `abort` | [Program reservations](../run/lifecycle.c) and [image checks](../run/program.c) | [Command loop](../test/test_target.c) |
+
 ## What happens when you press Return?
 
 At `*`, type `help` and press Return. The [host console](../../tools/qemu/q35.py)
@@ -24,9 +37,9 @@ receives six bytes. You get one response. Here's where the extra byte goes.
    line feed without issuing a second prompt.
 3. `command` splits the line in place and checks the word count before
    acting. `help` matches one word. Neither `HELP` nor `help EXTRA` matches.
-4. `text` passes each reply byte to `character`. That function records
+4. `text` passes each reply byte to `monitor_character`. That function records
    text for the optional [display](../../executive/docs/README.md) and calls
-   [`put_byte`](../stream.c). The console stream has no memory store, so
+   [`put_byte`](../io/stream.c). The console stream has no memory store, so
    the HAL sends the byte through COM1.
 5. `prompt` paints the changed cells and cursor before sending `*` on
    COM1. The screen also shows the edited command, saved before the
@@ -86,7 +99,7 @@ that the command loop can still accept input.
 
 Try the [operator example](operator.md#try-a-named-buffer). At
 `create source 64K`, [`command`](../monitor.c) hands two strings to
-[`buffer_create`](../buffers.c). The monitor already owns the backing
+[`buffer_create`](../buffers/buffers.c). The monitor already owns the backing
 RAM. The linker reserved 2 MiB of zero-initialized storage in the image.
 The [kernel](../../microkernel/docs/README.md#read-a-line-of-map) counted
 it at boot. No EFI call is possible or needed at this point.
@@ -108,7 +121,7 @@ it at boot. No EFI call is possible or needed at this point.
 
 ### Which bytes can I read?
 
-After the name, `put source 42 49 4C 4C 59` gives [the byte parser](../hex.c)
+After the name, `put source 42 49 4C 4C 59` gives [the byte parser](../buffers/hex.c)
 the rest of the line. It skips spaces only between pairs. The first pass
 counts and checks all five pairs. `buffer_begin` then checks the full
 count against the reservation. Only the second pass writes bytes. A bad
@@ -142,9 +155,9 @@ that dropping it clears its pages before another reservation uses them.
 
 ## How place bounds the copy
 
-[`place`](../monitor.c) defaults to the physical address of the monitor's
+[`place_buffer`](../buffers/commands.c) defaults to the physical address of the monitor's
 aligned 4 KiB scratch array. A supplied hex number replaces that origin.
-[`buffer_place`](../buffers.c) requires a complete source, just as `save`
+[`buffer_place`](../buffers/buffers.c) requires a complete source, just as `save`
 does. The command loop owns the buffer until the copy finishes. The
 copy needs no new reservation, pin, relocation or change to the page tables.
 
@@ -166,7 +179,7 @@ Run [the experiment](operator.md#try-break-during-an-upload) with
 `make recovery`. One `load cut` crosses three boundaries.
 
 1. **From text to binary.** [`transfer`](../monitor.c) resolves the name
-   and claims the empty buffer. Only then does [`receive_upload`](../transfer.c)
+   and claims the empty buffer. Only then does [`receive_upload`](../io/transfer.c)
    send `READY LOAD`. The editor submitted the command on CR, so the next
    byte may be its LF. After that, the very next byte must be SOH (`01`).
 2. **From wire length to RAM.** The characters `1` and `0` count ten
@@ -198,17 +211,17 @@ Try [the boot file round trip](operator.md#transfer-host-files). For
 `:save IMAGE .build/returned.efi`, [the host](../../monitor/tools/artifacts.py)
 sends `save IMAGE frames`. Three checks happen before a file can appear.
 
-1. **Is there a result?** [`buffer_export`](../buffers.c) refuses an empty
+1. **Is there a result?** [`buffer_export`](../buffers/buffers.c) refuses an empty
    reservation and a live producer. Only `save` can read a complete result.
    Only `dump` can extract an incomplete one. The command loop owns the
    source for the entire exchange. No other command can drop or edit it.
-2. **How many bytes?** In [`send_frames`](../transfer.c), imagine 4,097
+2. **How many bytes?** In [`send_frames`](../io/transfer.c), imagine 4,097
    produced bytes inside 128 KiB. The header announces decimal `4097`.
    After ACK the sender reads offsets 0 through 4,095 for record 0.
    After the next ACK it reads offset 4,096 for record 1. It never
    visits the unused tail. The 4 KiB wire limit sets the transfer size
    independently of where the buffer's physical pages happen to live.
-3. **Did the file survive?** [`send_frame`](../transfer.c) updates two
+3. **Did the file survive?** [`send_frame`](../io/transfer.c) updates two
    checksum accumulators as each payload byte passes through a register.
    The inner one starts over for each record. The outer one follows all
    4,097 file bytes. Swapping two full records and fixing their indices
@@ -228,12 +241,12 @@ diagnostic copy therefore leaves the failed producer's state untouched.
 
 ## How `exam` reads a row
 
-Follow [`examine`](../monitor.c) with [the operator examples](operator.md#examine-memory).
+Follow [`buffer_examine`](../buffers/commands.c) with [the operator examples](operator.md#examine-memory).
 The argument count selects the source, just as it does for `peek`.
 This lets a buffer named `FACE` coexist with hexadecimal addresses.
 
 - `exam BOOT FF9` reads seven bytes from the end of the first logical
-  page and nine from the next page for its first row. [`buffer_read`](../buffers.c)
+  page and nine from the next page for its first row. [`buffer_read`](../buffers/buffers.c)
   checks the produced length before each lookup. The next physical page
   could belong to a different buffer.
 - `exam 12FFFF` uses [`scratch_offset`](#how-a-physical-address-becomes-an-array-index)

@@ -1,7 +1,7 @@
-// monitor/buffers.c  |  Own a bounded, page-backed pool for Stage 0.
+// monitor/buffers/buffers.c  |  Own a bounded, page-backed pool for Stage 0.
 //
 // All storage lives in the linked image. The HAL maps it as writable
-// supervisor data. No firmware allocation or swap. See docs/README.md.
+// supervisor data. No firmware allocation or swap. See monitor/docs/README.md.
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 

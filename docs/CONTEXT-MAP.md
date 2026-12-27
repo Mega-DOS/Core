@@ -85,7 +85,7 @@ Start with the [host setup](tools/qemu.md#check-both-uefi-guests),
   ring 3. The monitor decides which buffers are complete.
 - `read 1` launches the [driver](../drivers/docs/README.md#read-a-block).
   After the HAL [retires DMA](../hal/docs/driver-dma.md), the monitor
-  [checks the boot disk](../monitor/disk.c) before showing 512 bytes
+  [checks the boot disk](../monitor/storage/disk.c) before showing 512 bytes
   beginning with `4546492050415254` (`EFI PART`).
 
 Link each new source owner under **Where code belongs**. Keep all guides,

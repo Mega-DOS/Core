@@ -12,15 +12,15 @@ CPU state and controls entry.
 The [target interface](../include/public/md/monitor/target.h) binds directly to the selected port.
 The [x64 implementation](../../hal/cpu/x86_64/presentation.c) supplies the PE
 machine, native subsystem, fixed base, text offset and entry alignment.
-The [parser](../program.c) checks these alongside the shared bounds before
+The [parser](../run/program.c) checks these alongside the shared bounds before
 `run` pins anything. A port must also provide a working user entry ABI.
 An ARM64 machine field alone cannot enable execution.
 
 `regs` displays a copy when a program is stopped. Only Process can
 authorize `cont`. The [Q35 report](../../hal/board/q35/evidence.c) uses saved
 controller and VT-d results for `status`. It never restarts a device.
-The monitor still owns command spelling, both drafts, grants and the
-[completion rules](#which-result-can-another-tool-use).
+Process owns grants and the stream cursor. The monitor owns command
+spelling, both drafts, buffer reservations and the [completion rules](#which-result-can-another-tool-use).
 
 Run `make test-target` for the [alternate console](../test/test_target.c)
 and [image cases](../test/test_program.c). Run `make native` for the Q35
@@ -221,6 +221,29 @@ Use `exam` and `:dump` on an incomplete prefix. Only complete buffers can
 be saved, run or used as input. BREAK keeps the image, source and writers
 in use. `cont` preserves positions and losses. `abort` retires access before
 restoring the image and source and releasing both incomplete results.
+
+## When continuation is refused
+
+A suspended program may already have consumed input and written a
+prefix. The [run code](../run/lifecycle.c) keeps its image and input
+pinned and both writers reserved, including an empty writer. The
+[Process snapshot](../../microkernel/process.c) tells the monitor
+whether to *try* `cont`. Process checks the saved state again.
+
+| Result | What the monitor does |
+| --- | --- |
+| First launch refused | Cancel this attempt’s empty writers and unpin its sources. |
+| Continuation refused | Leave every reservation in place. Inspect with `regs`, `buffers` and `exam`, then retry `cont` or use `abort`. |
+| Exit, fault or abort | After Process retires access, finish each writer once and unpin the sources. |
+
+Run `make test-target test-process`. The [command fixture](../test/test_target.c)
+simulates a safe snapshot followed by refusal. A retry must produce
+`XY` and a separate log `LG` without replaying a byte. In the abort
+case the retained prefix is `X` and the incomplete log has zero bytes.
+The [Process fixture](../../microkernel/test/test_process.c) checks its
+own refusal decision. The [Q35 uploads](../../test/q35/execution/check_streams.py)
+exercise real BREAK, resume and abort. They do not establish that the
+late refusal is reachable on the live guest.
 
 ## Operator examples
 

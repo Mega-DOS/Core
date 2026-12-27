@@ -14,12 +14,16 @@ PORTABLE = (
     "drivers/nvme/nvme.c", "drivers/gpt/gpt.c",
     "microkernel/process.c",
     "hal/input/keys.c",
-    "monitor/buffers.c",
-    "monitor/hex.c",
+    "monitor/buffers/buffers.c",
+    "monitor/buffers/hex.c",
+    "monitor/io/format.c",
+    "monitor/run/lifecycle.c",
+    "monitor/buffers/commands.c",
+    "monitor/storage/checks.c",
     "monitor/monitor.c",
-    "monitor/program.c",
-    "monitor/stream.c",
-    "monitor/transfer.c",
+    "monitor/run/program.c",
+    "monitor/io/stream.c",
+    "monitor/io/transfer.c",
 )
 
 # Each exception names the owner, the dependency and the change that removes
@@ -185,7 +189,7 @@ EXCEPTIONS = {
         "Requires the armed monitor, board console, x64 protection and Q35 DMA proof.",
         "Keep the Q35 startup sequence separate from shared physical accounting.",
     ),
-    "monitor/disk.c": (
+    "monitor/storage/disk.c": (
         "Monitor boot identity and Q35/OVMF route",
         "Matches the observed PCI requester to the Q35 boot route.",
         "Keep the board-specific path binding out of the common GPT validator.",

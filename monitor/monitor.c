@@ -12,8 +12,10 @@
 #include <md/monitor/target.h>
 #include "buffers.h"
 #include "hex.h"
-#include "program.h"
-#include <md/monitor/disk.h>
+#include "buffer_commands.h"
+#include "format.h"
+#include "run.h"
+#include "storage_checks.h"
 #include "transfer.h"
 #include "stream.h"
 #include <md/executive/display.h>
@@ -23,17 +25,16 @@
 static struct stream console;
 static struct terminal display;
 alignas(PAGE) static uint8_t scratch[PAGE];
-static const char hex[] = "0123456789ABCDEF";
 
 // Fan out only human-readable output. Raw artifact frames bypass both
 // this function and the terminal cursor.
-static void character(uint8_t byte) {
+void monitor_character(uint8_t byte) {
     terminal_put(&display, byte, false);
     put_byte(&console, byte);
 }
 
 void text(const char *s) {
-    while (*s) character(*s++);
+    while (*s) monitor_character(*s++);
 }
 
 // Keep the two editors separate all the way down to CR/LF handling.
@@ -50,42 +51,25 @@ static void preview(void) {
     terminal_present(&display, lines[KEYBOARD].data, lines[KEYBOARD].used);
 }
 
+void monitor_show_running(void) {
+    text("Running\r\n");
+    terminal_present(&display, "", 0);
+}
+
+static void discard_drafts(void) {
+    // BREAK is global, even when a local command initiated the run.
+    for (unsigned i = 0; i < 2; ++i) {
+        lines[i].used = 0;
+        lines[i].invalid = lines[i].cr = false;
+    }
+}
+
 static void prompt(void) {
     terminal_put(&display, '*', true);
     // Publish the screen before COM1 signals readiness. A host that sees
     // the star can capture the completed reply without a timing guess.
     preview();
     put_byte(&console, '*');
-}
-
-void number(uint64_t value, unsigned base) {
-    // Only base 10 and 16 reach here. A 64-bit unsigned value needs at
-    // most 20 decimal digits. Division yields the least significant first.
-    char digits[20];
-    unsigned n = 0;
-    do {
-        digits[n++] = hex[value % base];
-        value /= base;
-    } while (value);
-    while (n) character(digits[--n]);
-}
-
-static void hex_byte(uint8_t byte) {
-    character(hex[byte >> 4]);
-    character(hex[byte & 15]);
-}
-
-static void bytes(const uint8_t *p, size_t count) {
-    for (size_t i = 0; i < count; ++i) hex_byte(p[i]);
-    text("\r\n");
-}
-
-static void pool_status(void) {
-    // These pages are already included in the linked image. Creating a
-    // buffer charges the pool, never the firmware's conventional count.
-    text("Buffer RAM "); number(buffer_free_bytes(), 10);
-    text(" / "); number(POOL_BYTES, 10);
-    text(" bytes free in image (4 KiB pages)\r\n");
 }
 
 static void report(const struct handoff *boot, const struct machine *state) {
@@ -98,7 +82,7 @@ static void report(const struct handoff *boot, const struct machine *state) {
     text("\r\nPhysical scratch "); number((uintptr_t)scratch, 16);
     text("-"); number((uintptr_t)scratch + sizeof scratch - 1, 16);
     text("\r\n");
-    pool_status();
+    buffer_pool_status();
 }
 
 static void registers(const struct machine *state) {
@@ -109,9 +93,9 @@ static void registers(const struct machine *state) {
 // Calling firmware again here would cross a boundary we left permanently
 // in hal/firmware/uefi/loader.c. Decode the saved copy using the kernel-checked stride.
 static void memory_map(const struct handoff *boot) {
-    text("GPT disk GUID (raw) "); bytes(boot->disk_guid, sizeof boot->disk_guid);
-    text("Device path "); bytes(boot->device, boot->device_bytes);
-    text("File path "); bytes(boot->file, boot->file_bytes);
+    text("GPT disk GUID (raw) "); print_bytes(boot->disk_guid, sizeof boot->disk_guid);
+    text("Device path "); print_bytes(boot->device, boot->device_bytes);
+    text("File path "); print_bytes(boot->file, boot->file_bytes);
     text("UEFI type  physical base  pages  attributes (hex)\r\n");
     for (size_t i = 0, count = map_count(boot); i < count; ++i) {
         struct region d;
@@ -122,44 +106,6 @@ static void memory_map(const struct handoff *boot) {
     }
 }
 
-static bool scratch_offset(uintptr_t pa, uintptr_t *offset) {
-    // `peek`, `poke` and `exam` all use this gate. An address below scratch
-    // wraps to a large unsigned index and fails the same bounds check.
-    // No operator-supplied address is ever dereferenced directly.
-    *offset = pa - (uintptr_t)scratch;
-    if (*offset < sizeof scratch) return true;
-    text("Outside physical scratch. See status\r\n");
-    return false;
-}
-
-static void place(const char *name, const char *address) {
-    uintptr_t origin = (uintptr_t)scratch;
-    size_t length;
-    if (address && !parse_hex(address, &origin)) {
-        text("PLACE refused Expected hexadecimal address\r\n");
-        return;
-    }
-    const char *error = buffer_place(buffer_find(name), scratch, origin, &length);
-    if (error) {
-        text("PLACE refused "); text(error); text("\r\n");
-        return;
-    }
-    // A successful placement always contains at least one byte.
-    text("Placed "); number(origin, 16); character('-'); number(origin + (length - 1), 16);
-    text("  "); number(length, 10); text(" bytes\r\n");
-}
-
-static void memory(const char *address, const char *value) {
-    uintptr_t pa, byte, offset;
-    if (!parse_hex(address, &pa) || (value && (!parse_hex(value, &byte) || byte > 255))) {
-        text("Expected hexadecimal address and byte\r\n");
-        return;
-    }
-    if (!scratch_offset(pa, &offset)) return;
-    if (value) scratch[offset] = byte;
-    text("Physical "); number(pa, 16); text("  "); bytes(scratch + offset, 1);
-}
-
 static bool equal(const char *s, const char *command) {
     while (*s && *s == *command) { ++s; ++command; }
     return *s == *command;
@@ -168,105 +114,6 @@ static bool equal(const char *s, const char *command) {
 static void buffer_result(const char *error) {
     text(error ? error : "OK");
     text("\r\n");
-}
-
-static void column(size_t value) {
-    // Right-align the decimal counts so unused capacity is easy to spot.
-    unsigned digits = 1;
-    for (size_t n = value; n >= 10; n /= 10) ++digits;
-    for (; digits < 10; ++digits) character(' ');
-    number(value, 10);
-}
-
-static void inventory(void) {
-    text("NAME                LENGTH  CAPACITY  STATE\r\n");
-    for (unsigned i = 0; i < BUFFER_COUNT; ++i) {
-        struct buffer_info b;
-        if (!buffer_describe(i, &b)) continue;
-        for (unsigned j = 0; j < NAME_LIMIT; ++j)
-            character(b.name[j] ? b.name[j] : ' ');
-        column(b.length);
-        column(b.capacity);
-        text("  ");
-        if (b.state == EMPTY) text("EMPTY");
-        else if (b.state == IN_USE) text("IN USE");
-        else if (b.state == COMPLETE) text("COMPLETE");
-        else text("INCOMPLETE");
-        text("\r\n");
-    }
-    pool_status();
-}
-
-static void peek_buffer(const char *name, const char *address) {
-    buffer_id id = buffer_find(name);
-    uintptr_t offset;
-    uint8_t byte;
-    if (!id) text("No such buffer\r\n");
-    else if (!parse_hex(address, &offset)) text("Expected hexadecimal offset\r\n");
-    else if (!buffer_read(id, offset, &byte)) text("Outside buffer length\r\n");
-    else {
-        text(name); text(" +"); number(offset, 16); text("  "); bytes(&byte, 1);
-    }
-}
-
-enum { EXAM_COLUMNS = 16, EXAM_ROWS = 4 };
-
-static void exam_row(uintptr_t start, const uint8_t *row, unsigned used) {
-    // Pad addresses to eight hex digits. Leave an extra space at the
-    // midpoint so the eye can find offsets 8 through F on every row.
-    // Four bits per digit. Leave the units digit to number(), even for 0.
-    for (unsigned shift = 28; shift && !(start >> shift); shift -= 4) character('0');
-    number(start, 16);
-    for (unsigned i = 0; i < EXAM_COLUMNS; ++i) {
-        if (i == 0 || i == 8) character(' ');
-        character(' ');
-        if (i < used) hex_byte(row[i]);
-        else text("  ");
-    }
-    // Never let a byte in RAM move the cursor or control the terminal.
-    // A real zero displays as 00 and a dot. Missing bytes stay blank.
-    text("  |");
-    for (unsigned i = 0; i < EXAM_COLUMNS; ++i) {
-        if (i >= used) character(' ');
-        else character(row[i] >= 32 && row[i] <= 126 ? row[i] : '.');
-    }
-    text("|\r\n");
-}
-
-static void examine(const char *name, const char *address) {
-    buffer_id id = name ? buffer_find(name) : 0;
-    if (name && !id) { text("No such buffer\r\n"); return; }
-    uintptr_t start;
-    if (!parse_hex(address, &start)) {
-        text(name ? "Expected hexadecimal offset\r\n" : "Expected hexadecimal address\r\n");
-        return;
-    }
-    uintptr_t offset = start;
-    if (!name && !scratch_offset(start, &offset)) return;
-
-    // Fetch each byte once for both columns. Named pages need not be
-    // adjacent in RAM. buffer_read follows the page list and stops at
-    // the produced length, including the readable prefix after BREAK.
-    for (unsigned line = 0; line < EXAM_ROWS; ++line) {
-        uint8_t row[EXAM_COLUMNS];
-        unsigned used = 0;
-        while (used < EXAM_COLUMNS) {
-            if (name) {
-                if (!buffer_read(id, offset, &row[used])) break;
-            } else {
-                if (offset >= sizeof scratch) break;
-                row[used] = scratch[offset];
-            }
-            // Advance only after a bounded read. An invalid offset near
-            // UINTPTR_MAX cannot wrap around to the start of the buffer.
-            ++offset;
-            ++used;
-        }
-        if (used) exam_row(start, row, used);
-        else if (!line) text("Outside buffer length\r\n");
-        if (used < EXAM_COLUMNS) break;
-        start += EXAM_COLUMNS;
-    }
 }
 
 static void test_failure(void) {
@@ -322,146 +169,6 @@ static void result(struct process_result event) {
     cpu_result(&event);
 }
 
-static buffer_id borrowed;
-static struct program_streams streams;
-
-static void finish_writer(buffer_id id, enum outcome outcome, bool success, const char *message) {
-    if (!id) return;
-    if (outcome == REFUSED) {
-        // No instruction ran. Return even the second reservation to EMPTY.
-        if (!buffer_cancel_begin(id)) stop("program output rollback");
-        return;
-    }
-    if (!buffer_finish(id, outcome == EXITED && success)) text(message);
-}
-
-static void release_program(struct process_result event) {
-    // Once Process retires the grants, a failed tool can still leave a
-    // good log. Losing that log cannot undo an otherwise good artifact.
-    finish_writer(streams.output, event.outcome, !event.status && !event.output_failed,
-                  "Output incomplete\r\n");
-    finish_writer(streams.diagnostics, event.outcome, !event.diagnostics_failed,
-                  "Diagnostics incomplete\r\n");
-    if (streams.input && !buffer_pin(streams.input, false)) stop("program input lifetime");
-    streams = (struct program_streams){};
-    if (!buffer_pin(borrowed, false)) stop("program buffer lifetime");
-    borrowed = 0;
-}
-
-// Positional roles cannot repeat. A dash leaves a role unbound. Keep
-// unknown names distinct from omissions until every lookup succeeds.
-static const char *reserve_streams(const char *input, const char *output, const char *diagnostics) {
-    buffer_id source = input ? buffer_find(input) : 0;
-    buffer_id target = output ? buffer_find(output) : 0;
-    buffer_id log = diagnostics ? buffer_find(diagnostics) : 0;
-    if ((input && !source) || (output && !target) || (diagnostics && !log)) return "No such buffer";
-    // The image is already pinned. Pinning it again as input fails, and
-    // neither pinned buffer can pass the writers' EMPTY check.
-    if (source && !buffer_pin(source, true)) return "Input requires a complete buffer";
-    const char *error = NULL;
-    if (target && log) error = buffer_begin_pair(target, log);
-    else if (target || log) error = buffer_begin(target ? target : log, 0);
-    if (error) {
-        if (source && !buffer_pin(source, false)) stop("program input rollback");
-        return error;
-    }
-    streams = (struct program_streams){source, target, log};
-    return NULL;
-}
-
-static void run(const struct machine *state, const char *name, const char *input,
-                const char *output, const char *diagnostics) {
-    struct program_image image = {0};
-    struct process_result saved;
-    if (name) {
-        // Check occupancy before parsing. A refused `run` cannot alter the
-        // code page or frame retained by an interrupted Process.
-        if (process_snapshot(state, &saved)) { text("RUN refused Process suspended\r\n"); return; }
-        buffer_id id = buffer_find(name);
-        const char *error = program_load(id, &image);
-        if (error || !buffer_pin(id, true)) {
-            text("RUN refused "); text(error ? error : "Buffer unavailable"); text("\r\n");
-            return;
-        }
-        error = reserve_streams(input, output, diagnostics);
-        if (error) {
-            if (!buffer_pin(id, false)) stop("program pin rollback");
-            text("RUN refused "); text(error); text("\r\n");
-            return;
-        }
-        borrowed = id;
-    } else {
-        if (!process_snapshot(state, &saved)) { text("No suspended process\r\n"); return; }
-        if (!borrowed || !buffer_capacity(borrowed) || !saved.resumable) {
-            text("CONT refused Unsafe context\r\n");
-            return;
-        }
-    }
-    text("Running\r\n");
-    terminal_present(&display, "", 0);
-    struct process_result event = name
-        ? process_run(state, image.code, image.length, image.entry, streams)
-        : process_continue(state);
-    if (event.outcome == SUSPENDED) {
-        // BREAK is global, even when a local command initiated the run.
-        for (unsigned i = 0; i < 2; ++i) {
-            lines[i].used = 0;
-            lines[i].invalid = lines[i].cr = false;
-        }
-        text(event.resumable ? "BREAK  suspended\r\n" : "Unsafe context  suspended\r\n");
-        return;
-    }
-    release_program(event);
-    result(event);
-}
-
-static void storage_conflict(const char *operation, const struct disk_conflict *why) {
-    text(operation); text(" refused Boot identity mismatch  "); text(why->field);
-    if (why->expected != why->observed) {
-        text(" byte "); number(why->byte, 10);
-        text(" expected "); hex_byte(why->expected);
-        text(" observed "); hex_byte(why->observed);
-    }
-    text("\r\n");
-}
-
-static void storage(const struct machine *state, const struct handoff *boot,
-                    enum nvme_operation mode, uint64_t lba) {
-    struct process_result event = process_driver(state, mode, lba);
-    if (event.outcome == REFUSED) { text("Launch refused\r\n"); return; }
-    if (mode == NVME_READ_BLOCK && event.outcome == EXITED && event.status == 2) {
-        text("READ out of range\r\n");
-        return;
-    }
-    // Process makes data visible only after successful driver retirement.
-    // The monitor still decides whether this is the intended boot disk.
-    const struct nvme_report *r = event.data;
-    if (!r) { cpu_print_driver_result(&event); return; }
-    struct disk_conflict why = {.field = "operation"};
-    if (mode == NVME_READ_BLOCK) {
-        if (!boot_match(boot, r, board_disk_controller(state), lba,
-                        board_disk_requester(state), &why)) {
-            storage_conflict("READ", &why);
-            return;
-        }
-        text("READ "); number(lba, 10); text(" OK 512 bytes\r\n");
-        for (unsigned i = 0; i < sizeof r->data; i += 32) bytes(r->data + i, 32);
-        return;
-    }
-    if (r->mode != NVME_IDENTIFY
-        || !identity_match(boot, r, board_disk_controller(state), board_disk_requester(state), &why)) {
-        storage_conflict("NVMe", &why);
-        return;
-    }
-    text("NVMe ");
-    unsigned length = nvme_serial_length(&r->controller);
-    for (unsigned i = 0; i < length; ++i) character(r->controller.serial[i]);
-    text(" NS "); number(r->nsid, 10);
-    text(" blocks "); number(r->blocks, 10);
-    text(" bytes "); number(r->block_bytes, 10);
-    cpu_print_driver_result(&event);
-}
-
 static void command(struct line *editor, const struct handoff *boot, const struct machine *state) {
     char *line = editor->data;
     // Split the private line in place. Only `run` accepts stream arguments.
@@ -494,7 +201,7 @@ static void command(struct line *editor, const struct handoff *boot, const struc
         if (count != 2 || !parse_hex(word[1], &entry)) stop("GO entry");
         // A suspended process has already lost its CPU and device views.
         // Discard the parked frame without scheduling it again.
-        process_abort();
+        abort_run(false);
         raw_handoff(state, (uintptr_t)scratch, entry);
     }
     if (count == 1 && equal(op, "help")) {
@@ -514,46 +221,35 @@ static void command(struct line *editor, const struct handoff *boot, const struc
         result(process_test(state, DENIED, (uintptr_t)scratch));
     else if (count == 2 && equal(op, "test") && equal(word[1], "timer"))
         result(process_test(state, SPINNER, (uintptr_t)scratch));
-    else if (count == 2 && equal(op, "test") && equal(word[1], "nvme")) storage(state, boot, NVME_IDENTIFY, 0);
-    else if (count == 2 && equal(op, "test") && equal(word[1], "driverfault")) storage(state, boot, NVME_FAULT_PROBE, 0);
-    else if (count == 2 && equal(op, "read")) {
-        uint64_t lba = 0;
-        for (const char *p = word[1]; *p; ++p) {
-            unsigned d = (unsigned)(*p - '0');
-            if (d > 9 || lba > (UINT64_MAX - d) / 10) {
-                text("Expected decimal block\r\n");
-                return;
-            }
-            lba = lba * 10 + d;
-        }
-        storage(state, boot, NVME_READ_BLOCK, lba);
-    }
+    else if (count == 2 && equal(op, "test") && equal(word[1], "nvme"))
+        storage_check(state, boot, NVME_IDENTIFY, NULL);
+    else if (count == 2 && equal(op, "test") && equal(word[1], "driverfault"))
+        storage_check(state, boot, NVME_FAULT_PROBE, NULL);
+    else if (count == 2 && equal(op, "read")) storage_check(state, boot, NVME_READ_BLOCK, word[1]);
     else if (count == 1 && equal(op, "status")) report(boot, state);
     else if (count == 1 && equal(op, "regs")) registers(state);
     else if (count == 1 && equal(op, "map")) memory_map(boot);
     else if (count == 3 && equal(op, "create")) buffer_result(buffer_create(word[1], word[2]));
-    else if (count == 1 && equal(op, "buffers")) inventory();
+    else if (count == 1 && equal(op, "buffers")) buffer_inventory();
     else if (count == 2 && equal(op, "drop")) buffer_result(buffer_drop(buffer_find(word[1])));
     else if ((count == 2 || (count == 3 && equal(word[2], "frames"))) &&
              (equal(op, "load") || equal(op, "save") || equal(op, "dump")))
         transfer(editor, op, word[1], count == 3);
     else if ((count == 2 || count == 3) && equal(op, "place"))
-        place(word[1], count == 3 ? word[2] : NULL);
-    else if (count == 2 && equal(op, "exam")) examine(NULL, word[1]);
-    else if (count == 3 && equal(op, "exam")) examine(word[1], word[2]);
-    else if (count == 3 && equal(op, "peek")) peek_buffer(word[1], word[2]);
-    else if (count == 2 && equal(op, "peek")) memory(word[1], NULL);
-    else if (count == 3 && equal(op, "poke")) memory(word[1], word[2]);
+        place_buffer(scratch, word[1], count == 3 ? word[2] : NULL);
+    else if (count == 2 && equal(op, "exam")) buffer_examine(scratch, NULL, word[1]);
+    else if (count == 3 && equal(op, "exam")) buffer_examine(scratch, word[1], word[2]);
+    else if (count == 3 && equal(op, "peek")) buffer_peek(word[1], word[2]);
+    else if (count == 2 && equal(op, "peek")) scratch_access(scratch, word[1], NULL);
+    else if (count == 3 && equal(op, "poke")) scratch_access(scratch, word[1], word[2]);
     else if (count >= 2 && equal(op, "run")) {
         for (unsigned i = 2; i < 5; ++i)
             if (i >= count || equal(word[i], "-")) word[i] = NULL;
-        run(state, word[1], word[2], word[3], word[4]);
-    } else if (count == 1 && equal(op, "cont")) run(state, NULL, NULL, NULL, NULL);
-    else if (count == 1 && equal(op, "abort")) {
-        if (!process_abort()) { text("No suspended process\r\n"); return; }
-        release_program((struct process_result){.outcome = FAULTED});
-        text("Aborted\r\n");
-    }
+        if (run_program(state, word[1], word[2], word[3], word[4])) discard_drafts();
+    } else if (count == 1 && equal(op, "cont")) {
+        if (continue_program(state)) discard_drafts();
+    } else if (count == 1 && equal(op, "abort"))
+        text(abort_run(true) ? "Aborted\r\n" : "No suspended process\r\n");
     else text("Unknown command or arguments. Try help\r\n");
 }
 

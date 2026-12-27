@@ -1,7 +1,11 @@
-// monitor/program.c | Bounded Stage 0 PE32+ validator and text copier.
-// Input is an immutable complete monitor buffer. This module stages
-// validated bytes; Process owns the executable page. See docs/program.md. No libc or image-controlled pointers.
+// monitor/run/program.c | Bounded Stage 0 PE32+ validator and text copier.
+//
+// Input is an immutable complete monitor buffer. This module stages bytes
+// without libc or image-controlled pointers. Process owns the executable
+// page. See monitor/docs/program.md.
+//
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
+
 #include "program.h"
 #include <md/monitor/target.h>
 

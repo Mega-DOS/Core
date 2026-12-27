@@ -50,7 +50,7 @@ The function comes first. With bytes `00 03`, the device is in slot 3.
 A single NVMe namespace node, a GPT hard-drive node and End Entire must
 consume the rest of the path. The root and PCI hop select a candidate.
 The [board](../board/q35/devices.c) must independently enumerate the same
-controller before enabling DMA. The [monitor](../../monitor/disk.c)
+controller before enabling DMA. The [monitor](../../monitor/storage/disk.c)
 checks the matched requester and disk evidence again before returning
 bytes from a native read. Run `make test-route` for truncation, extra
 nodes, wrong functions, overflow and a mismatched requester.

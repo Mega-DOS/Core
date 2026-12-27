@@ -98,7 +98,7 @@ eight blocks each fill the same 4 KiB DMA page in turn. The driver
 copies each chunk into its private report before asking for the next.
 The final command reads the operator's sector.
 
-After retirement the [monitor](../../monitor/disk.c) compares the entire
+After retirement the [monitor](../../monitor/storage/disk.c) compares the entire
 72-byte controller identity, namespace, EUI, block count and primary
 header against independent startup evidence. It checks the header and
 array CRCs, then selects the firmware partition number using the entry
