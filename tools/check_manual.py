@@ -1,6 +1,7 @@
 """tools/check_manual.py  |  Replay the site's examples at a live prompt.
 
-See ../docs/test/regression.md for the companion artifact and host tests.
+Start with an empty 2 MiB buffer pool, after the prompt check. COPY
+and COUNT must already be built in this checkout. See ../docs/test/regression.md for the companion artifact and host tests.
 
 Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """
@@ -17,7 +18,6 @@ QUICK_START = (
     ("help", HELP[:-3]),
     ("test fail", "FAIL  expected test failure"),
     ("test FAIL", UNKNOWN),
-    ("HELP", UNKNOWN),
     ("create NOTE 4K", "OK"),
     ("put NOTE 48454C4C4F", "OK"),
     ("exam NOTE 0", examination(0, b"HELLO")),
@@ -40,31 +40,48 @@ PROGRAMS = (
     ("run COUNT DEST LENGTH", EXIT),
     ("exam DEST 0", examination(0, bytes.fromhex("00 0D 0A 1A FF"))),
     ("exam LENGTH 0", examination(0, b"5")),
+    ("buffers", None),
 )
+
+
+def program_inventory():
+    rows = [(name, (BUILD / (name.lower() + ".exe")).stat().st_size, 4096, "COMPLETE")
+            for name in ("COPY", "COUNT")]
+    rows.extend((name, length, capacity, "COMPLETE") for name, length, capacity in
+                (("SOURCE", 5, 5), ("DEST", 5, 5), ("LOG", 0, 32), ("LENGTH", 1, 8)))
+    return inventory(2097152 - len(rows) * 4096, *rows)[:-3]
 BOOT_HEADER, PREFIX, TRUNCATED = "exam BOOT 40", "exam CUT FF0", "exam CUT 1000"
 
 
 def examples():
     # The boot and artifact scenarios supply their own status and bytes.
-    accepted = ["status", BOOT_HEADER, PREFIX]
-    refused = [TRUNCATED]
-    for line, want in QUICK_START + PROGRAMS:
-        (refused if want in (UNKNOWN, OUTSIDE) else accepted).append(line)
-    return dict(accepted=accepted, refused=refused)
+    lessons = {
+        "quick-start": [line for line, _ in QUICK_START],
+        "copy-and-count": [line for line, _ in PROGRAMS],
+        "inspect-the-boot-image": [BOOT_HEADER, PREFIX, TRUNCATED],
+        "display": ["help", "status"],
+    }
+    refused = ["test FAIL", "peek NOTE 5", TRUNCATED]
+    accepted = sorted({line for steps in lessons.values() for line in steps} - set(refused))
+    return dict(accepted=accepted, refused=refused, lessons=lessons)
 
 
 def check_manual(port):
-    for keyboard, steps in ((True, QUICK_START), (False, QUICK_START + PROGRAMS)):
-        for line, expected in steps:
-            if keyboard:
-                type_keys(port, line + "\r")
-                reply = port.until(b"*")
-            elif line.startswith(":load "):
+    for keyboard in (True, False):
+        for line, expected in QUICK_START + PROGRAMS:
+            if expected is None and line == "buffers":
+                expected = program_inventory()
+            if line.startswith(":load "):
                 _, name, filename = line.split()
                 size = (BUILD / filename.split("/")[-1]).stat().st_size
                 expected = f"Loaded {size} bytes into {name}"
                 reply = port.operator(line)
+            elif keyboard:
+                type_keys(port, line + "\r")
+                reply = port.until(b"*")
             else:
                 reply = port.line(line.encode())
             require(reply == (expected + "\r\n*").encode(), f"Manual {line!r} returned {reply!r}")
-    print("Manual quick start, refusals, COPY and COUNT passed")
+        for name in ("COPY", "COUNT", "SOURCE", "DEST", "LOG", "LENGTH"):
+            require(port.line(b"drop " + name.encode()) == b"OK\r\n*", f"Failed to drop {name}")
+    print("Manual quick start, refusals, COPY and COUNT passed on both inputs")

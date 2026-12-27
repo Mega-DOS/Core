@@ -9,36 +9,74 @@
   ],
   "examples": {
     "accepted": [
-      "status",
+      ":load COPY .build/copy.exe",
+      ":load COUNT .build/count.exe",
+      "buffers",
+      "create COPY 4K",
+      "create COUNT 4K",
+      "create DEST 5",
+      "create LENGTH 8",
+      "create LOG 32",
+      "create NOTE 4K",
+      "create SOURCE 5",
+      "drop NOTE",
       "exam BOOT 40",
       "exam CUT FF0",
-      "help",
-      "test fail",
-      "create NOTE 4K",
-      "put NOTE 48454C4C4F",
-      "exam NOTE 0",
-      "buffers",
-      "peek NOTE 4",
-      "drop NOTE",
-      "create COPY 4K",
-      ":load COPY .build/copy.exe",
-      "create COUNT 4K",
-      ":load COUNT .build/count.exe",
-      "create SOURCE 5",
-      "put SOURCE 00 0D 0A 1A FF",
-      "create DEST 5",
-      "create LOG 32",
-      "run COPY SOURCE DEST LOG",
-      "create LENGTH 8",
-      "run COUNT DEST LENGTH",
       "exam DEST 0",
-      "exam LENGTH 0"
+      "exam LENGTH 0",
+      "exam NOTE 0",
+      "help",
+      "peek NOTE 4",
+      "put NOTE 48454C4C4F",
+      "put SOURCE 00 0D 0A 1A FF",
+      "run COPY SOURCE DEST LOG",
+      "run COUNT DEST LENGTH",
+      "status",
+      "test fail"
     ],
     "refused": [
-      "exam CUT 1000",
       "test FAIL",
-      "HELP",
-      "peek NOTE 5"
-    ]
+      "peek NOTE 5",
+      "exam CUT 1000"
+    ],
+    "lessons": {
+      "quick-start": [
+        "help",
+        "test fail",
+        "test FAIL",
+        "create NOTE 4K",
+        "put NOTE 48454C4C4F",
+        "exam NOTE 0",
+        "buffers",
+        "peek NOTE 4",
+        "peek NOTE 5",
+        "drop NOTE"
+      ],
+      "copy-and-count": [
+        "create COPY 4K",
+        ":load COPY .build/copy.exe",
+        "create COUNT 4K",
+        ":load COUNT .build/count.exe",
+        "create SOURCE 5",
+        "put SOURCE 00 0D 0A 1A FF",
+        "create DEST 5",
+        "create LOG 32",
+        "run COPY SOURCE DEST LOG",
+        "create LENGTH 8",
+        "run COUNT DEST LENGTH",
+        "exam DEST 0",
+        "exam LENGTH 0",
+        "buffers"
+      ],
+      "inspect-the-boot-image": [
+        "exam BOOT 40",
+        "exam CUT FF0",
+        "exam CUT 1000"
+      ],
+      "display": [
+        "help",
+        "status"
+      ]
+    }
   }
 }

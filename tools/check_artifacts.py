@@ -166,8 +166,12 @@ def check_artifacts(port, directory):
     # Only an explicit `exam` renders artifact data. Read across a logical
     # page, start on a literal star, and stop at the interrupted prefix.
     command("exam BOOT FF9", examination(0xff9, image[0xff9:]))
-    command(TRUNCATED, "Outside buffer length")
-    command(PREFIX, examination(0xff0, group[0xff0:CHUNK]))
     command("exam ALL 2A", examination(0x2a, data[0x2a:]))
-    command(BOOT_HEADER, examination(0x40, image[0x40:]))
+    for line, expected in ((BOOT_HEADER, examination(0x40, image[0x40:])),
+                           (PREFIX, examination(0xff0, group[0xff0:CHUNK])),
+                           (TRUNCATED, "Outside buffer length")):
+        command(line, expected)
+        type_keys(port, line + "\r")
+        require(port.until(b"*") == (expected + "\r\n*").encode(), f"Keyboard {line}")
+        screen(line, expected)
     compare(port, directory / "exam.png", transcript)
