@@ -32,7 +32,7 @@ IMPLEMENTATION = {
 def access(source, arch, root, public=False):
     """Return public search paths and owner-local quote paths."""
     part = source.relative_to(root).parts
-    owner = "hal" if part[0] == "boot" else part[0]
+    owner = part[0]
     if owner == "test" and part[1] == "guest":
         return [], [root / "test/guest/x86_64"]
     if owner == "test" and part[1] == "host":
@@ -72,7 +72,7 @@ def checked_flags(source, arch, command, root=ROOT, *, public=False, generated=N
         return []
     includes, quotes = access(source, arch, root, public)
     flags = [arg for folder in includes for arg in ("-I", str(folder))]
-    if generated and source == root / "hal/x86_64/execution.c":
+    if generated and source == root / "hal/cpu/x86_64/execution.c":
         quotes.append(generated.parent)
     else:
         generated = None

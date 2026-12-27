@@ -22,7 +22,7 @@ You can ask for `status` repeatedly without starting the disk.
 
 A missing or incomplete Identify reply gives `DMA allowed write`. A
 complete reply that contradicts the PCI vendor gives
-`NVMe controller identity`. The [host fixtures](../test/test_identity.c)
+`NVMe controller identity`. The [host fixtures](../test/board/q35/test_identity.c)
 distinguish the two before the guest can reuse the answer page.
 
 ## Two sets of page tables
@@ -35,7 +35,7 @@ The CPU root is `CR3`. The device root is the address after `VT-d root`.
 
 Start at [kernel_entry](../../microkernel/start.c). UEFI boot services
 have ended. The processor can still use OVMF's address mappings to reach
-the controller. [contain_devices](../q35.c) checks the single root bus,
+the controller. [contain_devices](../board/q35/devices.c) checks the single root bus,
 stops the inherited controller and clears bus mastering. This stops new
 device-initiated transfers on this fixture. The old queues stay reserved.
 The HAL refuses unknown devices before starting its own probe. The
@@ -53,10 +53,10 @@ Require CC, RDY and CFS clear and read back the cleared PCI bus-master bit.
 The firmware describes a possible route. The first live check happens
 before the HAL allows the controller to use it.
 
-1. [Board discovery](../q35/discovery.c) verifies the XSDT children in
+1. [Board discovery](../board/q35/discovery.c) verifies the XSDT children in
    retained RAM using [bounded field reads](../include/private/q35/acpi.h) and saves the
    extent of a single ACPI DMA remapping table (DMAR). After PCI
-   enumeration the [scope walk](../q35/dmar.c)
+   enumeration the [scope walk](../board/q35/dma/dmar.c)
    checks [hardware unit definitions](https://cdrdv2-public.intel.com/671081/vt-directed-io-spec.pdf#page=157)
    (DRHD) against the functions present on segment zero, bus zero. An
    explicit endpoint wins. A final
@@ -64,7 +64,7 @@ before the HAL allows the controller to use it.
    separate I/O APIC scope cannot authorize a disk. Duplicate or missing
    coverage, bridges and reserved memory requests (RMRR) stop the boot.
    This port cannot safely preserve a device's identity mapping to RAM.
-2. Before restoring NVMe decode, [check the whole page](../q35/bar.c)
+2. Before restoring NVMe decode, [check the whole page](../board/q35/pci/bar.c)
    of every unit, including any assigned to other functions. A second
    unit claiming the controller's BAR would make that address ambiguous.
    This profile supports aligned register pages in the upper half of the
@@ -72,13 +72,13 @@ before the HAL allows the controller to use it.
    both discovered APICs and the Q35 chipset reservation through LPC.
    Both tested machines supplied `FED90000`. A host fixture moves the page
    to `D1234000`, outside the I/O APIC's page table.
-3. [Read the capabilities](../q35/vtd_layout.c) on a version 1.0 unit.
+3. [Read the capabilities](../board/q35/dma/vtd_layout.c) on a version 1.0 unit.
    The fault record offset in CAP and the invalidation offset in ECAP
    count 16-byte blocks. The IOTLB command occupies the second eight
    bytes of its block. Both blocks must fit the page and avoid each
    other and the fixed registers. The measured `status` line is
    `VT-d unit FED90000  IOTLB F8  fault 220`. All three values are hex.
-4. [Start translation](../vtd.c) with a clear status, no inherited root,
+4. [Start translation](../board/q35/dma/vtd.c) with a clear status, no inherited root,
    no busy commands, masked faults and no pending record. Require legacy
    three-level walks, one fault slot and read and write drains. This
    fixture uses noncoherent walks, so the HAL writes back each table
@@ -87,7 +87,7 @@ before the HAL allows the controller to use it.
    unit serves startup, [driver grants](driver-dma.md), faults, retirement
    and `go`. Only the supervisor can map the unit.
 
-Follow [vtd_start](../vtd.c). Its root table selects a bus. Each bus can have a context
+Follow [vtd_start](../board/q35/dma/vtd.c). Its root table selects a bus. Each bus can have a context
 table that selects a device and function. The default PCI address `00:01.0`
 means bus zero, slot one, function zero. The [requester ID](GLOSSARY.md)
 is `(bus << 8) | (slot << 3) | function`, which gives **8** by default.
@@ -114,7 +114,7 @@ translations and enable translation before it allows bus mastering.
 
 ## Three commands and two faults
 
-In [identify](../nvme_probe.c), the CPU fills a 64-byte admin command.
+In [identify](../board/q35/dma/nvme_probe.c), the CPU fills a 64-byte admin command.
 Opcode 6 and selector 1 ask the controller to [identify itself](https://github.com/qemu/qemu/blob/v10.0.12/hw/nvme/ctrl.c#L5317-L5322).
 The first data pointer names a 4 KiB page. After a memory fence the CPU
 writes the new queue tail to the **doorbell**, a register at offset

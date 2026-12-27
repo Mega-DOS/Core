@@ -8,12 +8,12 @@ Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """
 
 PORTABLE = (
-    "boot/map.c", "boot/route.c",
+    "hal/firmware/uefi/map.c", "hal/firmware/uefi/route.c",
     "microkernel/memory.c",
     "executive/lib/display/text.c", "executive/lib/display/font.c",
     "drivers/nvme/nvme.c", "drivers/gpt/gpt.c",
     "microkernel/process.c",
-    "hal/keys.c",
+    "hal/input/keys.c",
     "monitor/buffers.c",
     "monitor/hex.c",
     "monitor/monitor.c",
@@ -31,33 +31,33 @@ _STREAM_CALL = (
 )
 
 EXCEPTIONS = {
-    "boot/efi.S": (
+    "hal/firmware/uefi/x86_64/efi.S": (
         "UEFI adapter and x64 CPU",
         "Firmware calls tail-jump with x64 arguments.",
         "Keep firmware table jumps native to each target.",
     ),
-    "boot/loader.c": (
+    "hal/firmware/uefi/loader.c": (
         "UEFI adapter",
         "Uses 64-bit UEFI layouts and the selected board table and CPU halt path.",
         "Keep the selected firmware entry contracts on both CPUs.",
     ),
-    "hal/aarch64/efi.S": (
+    "hal/firmware/uefi/aarch64/efi.S": (
         "AArch64 UEFI adapter", "Uses X16 for table dispatch and preserves X30.",
         "Keep the native dispatch stubs with their firmware calling convention.",
     ),
-    "hal/aarch64/takeover.S": (
+    "hal/cpu/aarch64/takeover.S": (
         "AArch64 CPU", "Masks exceptions, installs SP from X2 and enters native C.",
         "Keep the stack switch with its Arm assembly proof.",
     ),
-    "hal/virt/binding.c": (
+    "hal/board/virt/binding.c": (
         "Arm virt board", "Requires a UEFI-backed tree and an unclaimed PL011 page.",
         "Keep selection and ownership of the inherited console with this board.",
     ),
-    "hal/virt/tree.c": (
+    "hal/board/virt/tree.c": (
         "Arm virt board", "Decodes virt device tree bindings, PL011, flash and clock resources.",
         "Keep compatible device selection with the board using those resources.",
     ),
-    "hal/virt/start.c": (
+    "hal/board/virt/start.c": (
         "Arm virt board", "Checks the NVMe fixture and discovered memory, then polls PL011.",
         "Keep board-specific discovery and serial evidence with the board.",
     ),
@@ -69,108 +69,108 @@ EXCEPTIONS = {
         "AArch64 user ABI probe", "Uses DMB SY, YIELD and a provisional SVC 0 binding.",
         "Keep support native. Verify the exit binding before any Arm user launch.",
     ),
-    "hal/x86_64/execution.c": (
+    "hal/cpu/x86_64/execution.c": (
         "x64 CPU",
         "Owns the native frame, selector checks, diagnostics, driver entry and probe instructions.",
         "The native adapter and embedded driver image must match the selected CPU.",
     ),
-    "hal/x86_64/takeover.S": (
+    "hal/cpu/x86_64/takeover.S": (
         "x64 CPU",
         "Enters the kernel with an x64 stack top in R8 and four argument slots.",
         "Keep the x64 stack switch and its proof together.",
     ),
-    "hal/q35/timer.c": (
+    "hal/board/q35/interrupt/timer.c": (
         "Q35 board",
         "Arms and cancels the local APIC one-shot timer.",
         "Timer register programming stays on the board.",
     ),
-    "hal/entry.S": (
+    "hal/cpu/x86_64/entry.S": (
         "x64 CPU",
         "Installs x86 descriptors and saves the interrupt frame.",
         "Descriptor loads and interrupt entry remain native CPU operations.",
     ),
-    "hal/handoff.S": (
+    "hal/cpu/x86_64/handoff.S": (
         "x64 CPU",
         "GO disables interrupts, replaces RSP and jumps via RCX.",
         "The final stack switch and branch belong to the native CPU.",
     ),
-    "hal/keyboard.c": (
+    "hal/board/q35/console/keyboard.c": (
         "Q35 board",
         "Drives the i8042 through x86 I/O ports 0x60 and 0x64.",
         "Keep port access on this board. The scan decoder is already separate.",
     ),
-    "hal/nvme_probe.c": (
+    "hal/board/q35/dma/nvme_probe.c": (
         "Q35 board",
         "Tests VT-d with NVMe admin queues under inherited mappings and x86 fences.",
         "Keep this DMA proof specific to the Q35 requester and remapper.",
     ),
-    "hal/protection.c": (
+    "hal/cpu/x86_64/protection.c": (
         "x64 CPU and Q35 board",
         "Installs x86 descriptors and translations for selected board windows.",
         "Keep page table and descriptor formats with the CPU.",
     ),
-    "hal/x86_64/cpu.c": (
+    "hal/cpu/x86_64/cpu.c": (
         "x64 CPU", "Validates CPUID, MSRs and four-level paging before flushing tables.",
         "Native register encodings and cache maintenance stay with the CPU.",
     ),
-    "hal/x86_64/window.c": (
+    "hal/cpu/x86_64/window.c": (
         "x64 CPU", "Walks four-level x86 page tables and sets MMIO access bits.",
         "Keep descriptors and transient page ownership in the CPU adapter.",
     ),
-    "hal/q35/dmar.c": (
+    "hal/board/q35/dma/dmar.c": (
         "Q35 board", "Matches the single root bus and QEMU's synthetic I/O APIC scope.",
         "Keep the supported PCI hierarchy and reservation policy with the board.",
     ),
-    "hal/q35/vtd_layout.c": (
+    "hal/board/q35/dma/vtd_layout.c": (
         "Q35 board", "Restricts legacy VT-d registers to the noncoherent QEMU profile.",
         "Keep remapping capabilities with the board that owns the DMA contract.",
     ),
-    "hal/q35/msix.c": (
+    "hal/board/q35/pci/msix.c": (
         "Q35 board", "The QEMU capability policy excludes MSI-X from two register pages.",
         "Keep the allowlist and grant geometry with the Q35 board.",
     ),
-    "hal/q35/apic.c": (
+    "hal/board/q35/interrupt/apic.c": (
         "Q35 board", "Owns the live xAPIC, I/O APIC and PIC registers.",
         "Keep the physical interrupt routes with the board that masks them.",
     ),
-    "hal/q35/madt.c": (
+    "hal/board/q35/interrupt/madt.c": (
         "Q35 board", "Checks the MADT for the single CPU and legacy IRQ wiring.",
         "Keep topology restrictions with the Q35 interrupt controller.",
     ),
-    "hal/q35/bar.c": (
+    "hal/board/q35/pci/bar.c": (
         "Q35 board", "Checks PCI BAR sizing and conflicts with Q35 address ranges.",
         "Keep board apertures on Q35 when sharing PCI field decoding.",
     ),
-    "hal/q35/resources.c": (
+    "hal/board/q35/console/resources.c": (
         "Q35 board", "Matches FADT reset and optional SPCR fields to the designated ISA devices.",
         "Keep console authorization and reset allowlists with the board.",
     ),
-    "hal/q35/discovery.c": (
+    "hal/board/q35/discovery.c": (
         "Q35 board",
         "Reconciles Q35 PCIEXBAR and the PC memory layout with ACPI and UEFI.",
         "Keep decoder and firmware agreement checks with the board.",
     ),
-    "hal/q35.c": (
+    "hal/board/q35/devices.c": (
         "Q35 board",
         "Uses PCI configuration ports and checks the Q35 host bridge.",
         "Discovery and device takeover remain board operations.",
     ),
-    "hal/serial.c": (
+    "hal/board/q35/console/serial.c": (
         "Q35 board and x64 CPU",
         "Checks 16550A register semantics and binds console routes and reset on Q35.",
         "UART and reset ports stay on the board.",
     ),
-    "hal/switch.S": (
+    "hal/cpu/x86_64/switch.S": (
         "x64 CPU",
         "Exchanges x64 frames and writes the Q35 xAPIC EOI pointer on stale ticks.",
         "The CPU owns native frames. Q35 supplies the mapped 32-bit EOI register.",
     ),
-    "hal/video.c": (
+    "hal/board/q35/console/video.c": (
         "Q35 board",
         "Checks the measured VGA BAR against Q35 ECAM, chipset limits and NVMe.",
         "Keep aperture checks on the board when sharing surface geometry checks.",
     ),
-    "hal/vtd.c": (
+    "hal/board/q35/dma/vtd.c": (
         "Q35 board",
         "Programs Intel VT-d tables and requests CPU cache maintenance.",
         "Remapping stays with the board.",
@@ -185,12 +185,12 @@ EXCEPTIONS = {
         "Matches the observed PCI requester to the Q35 boot route.",
         "Keep the board-specific path binding out of the common GPT validator.",
     ),
-    "hal/x86_64/presentation.c": (
+    "hal/cpu/x86_64/presentation.c": (
         "x64 CPU",
         "Defines the native PE entry ABI and renders x64 register copies and faults.",
         "Keep the image profile and diagnostics with the selected CPU.",
     ),
-    "hal/q35/evidence.c": (
+    "hal/board/q35/evidence.c": (
         "Q35 board",
         "Displays Q35 RAM, controller and VT-d evidence recorded at startup.",
         "Board-specific evidence stays with the board.",

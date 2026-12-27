@@ -58,13 +58,13 @@ dma: build
 	python3 -Bu tools/qemu/q35.py --dma $(Q35_ARGS)
 
 MONITOR_SOURCES = executive/lib/display/text.c executive/lib/display/font.c \
-	boot/map.c boot/route.c monitor/monitor.c monitor/hex.c monitor/disk.c \
+	hal/firmware/uefi/map.c hal/firmware/uefi/route.c monitor/monitor.c monitor/hex.c monitor/disk.c \
 	drivers/gpt/gpt.c monitor/program.c monitor/buffers.c monitor/stream.c monitor/transfer.c
 
 test-display:
 	$(HOST_CC) executive/test/test_display.c executive/lib/display/text.c -o .build/test-display
 	.build/test-display
-	$(HOST_CC) hal/test/test_video.c hal/video.c -o .build/test-video
+	$(HOST_CC) hal/test/board/q35/test_video.c hal/board/q35/console/video.c -o .build/test-video
 	.build/test-video
 	$(HOST_CC) monitor/test/test_screen.c $(MONITOR_SOURCES) -o .build/test-screen
 	.build/test-screen
@@ -81,74 +81,74 @@ test-target:
 
 test-virt:
 	$(HOST_CC) \
-		hal/test/test_virt.c hal/virt/binding.c boot/map.c -o .build/test-virt
+		hal/test/board/virt/test_virt.c hal/board/virt/binding.c hal/firmware/uefi/map.c -o .build/test-virt
 	.build/test-virt
 	$(HOST_CC) \
-		hal/test/test_tree.c hal/virt/tree.c -o .build/test-tree
+		hal/test/board/virt/test_tree.c hal/board/virt/tree.c -o .build/test-tree
 	.build/test-tree
 
 test-memory:
 	$(HOST_CC) \
-		microkernel/test/test_memory.c microkernel/memory.c boot/map.c -o .build/test-memory
+		microkernel/test/test_memory.c microkernel/memory.c hal/firmware/uefi/map.c -o .build/test-memory
 	.build/test-memory
 
 test-windows:
 	$(HOST_CC) \
-		hal/test/test_bar.c hal/q35/bar.c -o .build/test-bar
+		hal/test/board/q35/test_bar.c hal/board/q35/pci/bar.c -o .build/test-bar
 	.build/test-bar
 	$(HOST_CC) \
-		hal/test/test_msix.c hal/q35/msix.c -o .build/test-msix
+		hal/test/board/q35/test_msix.c hal/board/q35/pci/msix.c -o .build/test-msix
 	.build/test-msix
 	$(HOST_CC) \
-		hal/test/test_window.c hal/x86_64/window.c -o .build/test-window
+		hal/test/cpu/x86_64/test_window.c hal/cpu/x86_64/window.c -o .build/test-window
 	.build/test-window
 
 test-remapping:
 	$(HOST_CC) \
-		hal/test/test_dmar.c hal/q35/dmar.c hal/q35/bar.c -o .build/test-dmar
+		hal/test/board/q35/test_dmar.c hal/board/q35/dma/dmar.c hal/board/q35/pci/bar.c -o .build/test-dmar
 	.build/test-dmar
 	$(HOST_CC) \
-		hal/test/test_vtd.c hal/q35/vtd_layout.c -o .build/test-vtd
+		hal/test/board/q35/test_vtd.c hal/board/q35/dma/vtd_layout.c -o .build/test-vtd
 	.build/test-vtd
 
 test-route:
-	$(HOST_CC) hal/test/test_identity.c -o .build/test-identity
+	$(HOST_CC) hal/test/board/q35/test_identity.c -o .build/test-identity
 	.build/test-identity
 	$(HOST_CC) drivers/test/test_namespace.c -o .build/test-namespace
 	.build/test-namespace
 	$(HOST_CC) \
-		hal/test/test_route.c boot/route.c -o .build/test-route
+		hal/test/firmware/uefi/test_route.c hal/firmware/uefi/route.c -o .build/test-route
 	.build/test-route
 	$(HOST_CC) monitor/test/test_disk.c monitor/disk.c drivers/gpt/gpt.c -o .build/test-disk
 	.build/test-disk
-	$(HOST_CC) test/host/test_boot_disk.c boot/route.c monitor/disk.c drivers/gpt/gpt.c -o .build/test-boot-disk
+	$(HOST_CC) test/host/test_boot_disk.c hal/firmware/uefi/route.c monitor/disk.c drivers/gpt/gpt.c -o .build/test-boot-disk
 	.build/test-boot-disk
 
 test-console:
-	$(HOST_CC) hal/test/test_resources.c hal/q35/resources.c -o .build/test-resources
+	$(HOST_CC) hal/test/board/q35/test_resources.c hal/board/q35/console/resources.c -o .build/test-resources
 	.build/test-resources
-	$(HOST_CC) hal/test/test_uart_io.c -o .build/test-uart-io
+	$(HOST_CC) hal/test/board/q35/test_uart_io.c -o .build/test-uart-io
 	.build/test-uart-io
 
 test-cpu:
-	$(HOST_CC) hal/test/test_capabilities.c -o .build/test-capabilities
+	$(HOST_CC) hal/test/cpu/x86_64/test_capabilities.c -o .build/test-capabilities
 	.build/test-capabilities
 
 test-apic:
 	$(HOST_CC) \
-		hal/test/test_apic.c hal/q35/bar.c -o .build/test-apic
+		hal/test/board/q35/test_apic.c hal/board/q35/pci/bar.c -o .build/test-apic
 	.build/test-apic
 	$(HOST_CC) \
-		hal/test/test_madt.c hal/q35/madt.c hal/q35/bar.c -o .build/test-madt
+		hal/test/board/q35/test_madt.c hal/board/q35/interrupt/madt.c hal/board/q35/pci/bar.c -o .build/test-madt
 	.build/test-madt
 
 test-discovery:
 	$(HOST_CC) \
-		hal/test/test_discovery.c hal/q35/discovery.c microkernel/memory.c boot/map.c -o .build/test-discovery
+		hal/test/board/q35/test_discovery.c hal/board/q35/discovery.c microkernel/memory.c hal/firmware/uefi/map.c -o .build/test-discovery
 	.build/test-discovery
 
 test-keys:
-	$(HOST_CC) hal/test/test_keys.c hal/keys.c -o .build/test-keys
+	$(HOST_CC) hal/test/input/test_keys.c hal/input/keys.c -o .build/test-keys
 	.build/test-keys
 
 test-buffers:
@@ -173,12 +173,12 @@ ifeq ($(shell uname -s),Darwin)
 endif
 	python3 -B test/host/test_docs.py
 	python3 -B test/host/test_manual.py
-	python3 -B hal/test/test_switch.py
-	python3 -B hal/test/test_x86_stack.py
+	python3 -B hal/test/cpu/x86_64/test_switch.py
+	python3 -B hal/test/cpu/x86_64/test_x86_stack.py
 	python3 -B drivers/test/test_driver_objects.py
 	python3 -B test/host/test_linkage.py
 	python3 -B test/host/test_ports.py
-	python3 -B hal/test/test_arm_stack.py
+	python3 -B hal/test/cpu/aarch64/test_arm_stack.py
 	python3 -B test/host/test_virt.py
 	python3 -B test/host/test_engine.py
 	python3 -B test/host/test_refusal.py

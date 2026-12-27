@@ -39,7 +39,7 @@ the interactive monitor. Follow the Q35 build below.
 2. [Preprocess](../../tools/build/build.py) each selected assembly file into the private
    build directory. Check the actual instructions, including board
    constants, then assemble those same files. The loader abandons its
-   firmware stack at [enter](../../hal/x86_64/takeover.S). The call graph
+   firmware stack at [enter](../../hal/cpu/x86_64/takeover.S). The call graph
    charges its home slots to the bootstrap stack. Check each object and
    linked image against the selected machine.
 3. Build objects and the embedded driver header in a new temporary
@@ -66,8 +66,8 @@ copy and NVMe overlay. Nothing is downloaded. For explicit inputs use
 make arm VIRT_ARGS="--qemu /path/qemu-system-aarch64 --resources /path/qemu --code /path/code.fd --vars /path/vars.fd --timeout 30"
 ```
 
-Run `make test-virt` for the [synthetic trees](../../hal/test/test_tree.c),
-[loader and UART failures](../../hal/test/test_virt.c). Run `make test-memory`
+Run `make test-virt` for the [synthetic trees](../../hal/test/board/virt/test_tree.c),
+[loader and UART failures](../../hal/test/board/virt/test_virt.c). Run `make test-memory`
 to check how reservations affect the page ledger. For each good boot
 the [runner](../../tools/qemu/virt.py) asks QEMU for `info mtree -f` on a private QMP
 socket. Only the CPU's effective view counts. The RAM and PL011 bases
@@ -163,9 +163,9 @@ and which objects may enter an image.
 
 ## What connects a C function to an assembly label?
 
-Look at `firmware_exit` in [loader.c](../../boot/loader.c). There's a
+Look at `firmware_exit` in [loader.c](../../hal/firmware/uefi/loader.c). There's a
 declaration and a call, but no C body. Its body lives in
-[efi.S](../../boot/efi.S). The linker connects them by name.
+[efi.S](../../hal/firmware/uefi/x86_64/efi.S). The linker connects them by name.
 
 Start with `make build` in the [Makefile](../../Makefile). That recipe
 runs [build.py](../../tools/build/build.py) on the host. Follow `compile_image`.
@@ -199,7 +199,7 @@ from tools.build.headers import checked_flags
 from tools.build.ports import selected
 
 port = selected()
-source = Path("boot/loader.c")
+source = Path("hal/firmware/uefi/loader.c")
 command = port.cpu.compiler() + port.cpu.flags() + ["-Os"]
 includes = checked_flags(source, port.cpu.arch, command)
 run(command + includes + ["-S", source, "-o", ".build/loader.s"], check=True)
@@ -222,7 +222,7 @@ That is the map key. The next line copies the image handle into RCX.
 The `q` suffix means a 64-bit operation. After the call, the compiler
 tests the status in RAX. A zero result takes the success branch.
 Local labels, stack offsets and temporary registers can change on another
-build. Compare the two argument registers with the [firmware stub](../../boot/efi.S).
+build. Compare the two argument registers with the [firmware stub](../../hal/firmware/uefi/x86_64/efi.S).
 
 ## Why a build can stop before linking
 
@@ -234,7 +234,7 @@ hand-written assembly against a small set of known stubs.
 
 If A calls B and then C, A's frame stays live for both calls. B and C
 take turns. Count A plus the larger child and the return address.
-[The x64 stack tests](../../hal/test/test_x86_stack.py) include a shared child, a cycle and
+[The x64 stack tests](../../hal/test/cpu/x86_64/test_x86_stack.py) include a shared child, a cycle and
 unresolved destinations. See the [first run](../../hal/docs/uefi.md)
 for the first measured inputs. Count call alignment, return addresses,
 the switch to the kernel stack and one non-nesting interrupt. The 4 KiB
@@ -255,7 +255,7 @@ call graph and stack checks as the privileged image.
 | --- | --- | --- |
 | Firmware loader | `efi_main` | 4 KiB on our side of the firmware boundary |
 | Native kernel, HAL and monitor | `enter`, `irq_entry`, `spurious_entry`, `fault_entry` | 16 KiB per kernel stack |
-| Ring transitions | `user_enter`, `timer_entry`, `stream_entry`, `exit_entry` and the [exception stubs](../../hal/switch.S) | 64 bytes parked on the caller's stack, up to 176 bytes on a separate 16 KiB entry stack |
+| Ring transitions | `user_enter`, `timer_entry`, `stream_entry`, `exit_entry` and the [exception stubs](../../hal/cpu/x86_64/switch.S) | 64 bytes parked on the caller's stack, up to 176 bytes on a separate 16 KiB entry stack |
 | NVMe driver | `nvme_main` | 4 KiB including the initial 40 bytes |
 
 The driver has its own graph. Four eight-byte argument slots plus a
@@ -288,7 +288,7 @@ operations and the instructions at their definitions. The same check
 runs on both CPU builds under `make portable` before any firmware is needed. The host refuses an
 extra section, directories or an entry outside its one text page. The
 generated header carries the machine code as constant bytes. Only the
-[x64 port](../../hal/x86_64/execution.c) includes this header. It copies
+[x64 port](../../hal/cpu/x86_64/execution.c) includes this header. It copies
 the bytes to the user code page and supplies the entry offset to Process.
 The kernel call graph has no call into the driver.
 

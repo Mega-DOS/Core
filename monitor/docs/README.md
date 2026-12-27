@@ -221,7 +221,7 @@ RAM without checking whether it looks like a separator. The last `1C`
 is structural again because the receiver has already consumed the
 declared number of bytes and checked the final checksum.
 
-[The export path](../../hal/serial.c) uses `serial_write_data` to notice
+[The export path](../../hal/board/q35/console/serial.c) uses `serial_write_data` to notice
 a line error even while sending. Failure returns through the same link
 recovery as an upload. No export calls `buffer_finish`. A successful
 diagnostic copy therefore leaves the failed producer's state untouched.

@@ -46,9 +46,9 @@ class PortSelection(unittest.TestCase):
     def test_arm_has_its_own_efi_and_only_the_shared_startup(self):
         arm = Port(CPUS["aarch64"], "virt")
         sources = arm.sources()
-        for name in ("hal/aarch64/efi.S", "hal/aarch64/takeover.S", "hal/virt/start.c",
-                     "hal/virt/binding.c", "hal/virt/tree.c",
-                     "boot/loader.c", "boot/map.c", "microkernel/memory.c"):
+        for name in ("hal/firmware/uefi/aarch64/efi.S", "hal/cpu/aarch64/takeover.S", "hal/board/virt/start.c",
+                     "hal/board/virt/binding.c", "hal/board/virt/tree.c",
+                     "hal/firmware/uefi/loader.c", "hal/firmware/uefi/map.c", "microkernel/memory.c"):
             self.assertIn(Path(name), sources)
         self.assertFalse(any("x86_64" in str(p) or "q35" in str(p)
                              or p.parts[0] in ("drivers", "monitor") for p in sources))
@@ -85,7 +85,7 @@ class PortSelection(unittest.TestCase):
         # Compiling on two CPUs never gives an upload or driver permission
         # to join the privileged link. Require explicit membership there.
         for unit in PORTABLE:
-            if Path(unit).parts[0] in ("boot", "executive", "hal", "microkernel", "monitor"):
+            if Path(unit).parts[0] in ("executive", "hal", "microkernel", "monitor"):
                 self.assertIn(Path(unit), sources)
         # The monitor needs only the pure parser after retirement. No
         # driver entry point, queue operations or uploads may be linked.
@@ -105,9 +105,9 @@ class PortSelection(unittest.TestCase):
         port = Port(CPUS["x86_64"], "q35")
         with TemporaryDirectory() as tmp:
             work = Path(tmp)
-            adapter = work / "boot/efi.S"
-            adapter.parent.mkdir()
-            source = (ROOT / "boot/efi.S").read_text()
+            adapter = work / "hal/firmware/uefi/x86_64/efi.S"
+            adapter.parent.mkdir(parents=True)
+            source = (ROOT / "hal/firmware/uefi/x86_64/efi.S").read_text()
             selected = [p if p.name != "efi.S" else adapter for p in port.sources()]
             for edit in ("pop %rax", "add $32, %rsp"):
                 adapter.write_text(source.replace("firmware_exit:", "firmware_exit:\n    " + edit))
@@ -116,7 +116,7 @@ class PortSelection(unittest.TestCase):
 
     def test_wrong_boot_stack_register_is_not_a_verified_stub(self):
         from hal.tools.x86_stack import check_takeover
-        source = (ROOT / "hal/x86_64/takeover.S").read_text()
+        source = (ROOT / "hal/cpu/x86_64/takeover.S").read_text()
         check_takeover(source)
         with self.assertRaisesRegex(ValueError, "stack entry"):
             check_takeover(source.replace("%r8", "%rdx"))

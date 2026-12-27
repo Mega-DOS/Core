@@ -34,24 +34,36 @@ class CPU:
 
 
 CPUS = {
-    "x86_64": CPU("x86_64", 0x8664, ("boot/efi.S", "hal/x86_64/takeover.S",
-                                    "hal/entry.S", "hal/switch.S", "hal/handoff.S",
-                                    "hal/x86_64/cpu.c", "hal/x86_64/window.c", "hal/x86_64/execution.c", "hal/x86_64/presentation.c",
-                                    "hal/protection.c"), 16384),
-    "aarch64": CPU("aarch64", 0xaa64, ("hal/aarch64/efi.S", "hal/aarch64/takeover.S"), 16384),
+    "x86_64": CPU("x86_64", 0x8664, (
+        "hal/firmware/uefi/x86_64/efi.S", "hal/cpu/x86_64/takeover.S", "hal/cpu/x86_64/entry.S",
+        "hal/cpu/x86_64/switch.S", "hal/cpu/x86_64/handoff.S", "hal/cpu/x86_64/cpu.c",
+        "hal/cpu/x86_64/window.c", "hal/cpu/x86_64/execution.c", "hal/cpu/x86_64/presentation.c",
+        "hal/cpu/x86_64/protection.c",
+    ), 16384),
+    "aarch64": CPU("aarch64", 0xaa64, (
+        "hal/firmware/uefi/aarch64/efi.S", "hal/cpu/aarch64/takeover.S",
+    ), 16384),
 }
 PLATFORMS = {"x86_64": "q35", "aarch64": "virt"}
 BOARDS = {
-    "q35": ("boot/route.c", "hal/q35.c", "hal/q35/bar.c", "hal/q35/apic.c", "hal/q35/madt.c", "hal/q35/msix.c",
-            "hal/q35/dmar.c", "hal/q35/vtd_layout.c",
-            "hal/q35/discovery.c", "hal/q35/resources.c", "hal/q35/timer.c", "hal/q35/evidence.c", "hal/video.c", "hal/serial.c",
-            "hal/keyboard.c", "hal/nvme_probe.c", "hal/vtd.c"),
-    "virt": ("hal/virt/start.c", "hal/virt/binding.c", "hal/virt/tree.c"),
+    "q35": (
+        "hal/firmware/uefi/route.c", "hal/board/q35/devices.c", "hal/board/q35/pci/bar.c",
+        "hal/board/q35/interrupt/apic.c", "hal/board/q35/interrupt/madt.c",
+        "hal/board/q35/pci/msix.c", "hal/board/q35/dma/dmar.c", "hal/board/q35/dma/vtd_layout.c",
+        "hal/board/q35/discovery.c", "hal/board/q35/console/resources.c",
+        "hal/board/q35/interrupt/timer.c", "hal/board/q35/evidence.c",
+        "hal/board/q35/console/video.c", "hal/board/q35/console/serial.c",
+        "hal/board/q35/console/keyboard.c", "hal/board/q35/dma/nvme_probe.c",
+        "hal/board/q35/dma/vtd.c",
+    ),
+    "virt": (
+        "hal/board/virt/start.c", "hal/board/virt/binding.c", "hal/board/virt/tree.c",
+    ),
 }
-UEFI = ("boot/loader.c", "boot/map.c")
+UEFI = ("hal/firmware/uefi/loader.c", "hal/firmware/uefi/map.c")
 # Selected for both CPU and board independently of their native entry
 # points. The inventory tracks remaining Stage 0 dependencies in these units.
-CORE = ("microkernel/memory.c", "executive/lib/display/text.c", "executive/lib/display/font.c", "hal/keys.c", "microkernel/start.c", "microkernel/process.c",
+CORE = ("microkernel/memory.c", "executive/lib/display/text.c", "executive/lib/display/font.c", "hal/input/keys.c", "microkernel/start.c", "microkernel/process.c",
         "monitor/monitor.c", "monitor/stream.c", "monitor/transfer.c", "monitor/buffers.c",
         "monitor/hex.c", "monitor/disk.c", "drivers/gpt/gpt.c", "monitor/program.c")
 

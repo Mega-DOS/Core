@@ -107,7 +107,7 @@ static void registers(const struct machine *state) {
 }
 
 // Calling firmware again here would cross a boundary we left permanently
-// in boot/loader.c. Decode the saved copy using the kernel-checked stride.
+// in hal/firmware/uefi/loader.c. Decode the saved copy using the kernel-checked stride.
 static void memory_map(const struct handoff *boot) {
     text("GPT disk GUID (raw) "); bytes(boot->disk_guid, sizeof boot->disk_guid);
     text("Device path "); bytes(boot->device, boot->device_bytes);

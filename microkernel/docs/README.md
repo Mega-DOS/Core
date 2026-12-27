@@ -20,7 +20,7 @@ operations. A failure such as an unknown device prevents the later calls.
 | --- | --- |
 | `serial_init` | Report a fatal error by polling the serial port before interrupts work. |
 | `install_exceptions` | Give the CPU a known place to go if an instruction faults. |
-| Check the handoff and call [`account_board`](../../hal/q35.c) | Verify the armed image, [discover the PCIe window](../../hal/docs/README.md#where-the-pcie-window-came-from) reconcile the final map with installed RAM and [validate the console and reset path](../../hal/docs/README.md#which-port-can-arm-the-monitor). |
+| Check the handoff and call [`account_board`](../../hal/board/q35/devices.c) | Verify the armed image, [discover the PCIe window](../../hal/docs/README.md#where-the-pcie-window-came-from) reconcile the final map with installed RAM and [validate the console and reset path](../../hal/docs/README.md#which-port-can-arm-the-monitor). |
 | `contain_devices` | Stop the inherited disk controller and check the optional VGA window while the firmware map is active. |
 | `prove_dma` | [Check device permissions](../../hal/docs/dma.md) on a fresh admin queue and stop the controller again. |
 | `protect_image` | Map the image, interrupt controllers and any [validated framebuffer](../../hal/docs/README.md#which-video-pages-are-safe). |
@@ -40,7 +40,7 @@ allowlist limits imports from monitor buffers to those two operations.
 The monitor owns naming, pinning, dropping and exporting reservations.
 
 Follow one trip through `execute`. Process supplies an entry offset and the
-launch record length. [The CPU port](../../hal/x86_64/execution.c) prepares
+launch record length. [The CPU port](../../hal/cpu/x86_64/execution.c) prepares
 its private frame. The HAL maps the pages. Each [`cpu_step`](../../hal/include/public/md/hal/execution.h)
 returns one [CPU event](../../hal/docs/GLOSSARY.md).
 
@@ -85,7 +85,7 @@ frames into descriptors. `memory_account` reads one descriptor at a time from th
 [handoff record](../../hal/include/public/md/hal/stage0.h). It advances by the spacing firmware
 reported, which can exceed the part of the descriptor we understand.
 
-[Q35 board discovery](../../hal/q35/discovery.c) supplies the RAM banks,
+[Q35 board discovery](../../hal/board/q35/discovery.c) supplies the RAM banks,
 holes and external apertures. The 96 pages between `A0000` and `100000`
 are a strict hole. They stay charged, and any firmware descriptor that
 covers them is rejected. PCI configuration space and flash sit outside RAM.
@@ -163,7 +163,7 @@ interfaces keep the kernel enum private.
 - **`memory map`** means a range was empty, overlapping,
   misaligned or too large for the address calculation. It also covers
   incomplete RAM coverage, invalid apertures and missing loader ownership.
-- **`unsupported PCI device`** comes from [q35.c](../../hal/q35.c).
+- **`unsupported PCI device`** comes from [devices.c](../../hal/board/q35/devices.c).
   One boot in `make test` deliberately adds a USB controller.
 - **`VT-d`** errors mean the remapping unit is absent, unsuitable or
   failed to acknowledge a change. **`DMA`** errors mean the transfer

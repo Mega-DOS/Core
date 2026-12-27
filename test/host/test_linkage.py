@@ -44,7 +44,7 @@ class LinkageTests(unittest.TestCase):
         loader = self.object("loader", "void efi_main(void) {}")
         process = self.object("process", f"extern void {call}(void); void process_run(void) {{ {call}(); }}")
         buffers = self.object("buffers", "void stage0_stream_append(void) {} void buffer_drop(void) {}")
-        return [(Path("boot/loader.c"), loader), (Path("microkernel/process.c"), process),
+        return [(Path("hal/firmware/uefi/loader.c"), loader), (Path("microkernel/process.c"), process),
                 (Path("monitor/buffers.c"), buffers)]
 
     def test_microkernel_can_call_stage0_stream_adapter(self):
@@ -86,8 +86,8 @@ class LinkageTests(unittest.TestCase):
 
     def test_privileged_input_cannot_enter_driver_image(self):
         inputs = self.driver()
-        inputs.append((Path("boot/loader.c"), self.object("loader", "void efi_main(void) {}")))
-        with self.assertRaisesRegex(ValueError, "wrong image membership.*boot/loader.c"):
+        inputs.append((Path("hal/firmware/uefi/loader.c"), self.object("loader", "void efi_main(void) {}")))
+        with self.assertRaisesRegex(ValueError, "wrong image membership.*hal/firmware/uefi/loader.c"):
             check_link(self.port(), "nvme", inputs)
 
     def archive(self, *members):
@@ -131,13 +131,13 @@ class LinkageTests(unittest.TestCase):
     def test_armvirt_has_its_own_kernel_entry(self):
         loader = self.object("loader", "void efi_main(void) {}", arch="aarch64")
         arm_entry = self.object("entry", "void kernel_entry(void) {}", arch="aarch64")
-        inputs = [(Path("boot/loader.c"), loader), (Path("hal/virt/start.c"), arm_entry)]
+        inputs = [(Path("hal/firmware/uefi/loader.c"), loader), (Path("hal/board/virt/start.c"), arm_entry)]
         check_link(self.port([src for src, _ in inputs], arch="aarch64", platform="virt"), "efi", inputs)
 
     def test_wrong_board_source_list_cannot_authorize_itself(self):
         loader = self.object("loader", "void efi_main(void) {}", arch="aarch64")
         keys = self.object("keys", "void decode(void) {}", arch="aarch64")
-        inputs = [(Path("boot/loader.c"), loader), (Path("hal/keys.c"), keys)]
+        inputs = [(Path("hal/firmware/uefi/loader.c"), loader), (Path("hal/input/keys.c"), keys)]
         port = self.port([src for src, _ in inputs], arch="aarch64", platform="virt")
         with self.assertRaisesRegex(ValueError, "invalid privileged source"):
             check_link(port, "efi", inputs)
@@ -176,9 +176,9 @@ class LinkageTests(unittest.TestCase):
             check_link(self.port(), "nvme", [protocol, (source, duplicate)])
 
     def test_image_base_only_available_to_the_q35_protector(self):
-        loader = (Path("boot/loader.c"), self.object("loader", "void efi_main(void) {}"))
+        loader = (Path("hal/firmware/uefi/loader.c"), self.object("loader", "void efi_main(void) {}"))
         use_base = self.object("protection", "extern char __ImageBase; void *base(void) { return &__ImageBase; }")
-        for source, allowed in [(Path("hal/protection.c"), True), (Path("monitor/monitor.c"), False)]:
+        for source, allowed in [(Path("hal/cpu/x86_64/protection.c"), True), (Path("monitor/monitor.c"), False)]:
             inputs = [loader, (source, use_base)]
             port = self.port([src for src, _ in inputs])
             if allowed:
@@ -190,11 +190,11 @@ class LinkageTests(unittest.TestCase):
     def test_compiler_can_pool_identical_readonly_literals(self):
         loader = self.object("loader", 'const char *efi_main(void) { return "shared"; }')
         process = self.object("process", 'const char *process_run(void) { return "shared"; }')
-        inputs = [(Path("boot/loader.c"), loader), (Path("microkernel/process.c"), process)]
+        inputs = [(Path("hal/firmware/uefi/loader.c"), loader), (Path("microkernel/process.c"), process)]
         check_link(self.port([source for source, _ in inputs]), "efi", inputs)
 
     def test_linker_directives_cannot_supply_hidden_inputs(self):
-        source = Path("boot/loader.c")
+        source = Path("hal/firmware/uefi/loader.c")
         obj = self.object("loader", '#pragma comment(linker, "/defaultlib:foreign.lib")\nvoid efi_main(void) {}')
         with self.assertRaisesRegex(ValueError, "linker directives are forbidden"):
             check_link(self.port([source]), "efi", [(source, obj)])

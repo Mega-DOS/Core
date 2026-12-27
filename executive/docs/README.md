@@ -106,7 +106,7 @@ reliable point to capture the display.
 
 - `make test-display` runs three host checks. The [renderer test](../test/test_display.c)
   uses an array for video memory. Extra pixels after every row must
-  survive clearing, drawing and scrolling. The [HAL test](../../hal/test/test_video.c)
+  survive clearing, drawing and scrolling. The [HAL test](../../hal/test/board/q35/test_video.c)
   checks surface and aperture bounds. The [monitor test](../../monitor/test/test_screen.c)
   sends every byte value through the simulated UART while the real monitor
   loop is active.

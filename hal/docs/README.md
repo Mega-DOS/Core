@@ -1,10 +1,25 @@
-# What the HAL changes on the PC
+# Hardware abstraction on Q35 and ArmVirt
 
 *Co-authored by Mega-DOS contributors and OpenAI Codex.*
 
 [Context map](../../docs/CONTEXT-MAP.md) · [Previous · Startup checklist](../../microkernel/docs/README.md)
 
 [UEFI handoff](uefi.md) · [DMA proof](dma.md) · [Driver bindings](driver-dma.md) · [User execution](user.md) · [Glossary](GLOSSARY.md)
+
+## Find a port
+
+| Owner | Source | Host checks |
+| --- | --- | --- |
+| Firmware | [Shared UEFI loader](../firmware/uefi/loader.c), [final map](../firmware/uefi/map.c) and per-CPU EFI entry stubs | [Source route](../test/firmware/uefi/test_route.c) |
+| CPU | [x86-64 takeover](../cpu/x86_64/takeover.S), [AArch64 takeover](../cpu/aarch64/takeover.S) | [x86 stack](../test/cpu/x86_64/test_x86_stack.py) and [Arm stack](../test/cpu/aarch64/test_arm_stack.py) |
+| Board | [Q35 discovery](../board/q35/discovery.c), [ArmVirt startup](../board/virt/start.c) | [Q35 resources](../test/board/q35/test_resources.c) and [ArmVirt binding](../test/board/virt/test_virt.c) |
+| Input | [Translated scan bytes](../input/keys.c) | [Decoder](../test/input/test_keys.c) |
+
+The [Stage 0 handoff](../include/public/md/hal/stage0.h) records firmware
+observations before exit. Each CPU takes control on its own stack. Q35
+separates console, interrupt, PCI and DMA code. ArmVirt stops after the
+[PL011 checkpoint](uefi.md#armvirt-serial-checkpoint). The rest of this
+guide follows the PC port.
 
 ## CPU and board responsibilities
 
@@ -15,16 +30,16 @@ halt sequences, I/O instructions and ordering. The [Q35 board](../include/privat
 owns device addresses, PCI discovery, interrupt routes, DMA protection
 and reset. The board supplies port numbers to the CPU helpers.
 
-For one user slice the [Q35 timer](../q35/timer.c) starts a one-shot
-countdown. The [CPU switch](../switch.S) saves execution state.
+For one user slice the [Q35 timer](../board/q35/interrupt/timer.c) starts a one-shot
+countdown. The [CPU switch](../cpu/x86_64/switch.S) saves execution state.
 On return the board cancels the timer. Only a timer interrupt gets an
-acknowledgement. The [UEFI adapter](../../boot/loader.c) has already
+acknowledgement. The [UEFI adapter](../firmware/uefi/loader.c) has already
 finished. The [NVMe protocol](../../drivers/docs/README.md) still runs
 in its own ring 3 program under a temporary binding.
 
 ## Before using the CPU
 
-After setting up emergency output, [native startup](../x86_64/cpu.c)
+After setting up emergency output, [native startup](../cpu/x86_64/cpu.c)
 asks CPUID which leaves exist. It checks basic leaf 1 and extended
 leaves 80000001 and 80000008 before reading model-specific registers.
 Without MSRs, APIC, PAE, long mode, NX, PAT, SYSENTER, SYSCALL, SSE2 or
@@ -56,7 +71,7 @@ gets one flush per line followed by a fence for the batch.
 
 ## Where the PCIe window came from
 
-Follow [account_board](../q35.c) after firmware exit. On this one-CPU
+Follow [account_board](../board/q35/devices.c) after firmware exit. On this one-CPU
 Q35 the configuration ports at `CF8/CFC` can read the host bridge
 before we know any memory-mapped PCI address. The 64-bit
 [PCIEXBAR](https://github.com/qemu/qemu/blob/v10.0.0/include/hw/pci-host/q35.h#L89-L101)
@@ -72,7 +87,7 @@ coverage including the gap, image and handoff. The board requires a
 matching reserved ECAM descriptor and MMIO flash descriptor. It accepts
 no extra apertures.
 
-Under the inherited identity map, [discovery](../q35/discovery.c) reads
+Under the inherited identity map, [discovery](../board/q35/discovery.c) reads
 the EFI-supplied ACPI root, XSDT and up to 32 children. A header and then
 the whole table must fit a retained ACPI reclaim or NVS descriptor.
 Each table is checksummed and limited to 64 KiB. One MCFG must agree
@@ -93,7 +108,7 @@ and compare `map`, `status` and `read 1`.
 
 Suppose the CPU touches an unmapped address. A page fault interrupts the
 instruction. The CPU needs a handler address and a usable stack even if
-the original stack was the problem. [protection.c](../protection.c) builds
+the original stack was the problem. [protection.c](../cpu/x86_64/protection.c) builds
 three structures for this purpose.
 
 | Structure | How the CPU uses it |
@@ -102,7 +117,7 @@ three structures for this purpose.
 | Task state segment (TSS) | Find independent stack tops in its interrupt stack table (IST). |
 | Interrupt descriptor table (IDT) | Use an event number, called a vector, to look up a code selector, entry address and stack choice. |
 
-Follow `install_exceptions` into `load_descriptors` in [entry.S](../entry.S).
+Follow `install_exceptions` into `load_descriptors` in [entry.S](../cpu/x86_64/entry.S).
 The assembly loads the new tables. The unusual `lretq` consumes an address
 and a code selector the routine just pushed. Execution continues at
 `.Lreload` under the new code segment.
@@ -117,7 +132,7 @@ commands and waits for the diagnostic and reset.
 
 A disk controller can move data directly into RAM. CPU page permissions
 alone cannot stop that. Even after firmware exits, NVMe may still have
-its old work queues. [q35.c](../q35.c) finds the controller through PCI
+its old work queues. [devices.c](../board/q35/devices.c) finds the controller through PCI
 configuration ports, reads its register address and asks it to disable
 itself. It checks the result and clears permission to initiate bus transfers.
 
@@ -141,7 +156,7 @@ address identifies the destination in RAM or a device. A page table relates
 the two and sets permissions. Here we keep the numbers equal wherever we
 allow access. This is an **identity mapping**.
 
-In [`map`](../protection.c), follow the example address `0x12F02A`.
+In [`map`](../cpu/x86_64/protection.c), follow the example address `0x12F02A`.
 At shifts 39, 30 and 21 the three table indices are zero. At shift 12,
 the final index is `0x12F`. The bottom twelve bits select byte `0x02A`
 within the page. If an entry is absent the CPU faults instead of accessing
@@ -160,25 +175,25 @@ At the [armed developer prompt](../../monitor/docs/operator.md#give-up-the-machi
 The monitor discards a parked process without resuming it. The HAL checks
 the entry against the actual array, independently of any earlier placement.
 
-1. [Quiesce the console](../serial.c). Keep IF clear, verify the active
+1. [Quiesce the console](../board/q35/console/serial.c). Keep IF clear, verify the active
    routes, mask every external and local input and cancel the timer. Disable UART
    interrupts, clear queued receive bytes and wait for the transmitter to
    empty. COM1 remains at 115200 8N1 with FIFOs enabled. Direct NMI and processor
    exceptions can still take the emergency path.
-2. [Retire devices](../q35.c). Between driver calls no device may own the
+2. [Retire devices](../board/q35/devices.c). Between driver calls no device may own the
    bus. Check all functions on the pinned board, verify the NVMe binding,
    disable the controller, clear its queue addresses and repeat the
-   [VT-d revocation and drain](../vtd.c). Translation stays on with an
+   [VT-d revocation and drain](../board/q35/dma/vtd.c). Translation stays on with an
    empty root. Remove the temporary MMIO mappings. A failed check takes
-   [STOP](../serial.c), which attempts a diagnostic and resets Q35.
-3. [Seal scratch](../protection.c). The single CPU uses the kernel CR3
+   [STOP](../board/q35/console/serial.c), which attempts a diagnostic and resets Q35.
+3. [Seal scratch](../cpu/x86_64/protection.c). The single CPU uses the kernel CR3
    with no global or tagged translations. Only the identity mapping names
    this page. The process window is disconnected. Clear write permission
    while NX is still set and reload CR3 to flush old writable translations.
    Then clear NX and reload again. The page is supervisor RX. Other data
    stays NX. The jump stub, descriptor tables and guarded stacks remain
    mapped throughout.
-4. [Jump](../handoff.S). The CPU remains in x86-64 long mode at CPL 0
+4. [Jump](../cpu/x86_64/handoff.S). The CPU remains in x86-64 long mode at CPL 0
    with paging, WP and NX enabled, IF and DF clear. RSP points just past
    the 16 KiB bootstrap stack, ready for a downward push. The jump creates
    no return address. There is no register argument contract, service
@@ -192,7 +207,7 @@ ends at the jump, as specified in [C6](https://github.com/Mega-DOS/MD-Design/blo
 ## Which video pages are safe?
 
 The firmware record claims that a display starts at a physical address.
-Before allowing writes, [`display_bar`](../q35.c) checks the QEMU standard
+Before allowing writes, [`display_bar`](../board/q35/devices.c) checks the QEMU standard
 VGA function found by the PCI scan. It disables bus mastering, then temporarily
 turns off the device's response to memory addresses. That lets the HAL
 measure the first base address register (BAR0) without moving a live
@@ -209,7 +224,7 @@ both APICs and flash. We also exclude the active ECAM, all four NVMe pages,
 the adapter's own register page and the chipset's AHCI BAR. An enabled
 VGA option ROM is unsupported.
 
-[`video_span`](../video.c) requires the firmware base to match that
+[`video_span`](../board/q35/console/video.c) requires the firmware base to match that
 window and accepts direct RGB or BGR pixels. A row can have padding.
 With a width of 14 and stride of 16, three visible rows need
 `(2 × 16 + 14) × 4 = 184` bytes. The validator subtracts the final row
@@ -217,7 +232,7 @@ and divides the remaining space by the stride before multiplying.
 Even very large input values cannot wrap a large request into a small one.
 
 On our 1280 × 800 guest the last pixel ends at byte 4,096,000.
-[`protect_image`](../protection.c) maps 1,000 writable, supervisor-only,
+[`protect_image`](../cpu/x86_64/protection.c) maps 1,000 writable, supervisor-only,
 non-executable 4 KiB pages at `0x80000000`. UTM's 800 × 600 mode needs
 1,920,000 bytes starting at `0xC0000000`. Rounding up covers 469 pages.
 No other part of either BAR is mapped. Video memory lies outside the
@@ -236,12 +251,12 @@ then operates over COM1 alone. To follow a pixel store, continue to the
 
 Only COM1 can accept serial commands on this board. A floating bus
 at loader entry triggers the [firmware display stop](uefi.md#when-the-serial-console-is-missing).
-After exit the [emergency path](../serial.c) probes the designated 16550A on
+After exit the [emergency path](../board/q35/console/serial.c) probes the designated 16550A on
 eight byte ports starting at `3F8`. This lets a failed CPU check or
 a broken ACPI directory report a reason. No input handler is armed.
 
 Normal operation requires the Q35 host bridge and ICH9 LPC bridge.
-The [firmware checks](../q35/resources.c) accept one revision 3 FADT
+The [firmware checks](../board/q35/console/resources.c) accept one revision 3 FADT
 and, if supplied, a legacy 16550 SPCR, revisions 1–3. Both OVMF pairs
 omit the SPCR. In that case the board supplies the port, 1.8432 MHz
 clock, IRQ4 and byte spacing. A description of another UART, duplicate
@@ -280,13 +295,13 @@ level-triggered delivery. The table leaves COM1 on line 4 and the
 keyboard on line 1, with the ISA defaults of active-high, edge-triggered
 delivery. It routes the nonmaskable interrupt to local input 1.
 
-The [decoder](../q35/madt.c) accepts revision 3, one enabled processor,
+The [decoder](../board/q35/interrupt/madt.c) accepts revision 3, one enabled processor,
 one I/O controller, PC/AT PICs and one local NMI. It applies a local
 address override and converts each global interrupt to a pin by
 subtracting the controller's first interrupt. Conflicts and unknown
 records stop startup. A missing optional keyboard leaves its pin masked.
 
-The [board](../q35/apic.c) checks the CPU ID and enabled xAPIC base,
+The [board](../board/q35/interrupt/apic.c) checks the CPU ID and enabled xAPIC base,
 the two register pages and the live controller IDs, versions and pin
 count. It requires the integrated six-entry local controller and a
 version 0x20 I/O APIC. Both pages must fit between 2 GiB and the MSI
@@ -295,7 +310,7 @@ APIC may occupy the first MSI page. It masks both legacy PICs and all inherited
 routes, clears the old countdown, then installs the selected NMI input
 and console routes. A level-triggered input stays masked from the
 interrupt acknowledgement until polling has drained both devices.
-`go` refuses to proceed with a pending or in-service vector. The [timer](../q35/timer.c) checks the divide-by-16
+`go` refuses to proceed with a pending or in-service vector. The [timer](../board/q35/interrupt/timer.c) checks the divide-by-16
 setting and 250,000 initial count on each arm and zero on cancellation.
 
 At the monitor prompt, QEMU's `info pic` shows the destination, vector,
@@ -309,7 +324,7 @@ tested machine. It provides no elapsed-time guarantee.
 ## How a byte wakes the CPU
 
 COM1 is the first serial port. Its UART chip sends and receives bytes.
-[serial.c](../serial.c) can poll the chip by reading a status register,
+[serial.c](../board/q35/console/serial.c) can poll the chip by reading a status register,
 but constantly polling an idle keyboard would keep the CPU busy.
 
 1. When there is no input, `console_read` enables ordinary interrupts and
@@ -318,7 +333,7 @@ but constantly polling an idle keyboard would keep the CPU busy.
    Controller (APIC) routes the signal to the CPU's local APIC, which
    delivers vector `0x44`.
    The vector number and the physical line number serve different purposes.
-3. The CPU saves its return state. [`irq_entry`](../entry.S) saves the
+3. The CPU saves its return state. [`irq_entry`](../cpu/x86_64/entry.S) saves the
    registers a C call could overwrite and calls `console_interrupt`.
 4. The handler saves line errors, acknowledges the interrupt and returns.
    `iretq` restores the CPU's interrupted state. The waiting code now checks
@@ -336,12 +351,12 @@ in a host pipe. Emptying the UART alone gives those bytes room to arrive.
 
 [`uart_condition`](../include/private/q35/uart.h) decodes the Line Status Register. Bit 3
 means a bad stop bit, a framing error. Bit 4 means BREAK. Both can end
-a transfer. [`console_read`](../serial.c) handles a saved condition before
+a transfer. [`console_read`](../board/q35/console/serial.c) handles a saved condition before
 reading the data register. It clears the receive FIFO so the zero byte
 that can accompany BREAK cannot escape into the editor.
 
 The [trusted Q35 adapter](../../docs/test/regression.md#how-to-replace-a-broken-connection)
-and [`serial_after_reset`](../serial.c) share one byte outside the serial
+and [`serial_after_reset`](../board/q35/console/serial.c) share one byte outside the serial
 stream. The 16550 scratch register at COM1 base `3F8` plus 7 is I/O port
 `3FF` in hex. It is separate from the monitor's 4 KiB scratch RAM.
 
@@ -361,7 +376,7 @@ A physical board would need its own way to confirm the link reset.
 ## What if BREAK arrives while sending?
 
 An export can keep the CPU busy polling for transmitter space.
-[`serial_write_data`](../serial.c) checks the saved line condition after
+[`serial_write_data`](../board/q35/console/serial.c) checks the saved line condition after
 every write. A BREAK or UART error stops transmission and leads back to
 the same reset sequence. There may still be bytes in flight, so the host
 also discards the old receive queue. See [the two checksum loops](../../monitor/docs/README.md#follow-a-file-through-com1).
@@ -370,12 +385,12 @@ also discards the old receive queue. See [the two checksum loops](../../monitor/
 
 At the native prompt, press **H** in the [guest window](../../docs/test/regression.md#how-to-try-the-keyboard).
 COM1 receives nothing from this key. The Q35 keyboard controller raises
-interrupt line 1. Follow [`route`](../serial.c). The redirection pair
+interrupt line 1. Follow [`route`](../board/q35/console/serial.c). The redirection pair
 for line 1 starts at register `0x10 + 2 × 1 = 0x12`. The HAL writes
 the CPU destination first, then selects vector `0x41` and unmasks it.
 Line 4 still uses vector `0x44` for COM1.
 
-Both vectors enter the same [assembly stub](../entry.S). A wakeup tells
+Both vectors enter the same [assembly stub](../cpu/x86_64/entry.S). A wakeup tells
 us to check the devices. It does not tell us which data is still pending.
 The CPU saves its return state. The stub saves seven registers, reserves
 the 32 bytes expected by a C call and calls `console_interrupt`.
@@ -384,7 +399,7 @@ and leaves the actual bytes for `console_read`.
 
 ### What comes out of the keyboard port?
 
-A **scan code** identifies a key position. When authorized, [keyboard.c](../keyboard.c)
+A **scan code** identifies a key position. When authorized, [keyboard.c](../board/q35/console/keyboard.c)
 disables both i8042 ports and discards queued bytes. It keeps the mouse
 disabled, selects keyboard scan set 2 and asks the controller to translate
 to [set 1](https://wiki.osdev.org/PS/2_Keyboard#Scan_Code_Set_1).
@@ -399,7 +414,7 @@ The two port numbers each have a read and a write meaning.
 | `0x64` | Status, including whether a byte is ready | Controller command |
 | `0x60` | Next byte | Keyboard command or data for a pending controller command |
 
-Look at [`decode_key`](../keys.c). The press of **H** gives `0x23`.
+Look at [`decode_key`](../input/keys.c). The press of **H** gives `0x23`.
 The plain table gives `h`. Holding either Shift key selects `H` from
 the shifted table. Releasing the letter gives
 `0xA3`, the same number with bit 7 set. Ignoring the release keeps a

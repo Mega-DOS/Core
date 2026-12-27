@@ -75,7 +75,7 @@ also compare the framebuffer with COM1 after a keyboard continuation.
 
 ## How to check native reads
 
-Run `make test-route` for the host checks. [HAL's firmware route test](../../hal/test/test_route.c)
+Run `make test-route` for the host checks. [HAL's firmware route test](../../hal/test/firmware/uefi/test_route.c)
 checks the UEFI path parser. [The driver namespace test](../../drivers/test/test_namespace.c)
 checks the NVMe replies. [The monitor disk test](../../monitor/test/test_disk.c)
 checks publication against expected boot identity. [The combined test](../../test/host/test_boot_disk.c)
@@ -113,8 +113,8 @@ grant after the move. Check the `PCI` lines after BREAK, native reads and
 
 ## Change the NVMe register placement
 
-Run `make test-windows` for synthetic [BAR masks](../../hal/test/test_bar.c),
-[capabilities](../../hal/test/test_msix.c) and [translation conflicts](../../hal/test/test_window.c).
+Run `make test-windows` for synthetic [BAR masks](../../hal/test/board/q35/test_bar.c),
+[capabilities](../../hal/test/board/q35/test_msix.c) and [translation conflicts](../../hal/test/cpu/x86_64/test_window.c).
 The last PCI run in `make test` sets `opt/ovmf/X-PciMmio64Mb` to 16384
 and `nvme.msix_qsize` to 513. Check the `BAR` line against the preceding
 runs. The assigned address must move, the size must grow and the
@@ -136,15 +136,15 @@ Each denied 4 KiB write can produce many smaller faults. Expect two
 denied commands. Check the [saved records](../../hal/docs/dma.md) for
 their pages and requester. An emulator warning alone cannot pass the test.
 
-Run `make test-console` for the [firmware resource cases](../../hal/test/test_resources.c)
-and a [scripted UART](../../hal/test/test_uart_io.c). A stuck transmitter
+Run `make test-console` for the [firmware resource cases](../../hal/test/board/q35/test_resources.c)
+and a [scripted UART](../../hal/test/board/q35/test_uart_io.c). A stuck transmitter
 must time out. On Q35 the [host adapter](../../tools/qemu/q35.py) verifies the serial
 I/O range in QMP before using the scratch register. A checksummed SPCR
 pointing at COM2 must stop the guest before the first prompt.
 
 Run `make test-cpu` and `make test-windows` for
-[processor refusals](../../hal/test/test_capabilities.c) and narrow
-[physical windows](../../hal/test/test_window.c). These fixtures
+[processor refusals](../../hal/test/cpu/x86_64/test_capabilities.c) and narrow
+[physical windows](../../hal/test/cpu/x86_64/test_window.c). These fixtures
 supply register values. Q35 executes the real instructions and the
 [guest checks](../../test/q35/startup/check_guest.py) read CR0, CR4 and EFER through QMP.
 Alongside Nehalem, Westmere runs the protected exit, fault and timer
@@ -152,17 +152,17 @@ tests. The five capability refusal scenarios separately hide NX, CLFLUSH, SEP, S
 and SSE2. Each trace must show firmware Identify and no native NVMe
 retirement, VT-d register writes, translations or faults.
 
-Run `make test-apic` for [alternate wiring](../../hal/test/test_madt.c)
-and [controller checks](../../hal/test/test_apic.c). The [QMP checks](../../test/q35/startup/check_apic.py)
+Run `make test-apic` for [alternate wiring](../../hal/test/board/q35/test_madt.c)
+and [controller checks](../../hal/test/board/q35/test_apic.c). The [QMP checks](../../test/q35/startup/check_apic.py)
 compare the firmware records with the guest page tables and the controllers
 at the prompt. Watch the active timer during a spinner, then check that `go`
 leaves every input masked with no pending vectors or countdown. The
-[stale tick check](../../hal/test/test_switch.py) also tests the assembly guard. In
+[stale tick check](../../hal/test/cpu/x86_64/test_switch.py) also tests the assembly guard. In
 long mode, five hardware words, worst-case alignment and one saved RAX
 cost at most 63 bytes on the interrupted kernel stack.
 
-Run `make test-remapping` for [DMAR routing](../../hal/test/test_dmar.c)
-and [register layout](../../hal/test/test_vtd.c) fixtures. These cover
+Run `make test-remapping` for [DMAR routing](../../hal/test/board/q35/test_dmar.c)
+and [register layout](../../hal/test/board/q35/test_vtd.c) fixtures. These cover
 relocation, reservations, ambiguous scopes and unsafe offsets. Live
 machines can agree on one address while the host tests exercise others.
 
@@ -295,7 +295,7 @@ case with a serial draft interrupted by local `help`. It also tries to
 assemble a scratch write from two different devices and reads guest
 memory directly to check the result. The [buffer checks](#how-to-check-buffer-storage) follow on fresh boots.
 
-Run `make test-keys` for the [scan-code checks](../../hal/test/test_keys.c)
+Run `make test-keys` for the [scan-code checks](../../hal/test/input/test_keys.c)
 alone. These exercise modifier releases, extended keys, Pause and errors
 using host arrays.
 

@@ -6,13 +6,13 @@
 
 Type `test user`. The guest prints `User CS 33  exit 51`. Both numbers
 describe the same selector. The processor saves it in hex on entry to
-the kernel. The five bytes in [the x64 fixture](../x86_64/execution.c)
+the kernel. The five bytes in [the x64 fixture](../cpu/x86_64/execution.c)
 copy CS into AX and ask to exit with that value in decimal. The bottom
 two bits of `0x33` are both set. That means ring 3.
 
 ## What the CPU can reach
 
-[protection.c](../protection.c) selects a second page-table root through
+[protection.c](../cpu/x86_64/protection.c) selects a second page-table root through
 CR3. It shares the kernel's supervisor-only branches and adds a user branch
 at 1 GiB. The following pages belong to the test. All are 4 KiB.
 
@@ -31,7 +31,7 @@ calls and floating-point use. This is an integer-only prototype.
 
 ## Read the stack from the bottom up
 
-In [switch.S](../switch.S), `user_enter` parks the kernel caller's stack.
+In [switch.S](../cpu/x86_64/switch.S), `user_enter` parks the kernel caller's stack.
 It restores integer registers from a supervisor-only frame. On first
 entry RCX points to MDLP, RDX holds its byte length and the other
 general registers start clear. `iretq` consumes RIP, CS, flags, RSP and SS,
@@ -55,7 +55,7 @@ marks all four selectors once, then reads them through QMP across ticks
 and a BREAK followed by `cont`.
 [The build](../../tools/build/build.py) checks the pushes and pops in both directions.
 
-On return, [the x64 port](../x86_64/execution.c) translates the saved
+On return, [the x64 port](../cpu/x86_64/execution.c) translates the saved
 vector into a [CPU event](../include/public/md/hal/execution.h). An exit carries the full RAX.
 A stream call carries the operation, handle, packed bytes and count.
 Process checks the request. The port writes the answer into RAX, the
@@ -73,8 +73,8 @@ checks the actual RAM and walks the original page tables after return.
 ## Take the CPU back
 
 Run `test timer`. The loop increments RAX, compares a byte on its stack
-and branches back. It makes no service call. [user_slice](../protection.c)
-asks the [Q35 timer](../q35/timer.c) to arm the local APIC for one countdown before each entry. When it
+and branches back. It makes no service call. [user_slice](../cpu/x86_64/protection.c)
+asks the [Q35 timer](../board/q35/interrupt/timer.c) to arm the local APIC for one countdown before each entry. When it
 expires, vector 0x50 saves the exact interrupted context on the privilege
 stack. The kernel masks the timer and acknowledges the interrupt.
 

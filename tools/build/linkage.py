@@ -19,9 +19,9 @@ from tools.build.ports import CPUS, PLATFORMS
 # Check the link against ownership independently of the port's build list.
 # ArmVirt stops in firmware handoff and startup accounting. Q35 has all
 # classified privileged units except the Arm-specific stubs and board.
-SHARED_EFI = {"boot/loader.c", "boot/map.c", "microkernel/memory.c", "executive/lib/display/font.c"}
-ARM_ONLY = {"hal/aarch64/efi.S", "hal/aarch64/takeover.S",
-            "hal/virt/start.c", "hal/virt/binding.c", "hal/virt/tree.c"}
+SHARED_EFI = {"hal/firmware/uefi/loader.c", "hal/firmware/uefi/map.c", "microkernel/memory.c", "executive/lib/display/font.c"}
+ARM_ONLY = {"hal/firmware/uefi/aarch64/efi.S", "hal/cpu/aarch64/takeover.S",
+            "hal/board/virt/start.c", "hal/board/virt/binding.c", "hal/board/virt/tree.c"}
 EFI_SOURCES = {
     "virt": SHARED_EFI | ARM_ONLY,
     "q35": (set(PORTABLE) | set(EXCEPTIONS)) - ARM_ONLY,
@@ -31,11 +31,11 @@ NVME_SUPPORT = Path("drivers/nvme/cpu/x86_64/support.c")
 NVME_API = {"driver_exit", "driver_order", "driver_relax"}
 PROGRAM_ENTRY = Path("test/guest/x86_64/start.S")
 PROGRAMS = {"copy": "examples", "count": "examples", "pause": "probes", "probe": "probes", "producer": "probes"}
-EFI_ENTRY = Path("boot/loader.c")
+EFI_ENTRY = Path("hal/firmware/uefi/loader.c")
 
 # Boot lives with HAL until its directory move. The others already have
 # independent roots. Only the pure GPT parser from drivers belongs in EFI.
-EFI_OWNERS = {"boot": "hal", "hal": "hal", "microkernel": "microkernel", "monitor": "monitor",
+EFI_OWNERS = {"hal": "hal", "microkernel": "microkernel", "monitor": "monitor",
               "executive": "executive", "drivers/gpt/gpt.c": "drivers"}
 
 # Each public edge gives the exact consumer, provider and exported names.
@@ -43,43 +43,43 @@ EFI_OWNERS = {"boot": "hal", "hal": "hal", "microkernel": "microkernel", "monito
 # Keep the Stage 0 stream adapter here rather than granting the microkernel
 # direct access to Monitor buffer naming, lifetime or export operations.
 EFI_IMPORTS = {
-    ("boot/loader.c", "executive/lib/display/font.c"): "stage0_font",
-    ("hal/q35/discovery.c", "microkernel/memory.c"): "memory_account",
-    ("hal/q35/evidence.c", "monitor/monitor.c"): "number text",
-    ("hal/virt/start.c", "microkernel/memory.c"): "memory_account",
-    ("hal/x86_64/presentation.c", "monitor/monitor.c"): "number text",
-    ("hal/x86_64/takeover.S", "microkernel/start.c"): "kernel_entry",
-    ("microkernel/memory.c", "boot/map.c"): "map_count map_extent",
-    ("microkernel/process.c", "hal/protection.c"): "driver_bind driver_unbind user_code user_map user_ready user_unmap",
-    ("microkernel/process.c", "hal/q35.c"): "driver_namespace",
-    ("microkernel/process.c", "hal/serial.c"): "process_break",
-    ("microkernel/process.c", "hal/x86_64/execution.c"): "cpu_answer cpu_clear cpu_finish_timer cpu_fixture cpu_prepare "
+    ("hal/firmware/uefi/loader.c", "executive/lib/display/font.c"): "stage0_font",
+    ("hal/board/q35/discovery.c", "microkernel/memory.c"): "memory_account",
+    ("hal/board/q35/evidence.c", "monitor/monitor.c"): "number text",
+    ("hal/board/virt/start.c", "microkernel/memory.c"): "memory_account",
+    ("hal/cpu/x86_64/presentation.c", "monitor/monitor.c"): "number text",
+    ("hal/cpu/x86_64/takeover.S", "microkernel/start.c"): "kernel_entry",
+    ("microkernel/memory.c", "hal/firmware/uefi/map.c"): "map_count map_extent",
+    ("microkernel/process.c", "hal/cpu/x86_64/protection.c"): "driver_bind driver_unbind user_code user_map user_ready user_unmap",
+    ("microkernel/process.c", "hal/board/q35/devices.c"): "driver_namespace",
+    ("microkernel/process.c", "hal/board/q35/console/serial.c"): "process_break",
+    ("microkernel/process.c", "hal/cpu/x86_64/execution.c"): "cpu_answer cpu_clear cpu_finish_timer cpu_fixture cpu_prepare "
                                                          "cpu_safe cpu_snapshot cpu_stage_driver cpu_step cpu_timer_progress",
     ("microkernel/process.c", "monitor/buffers.c"): "stage0_stream_append stage0_stream_read",
-    ("microkernel/start.c", "hal/nvme_probe.c"): "prove_dma",
-    ("microkernel/start.c", "hal/protection.c"): "install_exceptions protect_image",
-    ("microkernel/start.c", "hal/q35.c"): "account_board boot_machine contain_devices",
-    ("microkernel/start.c", "hal/serial.c"): "route_console serial_init stop",
+    ("microkernel/start.c", "hal/board/q35/dma/nvme_probe.c"): "prove_dma",
+    ("microkernel/start.c", "hal/cpu/x86_64/protection.c"): "install_exceptions protect_image",
+    ("microkernel/start.c", "hal/board/q35/devices.c"): "account_board boot_machine contain_devices",
+    ("microkernel/start.c", "hal/board/q35/console/serial.c"): "route_console serial_init stop",
     ("microkernel/start.c", "monitor/monitor.c"): "monitor",
-    ("monitor/disk.c", "boot/route.c"): "q35_boot_route",
+    ("monitor/disk.c", "hal/firmware/uefi/route.c"): "q35_boot_route",
     ("monitor/disk.c", "drivers/gpt/gpt.c"): "gpt_esp",
-    ("monitor/monitor.c", "boot/map.c"): "map_count map_entry",
+    ("monitor/monitor.c", "hal/firmware/uefi/map.c"): "map_count map_entry",
     ("monitor/monitor.c", "executive/lib/display/font.c"): "stage0_font",
     ("monitor/monitor.c", "executive/lib/display/text.c"): "terminal_init terminal_present terminal_put",
-    ("monitor/monitor.c", "hal/protection.c"): "raw_handoff",
-    ("monitor/monitor.c", "hal/q35/evidence.c"): "board_disk_controller board_disk_requester board_free_pages "
+    ("monitor/monitor.c", "hal/cpu/x86_64/protection.c"): "raw_handoff",
+    ("monitor/monitor.c", "hal/board/q35/evidence.c"): "board_disk_controller board_disk_requester board_free_pages "
                                                    "board_screen board_status",
-    ("monitor/monitor.c", "hal/serial.c"): "console_read stop",
-    ("monitor/monitor.c", "hal/x86_64/presentation.c"): "cpu_banner cpu_print_driver_result cpu_registers cpu_result",
+    ("monitor/monitor.c", "hal/board/q35/console/serial.c"): "console_read stop",
+    ("monitor/monitor.c", "hal/cpu/x86_64/presentation.c"): "cpu_banner cpu_print_driver_result cpu_registers cpu_result",
     ("monitor/monitor.c", "microkernel/process.c"): "process_abort process_continue process_driver process_run "
                                                    "process_snapshot process_test",
-    ("monitor/program.c", "hal/x86_64/presentation.c"): "program_target",
-    ("monitor/stream.c", "hal/serial.c"): "serial_write",
-    ("monitor/transfer.c", "hal/serial.c"): "serial_after_reset serial_read serial_write serial_write_data",
+    ("monitor/program.c", "hal/cpu/x86_64/presentation.c"): "program_target",
+    ("monitor/stream.c", "hal/board/q35/console/serial.c"): "serial_write",
+    ("monitor/transfer.c", "hal/board/q35/console/serial.c"): "serial_after_reset serial_read serial_write serial_write_data",
 }
 EFI_EXPORTS = {name: Path(provider) for (_, provider), names in EFI_IMPORTS.items() for name in names.split()}
 EFI_EXPORTS["efi_main"] = EFI_ENTRY
-ARM_ENTRY = Path("hal/virt/start.c")
+ARM_ENTRY = Path("hal/board/virt/start.c")
 USER_EXPORTS = NVME_API | {"nvme_main", "program_main", "start"}
 
 
@@ -255,7 +255,7 @@ def check_link(port, image, inputs):
     for source, references in imports.items():
         for name in sorted(references):
             # lld-link supplies this symbol only to Q35's image protector.
-            if name == "__ImageBase" and image == "efi" and arch == "x86_64" and source == Path("hal/protection.c"):
+            if name == "__ImageBase" and image == "efi" and arch == "x86_64" and source == Path("hal/cpu/x86_64/protection.c"):
                 continue
             provider = providers.get(name)
             if provider is None:

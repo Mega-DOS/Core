@@ -17,8 +17,8 @@ describes responsibilities. Follow these links to the current implementation.
 | Owner | Responsibility | Current source and guide |
 | --- | --- | --- |
 | Hardware | Physical devices, interrupts, and time exposed by a machine. | Stage 0 runs on the emulated [Q35 machine](../tools/qemu/q35.py). |
-| Boot adapter | Calls UEFI, collects the evidence needed after firmware exits, and enters Stage 0. | [`boot/loader.c`](../boot/loader.c) · [UEFI and first boot](../hal/docs/uefi.md) · [first-run observations](../hal/docs/first-boot.md) |
-| HAL | Owns translations, protection, interrupts, timers, device bindings, and reset. | [`hal/x86_64/cpu.c`](../hal/x86_64/cpu.c) · [HAL guide](../hal/docs/README.md) |
+| Boot adapter | Calls UEFI, collects the evidence needed after firmware exits, and enters Stage 0. | [`hal/firmware/uefi/loader.c`](../hal/firmware/uefi/loader.c) · [UEFI and first boot](../hal/docs/uefi.md) · [first-run observations](../hal/docs/first-boot.md) |
+| HAL | Owns translations, protection, interrupts, timers, device bindings, and reset. | [`hal/cpu/x86_64/cpu.c`](../hal/cpu/x86_64/cpu.c) · [HAL guide](../hal/docs/README.md) |
 | Microkernel | Owns thread and Process execution, isolation, authority, communication, synchronization, and preemption. | [`microkernel/process.c`](../microkernel/process.c) · [microkernel guide](../microkernel/docs/README.md) |
 | Executive | Groups future services for objects, streams and namespaces in one job. Its first reusable library renders text into a surface checked and mapped by HAL. | [Display library](../executive/lib/display/text.c) · [Executive guide](../executive/docs/README.md) |
 | Drivers | Own device protocols and device-specific request handling in isolated programs. | [`drivers/nvme/nvme.c`](../drivers/nvme/nvme.c) · [driver guide](../drivers/docs/README.md) |
@@ -37,7 +37,7 @@ libraries keep private headers scoped to their own target.
 these declarations. Runtime authority comes from the machine's mappings
 and Process grants.
 
-The UEFI adapter in `boot/` belongs to HAL. The microkernel keeps its
+The UEFI adapter in `hal/firmware/uefi/` belongs to HAL. The microkernel keeps its
 small source set flat. The renderer and font live in `executive/lib/display/`.
 Storage code lives in `drivers/nvme/`, with CPU-specific user support
 in `drivers/nvme/cpu/`, and the pure parser in `drivers/gpt/`. Stage 0's

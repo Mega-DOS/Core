@@ -13,17 +13,17 @@ How much of a controller can the driver reach? A **base address register**
 (BAR) tells the CPU where the device responds. Its address alone tells us
 neither the length nor which pages are safe to share.
 
-At takeover [q35.c](../q35.c) disables bus mastering, masks the interrupt
+At takeover [devices.c](../board/q35/devices.c) disables bus mastering, masks the interrupt
 pin and turns off memory decoding. Writing ones to both halves of the
 64-bit BAR0 exposes its size mask. Restore and verify both halves before
-restoring decode. The [range check](../q35/bar.c) requires a nonprefetchable,
+restoring decode. The [range check](../board/q35/pci/bar.c) requires a nonprefetchable,
 naturally aligned power-of-two aperture within the CPU width and the first
 512 GiB. It must miss RAM, the private process window, ECAM, chipset registers,
 the VGA windows and SATA registers. Old queues stay reserved. Reject extra
 BARs, controller memory buffers and persistent memory regions. Their control
 registers could otherwise give the driver access to another decoder.
 
-The [capability walk](../q35/msix.c) follows each next pointer within the
+The [capability walk](../board/q35/pci/msix.c) follows each next pointer within the
 256-byte PCI header and capability area. Unknown, overlapping, truncated
 or repeated capabilities fail. INTx must be masked and MSI and MSI-X off.
 MSI-X can direct interrupts to addresses chosen in its table. Even a few
@@ -39,7 +39,7 @@ and adjacent 32-bit doorbells. The startup probe uses four entries.
 binding and shutdown the HAL rechecks the PCI function, BAR, command,
 interrupt layout and controller capabilities before accessing the queues.
 
-The [temporary CPU mappings](../x86_64/window.c) share compatible upper
+The [temporary CPU mappings](../cpu/x86_64/window.c) share compatible upper
 tables with the kernel. Each grant adds two supervisor BAR pages and one
 separate remapping-unit page. A list records exactly the slots added so a
 conflict or retirement can undo them in reverse order. Seven page tables
@@ -48,7 +48,7 @@ The driver also sees the two register frames at `40200000` and `40201000`
 in hex. The [user layout](../../drivers/docs/README.md) stays fixed while
 the physical addresses can move. No mapping includes the MSI-X pages.
 
-[vtd.c](../vtd.c) checks for an active unit, empty root and clear fault state.
+[vtd.c](../board/q35/dma/vtd.c) checks for an active unit, empty root and clear fault state.
 It clears five reserved image pages, each 4 KiB. Only `read` receives all
 five. Both identification fixtures use the admin pair and the answer
 page. The other two slots stay absent from the CPU and device maps.
