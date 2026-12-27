@@ -64,6 +64,18 @@ def builtin_headers(clang):
     return (Path(directory) / "include").resolve()
 
 
+def hal_private(source, header, arch):
+    """Check the resolved private path, including transitive dependencies."""
+    area = source[2] if source[1] == "test" else source[1]
+    if area == "input":
+        return header == ("keyboard.h",)
+    if area == "firmware" and source[-1] != "loader.c":
+        return header[0] == "uefi"
+    board = {"x86_64": "q35", "aarch64": "virt"}[arch]
+    return (header[:2] == ("cpu", arch) or header[0] in (board, "uefi")
+            or (board == "q35" and area == "board" and header == ("keyboard.h",)))
+
+
 def checked_flags(source, arch, command, root=ROOT, *, public=False, generated=None):
     """Return flags only after the compiler has resolved the complete graph."""
     source = (root / source).resolve()
@@ -101,6 +113,9 @@ def checked_flags(source, arch, command, root=ROOT, *, public=False, generated=N
         valid = (any(real.is_relative_to(p / "md" / p.parents[1].name) for p in includes)
                  or any(real.is_relative_to(q) for q in quotes if not generated or q != generated.parent)
                  or real == generated)
+        private = root / "hal/include/private"
+        if valid and real.is_relative_to(private):
+            valid = hal_private(source.relative_to(root).parts, real.relative_to(private).parts, arch)
         if not valid or str(real) != name:
             raise ValueError(f"{source} for {arch}: forbidden header or alias {header}")
     return flags

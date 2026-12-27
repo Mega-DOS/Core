@@ -48,6 +48,20 @@ class CompilerBoundary(unittest.TestCase):
                     self.caller.write_text(f'#include "{include}"\n')
                     self.check(cpu)
 
+    def test_private_machine_headers_follow_the_port(self):
+        for name in ("q35/machine.h", "virt/tree.h", "cpu/aarch64/cpu.h"):
+            self.file("hal/include/private/" + name, "struct machine;\n")
+        for cpu, source, header in (
+                ("aarch64", "board/virt/tree.c", "q35/machine.h"),
+                ("x86_64", "board/q35/discovery.c", "virt/tree.h"),
+                ("x86_64", "cpu/x86_64/window.c", "cpu/aarch64/cpu.h"),
+                ("x86_64", "input/keys.c", "q35/machine.h"),
+                ("x86_64", "firmware/uefi/map.c", "q35/machine.h")):
+            with self.subTest(source=source, header=header):
+                self.caller = self.file("hal/" + source, f'#include "{header}"\n')
+                with self.assertRaises(ValueError):
+                    self.check(CPUS[cpu])
+
     def test_inherited_system_path_does_not_hide_an_import(self):
         self.caller.write_text("#include <state.h>\n")
         with patch.dict("os.environ", {"C_INCLUDE_PATH": str(self.private.parent)}):

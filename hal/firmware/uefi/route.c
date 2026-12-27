@@ -27,7 +27,7 @@ static bool node(const uint8_t *p, size_t remaining, uint8_t type,
         && read_le16(p + 2) == length && length <= remaining;
 }
 
-static bool boot_route(const struct handoff *boot, struct boot_route *route) {
+bool q35_boot_route(const struct handoff *boot, uint16_t requester, struct boot_route *route) {
     if (!boot || !route || boot->device_bytes > sizeof boot->device) return false;
     const uint8_t *p = boot->device;
     size_t left = boot->device_bytes;
@@ -35,13 +35,13 @@ static bool boot_route(const struct handoff *boot, struct boot_route *route) {
 
     // The ACPI ID and UID identify a root. The board supplies the bus.
     if (!node(p, left, 2, 1, 12)) return false;
-    found.hid = read_le32(p + 4);
-    found.uid = read_le32(p + 8);
+    // PNP0A03 instance zero names segment zero, bus zero on Q35.
+    if (read_le32(p + 4) != 0x0a0341d0 || read_le32(p + 8)) return false;
     p += 12; left -= 12;
     // PCI stores the three-bit function before the five-bit device.
-    if (!node(p, left, 1, 1, 6) || p[4] > 7 || p[5] > 31) return false;
-    found.function = p[4];
-    found.device = p[5];
+    // Slots 0 and 31 are reserved. A nonzero bus cannot match this hop.
+    if (!node(p, left, 1, 1, 6) || p[4] || !p[5] || p[5] >= 31 || requester != (p[5] << 3))
+        return false;
     p += 6; left -= 6;
 
     // The NVMe node carries NSID followed by the EUI-64.
@@ -63,18 +63,7 @@ static bool boot_route(const struct handoff *boot, struct boot_route *route) {
 
     // End Entire consumes exactly the remaining four bytes.
     if (!node(p, left, 0x7f, 0xff, 4) || left != 4) return false;
+    if (!found.nsid || found.nsid == UINT32_MAX || !found.partition_number) return false;
     *route = found;
     return true;
-}
-
-bool q35_boot_route(const struct handoff *boot, uint16_t requester,
-                                  struct boot_route *route) {
-    // PNP0A03 instance zero names segment zero, bus zero on this board.
-    // A requester with a nonzero bus byte cannot equal device << 3.
-    // Slots 0 and 31 belong to the chipset. The NVMe namespace must name
-    // one device, and the GPT partition number is a one-based table index.
-    return boot_route(boot, route) && route->hid == 0x0a0341d0 && !route->uid
-        && route->device && route->device < 31 && !route->function
-        && requester == (route->device << 3) && route->nsid && route->nsid != UINT32_MAX
-        && route->partition_number;
 }

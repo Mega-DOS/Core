@@ -31,7 +31,7 @@ static int valid_moved_endpoint(void) {
     handoff.device[38] = 3;
     struct boot_route route;
     return q35_boot_route(&handoff, 24, &route) && !q35_boot_route(&handoff, 280, &route)
-        && route.device == 3 && route.function == 0 && route.nsid == 7
+        && route.nsid == 7
         && route.partition_number == 3;
 }
 

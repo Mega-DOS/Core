@@ -175,12 +175,12 @@ static void clear_buffers(void) {
     dma_fence();
 }
 
-void driver_grant(const struct dma_proof *proof, uintptr_t report, bool io,
+void driver_grant(const struct dma_proof *proof, uintptr_t report, bool for_read,
                   struct nvme_binding *binding) {
     const struct vtd_unit *unit = &proof->unit;
     uint8_t requester = proof->requester;
     if (!vtd_clean(unit) || !empty_root()) stop("VT-d inherited binding");
-    if (!q35_nvme_binding((uintptr_t)buffers, report, io, binding)) stop("NVMe grant pages");
+    if (!q35_nvme_binding((uintptr_t)buffers, report, for_read, binding)) stop("NVMe grant pages");
     // Retire any startup directory pointers while the empty root blocks
     // all walks. Identify needs only admin queues and a result page.
     // Leave the I/O slots empty in both views unless `read` needs them.

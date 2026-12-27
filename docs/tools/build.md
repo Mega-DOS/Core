@@ -134,7 +134,12 @@ own public search path, including declared dependencies, and restrict
 private headers to the owning target. Spell public imports
 `<md/module/header.h>`. NVMe and the Executive display library each
 get their own private search root. The GPT parser uses public headers.
-Common host tests use public interfaces across modules.
+Common host tests use public interfaces across modules. HAL sources
+can use private CPU and board headers only for their selected port.
+The shared map and route have only UEFI internals. The scan decoder
+can see only its byte-input header from the private tree. The linker
+also checks calls between firmware, CPU, board and input code against
+explicit caller, provider and symbol lists.
 
 `make portable` compiles each public header by itself for both supported
 targets with its advertised public dependencies. The compiler reports

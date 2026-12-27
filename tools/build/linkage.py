@@ -33,10 +33,36 @@ PROGRAM_ENTRY = Path("test/guest/x86_64/start.S")
 PROGRAMS = {"copy": "examples", "count": "examples", "pause": "probes", "probe": "probes", "producer": "probes"}
 EFI_ENTRY = Path("hal/firmware/uefi/loader.c")
 
-# Boot lives with HAL until its directory move. The others already have
-# independent roots. Only the pure GPT parser from drivers belongs in EFI.
+# Firmware belongs to HAL. Its links to CPU and board code are checked
+# below. Only the pure GPT parser from drivers belongs in EFI.
 EFI_OWNERS = {"hal": "hal", "microkernel": "microkernel", "monitor": "monitor",
               "executive": "executive", "drivers/gpt/gpt.c": "drivers"}
+
+# Stage 0 crosses these internal HAL boundaries. Each CPU supplies its
+# own enter stub, so these names are scoped to the selected port.
+HAL_IMPORTS = {
+    ("hal/board/q35/console/keyboard.c", "hal/input/keys.c"): "decode_key",
+    ("hal/board/q35/devices.c", "hal/cpu/x86_64/cpu.c"): "cpu_addressable cpu_apic_id cpu_physical_bits",
+    ("hal/board/q35/devices.c", "hal/firmware/uefi/route.c"): "q35_boot_route",
+    ("hal/board/q35/discovery.c", "hal/firmware/uefi/map.c"): "map_confirms",
+    ("hal/board/q35/dma/vtd.c", "hal/cpu/x86_64/cpu.c"): "cpu_flush_lines",
+    ("hal/board/q35/evidence.c", "hal/cpu/x86_64/presentation.c"): "cpu_translation_status",
+    ("hal/board/virt/binding.c", "hal/firmware/uefi/map.c"): "map_count map_extent map_tree_bytes",
+    ("hal/board/virt/start.c", "hal/firmware/uefi/loader.c"): "bootstrap",
+    ("hal/cpu/aarch64/takeover.S", "hal/board/virt/start.c"): "kernel_entry",
+    ("hal/cpu/x86_64/cpu.c", "hal/board/q35/console/serial.c"): "stop",
+    ("hal/cpu/x86_64/entry.S", "hal/board/q35/console/serial.c"): "console_interrupt stop",
+    ("hal/cpu/x86_64/protection.c", "hal/board/q35/console/serial.c"): "quiesce_console stop",
+    ("hal/cpu/x86_64/protection.c", "hal/board/q35/console/video.c"): "video_span",
+    ("hal/cpu/x86_64/protection.c", "hal/board/q35/devices.c"): "driver_dma_start driver_dma_stop quiesce_devices",
+    ("hal/cpu/x86_64/protection.c", "hal/board/q35/interrupt/apic.c"): "apic_eoi",
+    ("hal/cpu/x86_64/protection.c", "hal/board/q35/interrupt/timer.c"): "arm_slice_timer disarm_slice_timer",
+    ("hal/cpu/x86_64/protection.c", "hal/firmware/uefi/loader.c"): "bootstrap",
+    ("hal/cpu/x86_64/switch.S", "hal/board/q35/interrupt/apic.c"): "apic_eoi",
+    ("hal/firmware/uefi/loader.c", "hal/board/virt/binding.c"): "platform_prepare",
+    ("hal/firmware/uefi/loader.c", "hal/cpu/aarch64/takeover.S"): "enter",
+    ("hal/firmware/uefi/loader.c", "hal/cpu/x86_64/takeover.S"): "enter",
+}
 
 # Each public edge gives the exact consumer, provider and exported names.
 # Most references stay within a module and use its private interfaces.
@@ -205,6 +231,8 @@ def _read_object(obj, seen, image):
 
 def _allowed(image, source, provider, name):
     if image == "efi":
+        if source.parts[0] == provider.parts[0] == "hal" and source.parts[1] != provider.parts[1]:
+            return name in HAL_IMPORTS.get((source.as_posix(), provider.as_posix()), "").split()
         return (_efi_owner(source) == _efi_owner(provider)
                 or name in EFI_IMPORTS.get((source.as_posix(), provider.as_posix()), "").split())
     if image == "nvme":

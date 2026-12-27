@@ -76,6 +76,11 @@ sees a different address space. The startup probe and driver share
 | 0x20003000 | I/O completions | Read | Write |
 | 0x20004000 | Read result | Read | Write |
 
+The [independent QMP check](../../test/q35/storage/check_driver_dma.py)
+walks the live CPU and device tables. It requires a single populated
+branch at each intermediate VT-d level. A second path could expose a
+private report even with the correct five slots in the expected table.
+
 Only the [verified requester](dma.md#two-sets-of-page-tables) can walk these tables. The HAL publishes the new tables, waits
 for global context and IOTLB invalidations and checks VT-d before enabling
 bus mastering. The driver programs queues and commands. These permissions

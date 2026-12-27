@@ -244,7 +244,7 @@ static void show_failure(const char *message) {
 }
 
 // Start here. The PE entry point is selected by /entry:efi_main in
-// tools/build.py. UEFI supplies the image handle and EFI system table.
+// tools/build/build.py. UEFI supplies the image handle and EFI system table.
 // Until the first exit attempt we can return an ordinary EFI load error.
 uint64_t efi_main(void *image, const struct system_table *system) {
     boot_services = system->boot;

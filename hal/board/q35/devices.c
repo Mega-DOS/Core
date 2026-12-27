@@ -333,13 +333,13 @@ uint32_t driver_namespace(const struct machine *state) {
     return state->dma.nsid;
 }
 
-void driver_dma_start(const struct machine *state, uintptr_t report, bool io,
+void driver_dma_start(const struct machine *state, uintptr_t report, bool for_read,
                       struct nvme_binding *binding) {
     check_driver_binding(state, false);
     if (CTRL32(CC) || (CTRL32(CSTS) & 3))
         stop("NVMe driver inherited state");
 
-    driver_grant(&state->dma, report, io, binding);
+    driver_grant(&state->dma, report, for_read, binding);
     enable_probe_master(state);
 }
 

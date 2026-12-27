@@ -158,6 +158,17 @@ def check_retired_bar(port, function, base, size, unit):
     print("QMP    retired driver, NVMe BAR, MSI-X and VT-d mappings are absent")
 
 
+def only_dma_branch(port, table, slot):
+    # Check the entire parent. A second branch could map the report at
+    # another device address without changing any expected queue entry.
+    entries = physical(port, table, count=512)
+    frame = entries[slot] & 0xffffffffff000
+    require(frame and entries[slot] == frame | 3
+            and [i for i, value in enumerate(entries) if value] == [slot],
+            f"Unexpected VT-d branch at table {table:X}, expected only slot {slot}")
+    return frame
+
+
 def check_live_binding(port, *, interrupt=False, read=False):
     """Freeze the running driver and walk the CPU and device views."""
     sid = nvme_requester(port)
@@ -212,7 +223,7 @@ def check_live_binding(port, *, interrupt=False, read=False):
                 "Wrong VT-d context type, depth or domain")
         table = contexts[2 * sid] & 0xffffffffff000
         for slot in (0, 256):
-            table = descend(table, slot)
+            table = only_dma_branch(port, table, slot)
         dma = physical(port, table, count=512)
         slots = [0, 1, 2, 3, 4] if read else [0, 1, 4]
         reports = list(range(7, 12)) if read else [7]

@@ -23,7 +23,7 @@ static bool ram_extent(uintptr_t base, unsigned bytes) {
     return base >= PAGE && !(base & (PAGE - 1)) && base <= RAM_BYTES - bytes;
 }
 
-bool q35_nvme_binding(uintptr_t queues, uintptr_t report, bool io, struct nvme_binding *binding) {
+bool q35_nvme_binding(uintptr_t queues, uintptr_t report, bool for_read, struct nvme_binding *binding) {
     // Both reservations live in the identity-mapped image. Validate the
     // whole report reservation even when only its first page is visible.
     const unsigned queue_bytes = NVME_DMA_PAGES * PAGE, report_bytes = NVME_REPORT_PAGES * PAGE;
@@ -31,11 +31,11 @@ bool q35_nvme_binding(uintptr_t queues, uintptr_t report, bool io, struct nvme_b
         || (queues < report + report_bytes && report < queues + queue_bytes))
         return false;
     binding->report = report;
-    binding->report_pages = io ? NVME_REPORT_PAGES : 1;
+    binding->report_pages = for_read ? NVME_REPORT_PAGES : 1;
     for (unsigned i = 0; i < NVME_DMA_PAGES; ++i) {
         const struct role *role = &roles[i];
         binding->pages[i] = (struct nvme_grant_page){
-            .frame = !io && role->needs_io ? 0 : queues + i * PAGE,
+            .frame = !for_read && role->needs_io ? 0 : queues + i * PAGE,
             .cpu_write = role->cpu_write,
             .dma = role->dma,
         };

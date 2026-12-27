@@ -43,7 +43,7 @@ static bool same(const uint8_t *a, const void *expected, unsigned count) {
 
 static bool matches_boot_source(const struct handoff *boot) {
     // This is a trusted test fixture, not a signature check. Match the
-    // actual loaded file, NVMe namespace and ESP to tools/disk.py.
+    // actual loaded file, NVMe namespace and ESP to tools/build/disk.py.
     static const uint16_t file[] = u"\\EFI\\BOOT\\BOOTAA64.EFI";
     static const uint8_t disk[] = {
         0x3b,0xa0,0x0c,0x22,0x51,0xe1,0xab,0x46,0x9a,0x6b,0x9a,0x2f,0x75,0x2d,0x2d,0x99

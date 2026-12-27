@@ -40,4 +40,4 @@ struct nvme_binding {
 
 // Validate the complete physical reservations before publishing either view.
 // On failure the binding remains unchanged.
-bool q35_nvme_binding(uintptr_t queues, uintptr_t report, bool io, struct nvme_binding *binding);
+bool q35_nvme_binding(uintptr_t queues, uintptr_t report, bool for_read, struct nvme_binding *binding);

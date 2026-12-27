@@ -21,6 +21,7 @@ from test.q35 import suite
 from test.q35.monitor import check_screen
 from test.q35.coverage import BILLY, DMA, NATIVE, REQUIRED, validate_completed
 from test.q35.storage.check_dma import trace_options
+from test.q35.storage import check_driver_dma
 
 
 class Coverage(unittest.TestCase):
@@ -31,6 +32,20 @@ class Coverage(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "Unexpected OVMF mode"):
                     check_screen.compare(None, path, "*")
             self.assertEqual(path.read_bytes()[16:24], bytes.fromhex("00000280000001e0"))
+
+    def test_driver_dma_rejects_an_extra_branch_or_large_page(self):
+        for slot in (0, 256):
+            entries = [0] * 512
+            entries[slot] = 0x1003
+            with patch.object(check_driver_dma, "physical", return_value=entries):
+                self.assertEqual(check_driver_dma.only_dma_branch(None, 0x2000, slot), 0x1000)
+                entries[1] = 0x3003
+                with self.assertRaises(RuntimeError):
+                    check_driver_dma.only_dma_branch(None, 0x2000, slot)
+                entries[1] = 0
+                entries[slot] |= 0x80
+                with self.assertRaises(RuntimeError):
+                    check_driver_dma.only_dma_branch(None, 0x2000, slot)
 
     def test_every_required_name_must_complete(self):
         validate_completed(REQUIRED)

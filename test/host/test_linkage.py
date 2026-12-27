@@ -47,6 +47,15 @@ class LinkageTests(unittest.TestCase):
         return [(Path("hal/firmware/uefi/loader.c"), loader), (Path("microkernel/process.c"), process),
                 (Path("monitor/buffers.c"), buffers)]
 
+    def test_decoder_cannot_link_against_board_internals(self):
+        inputs = [
+            (Path("hal/firmware/uefi/loader.c"), self.object("loader", "void efi_main(void) {}")),
+            (Path("hal/input/keys.c"), self.object("keys", "extern void local(void); void key(void) { local(); }")),
+            (Path("hal/board/q35/devices.c"), self.object("board", "void local(void) {}")),
+        ]
+        with self.assertRaisesRegex(ValueError, "forbidden reference to local"):
+            check_link(self.port([src for src, _ in inputs]), "efi", inputs)
+
     def test_microkernel_can_call_stage0_stream_adapter(self):
         inputs = self.efi("stage0_stream_append")
         check_link(self.port([source for source, _ in inputs]), "efi", inputs)

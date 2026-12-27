@@ -26,10 +26,10 @@ void vtd_retire(const struct dma_pages *pages, const struct dma_proof *proof);
 
 // Single suspended caller on Q35. See docs/driver-dma.md. The HAL
 // retains the pages through both CPU unmapping and controller reset.
-void driver_dma_start(const struct machine *state, uintptr_t report, bool io,
+void driver_dma_start(const struct machine *state, uintptr_t report, bool for_read,
                       struct nvme_binding *binding);
 void driver_dma_stop(const struct machine *state);
 void quiesce_devices(const struct machine *state);
-void driver_grant(const struct dma_proof *proof, uintptr_t report, bool io,
+void driver_grant(const struct dma_proof *proof, uintptr_t report, bool for_read,
                   struct nvme_binding *binding);
 void driver_revoke(const struct dma_proof *proof);
