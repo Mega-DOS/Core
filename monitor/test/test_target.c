@@ -33,10 +33,18 @@ void cpu_banner(void) { text("TinyCPU"); }
 
 static struct process_result parked;
 enum scenario {
-    SHORT_DIAGNOSTICS = 1, SHORT_OUTPUT, UNSAFE, RETRY, ABORT_AFTER_REFUSAL,
+    SHORT_DIAGNOSTICS, SHORT_OUTPUT, UNSAFE, RETRY, ABORT_AFTER_REFUSAL,
     REFUSED_LAUNCH, NONZERO, FAULT, NO_STREAMS
 };
 
+// One entry per launch that should reach Process in the console script.
+// Refusals in the monitor (busy buffers or conflicting roles) consume none.
+static const enum scenario script_runs[] = {
+    SHORT_DIAGNOSTICS, SHORT_OUTPUT, UNSAFE, RETRY, ABORT_AFTER_REFUSAL,
+    REFUSED_LAUNCH, NONZERO, FAULT, NO_STREAMS
+};
+enum { RUN_COUNT = sizeof script_runs / sizeof script_runs[0] };
+static enum scenario current;
 static unsigned launches, inspections, continuations, retired;
 static struct program_streams grants;
 static size_t input_cursor;
@@ -65,10 +73,10 @@ void cpu_registers(const struct cpu_diagnostics *copy) {
 }
 
 void cpu_result(const struct process_result *event) {
-    if (launches == FAULT) {
+    if (current == FAULT) {
         assert(event->outcome == FAULTED);
         text("TinyCPU fault\r\n");
-    } else if (launches == NONZERO) {
+    } else if (current == NONZERO) {
         assert(event->outcome == EXITED && event->status == 42);
         text("TinyCPU exit 42\r\n");
     } else {
@@ -89,29 +97,30 @@ struct process_result process_run(const struct machine *state, const uint8_t *co
     (void)state;
     assert(code && entry < length && parked.outcome != SUSPENDED);
     assert(!grants.input && !grants.output && !grants.diagnostics);
-    ++launches;
-    if (launches == REFUSED_LAUNCH || launches == NONZERO) {
+    assert(launches < RUN_COUNT);
+    current = script_runs[launches++];
+    if (current == REFUSED_LAUNCH || current == NONZERO) {
         assert(streams.input && streams.output && streams.diagnostics);
-        if (launches == REFUSED_LAUNCH) return (struct process_result){.outcome = REFUSED};
+        if (current == REFUSED_LAUNCH) return (struct process_result){.outcome = REFUSED};
         assert(stage0_stream_append(streams.output, 'N'));
         assert(stage0_stream_append(streams.diagnostics, 'L'));
         retire();
         return (struct process_result){.outcome = EXITED, .status = 42};
     }
-    if (launches == FAULT) {
+    if (current == FAULT) {
         assert(!streams.input && !streams.output && streams.diagnostics);
         assert(stage0_stream_append(streams.diagnostics, 'F'));
         retire();
         return (struct process_result){.outcome = FAULTED};
     }
-    if (launches == NO_STREAMS) {
+    if (current == NO_STREAMS) {
         assert(!streams.input && !streams.output && !streams.diagnostics);
         retire();
         return (struct process_result){.outcome = EXITED};
     }
     grants = streams;
     input_cursor = 0;
-    if (launches <= UNSAFE) {
+    if (current == SHORT_DIAGNOSTICS || current == SHORT_OUTPUT || current == UNSAFE) {
         assert(!grants.input);
         assert(stage0_stream_append(grants.output, 'O'));
         assert(stage0_stream_append(grants.diagnostics, 'D'));
@@ -119,11 +128,11 @@ struct process_result process_run(const struct machine *state, const uint8_t *co
         assert(grants.input && grants.output && grants.diagnostics);
         copy_input();
         // The abort case also holds an acquired writer with zero bytes.
-        if (launches == RETRY) assert(stage0_stream_append(grants.diagnostics, 'L'));
+        if (current == RETRY) assert(stage0_stream_append(grants.diagnostics, 'L'));
     }
     continuations = inspections = 0;
     // Identical register bytes accompany opposite resume decisions.
-    parked = (struct process_result){.outcome = SUSPENDED, .resumable = launches != UNSAFE};
+    parked = (struct process_result){.outcome = SUSPENDED, .resumable = current != UNSAFE};
     const struct sample regs = {7, 91};
     memcpy(parked.diagnostic.bytes, &regs, sizeof regs);
     return parked;
@@ -132,26 +141,26 @@ struct process_result process_run(const struct machine *state, const uint8_t *co
 struct process_result process_continue(const struct machine *state) {
     (void)state;
     assert(parked.outcome == SUSPENDED && parked.resumable);
-    if (launches >= RETRY) {
+    if (current == RETRY || current == ABORT_AFTER_REFUSAL) {
         // Observe a safe snapshot, then inject Process's late refusal.
         // No instruction, cursor advance or grant retirement occurred.
         assert(grants.input && input_cursor == 1);
         if (++continuations == 1) return (struct process_result){.outcome = REFUSED};
-        assert(launches == RETRY && continuations == 2);
+        assert(current == RETRY && continuations == 2);
         copy_input();
         assert(stage0_stream_append(grants.diagnostics, 'G'));
         retire();
         return (struct process_result){.outcome = EXITED};
     }
     assert(inspections == 2);
-    stream_reservation full = launches == SHORT_OUTPUT ? grants.output : grants.diagnostics;
+    stream_reservation full = current == SHORT_OUTPUT ? grants.output : grants.diagnostics;
     assert(!stage0_stream_append(full, '+'));
     retire();
     // Both exits carry the same opaque bytes. The portable loss flags
     // distinguish which destination the operator can save.
     struct process_result result = {
-        .outcome = EXITED, .output_failed = launches == SHORT_OUTPUT,
-        .diagnostics_failed = launches == SHORT_DIAGNOSTICS
+        .outcome = EXITED, .output_failed = current == SHORT_OUTPUT,
+        .diagnostics_failed = current == SHORT_DIAGNOSTICS
     };
     memset(result.diagnostic.bytes, 0xff, sizeof result.diagnostic.bytes);
     return result;
@@ -159,8 +168,8 @@ struct process_result process_continue(const struct machine *state) {
 
 bool process_abort(void) {
     if (parked.outcome != SUSPENDED) return false;
-    if (launches == ABORT_AFTER_REFUSAL) assert(grants.input && input_cursor == 1 && continuations == 1);
-    else assert(launches == UNSAFE && !parked.resumable && inspections == 2);
+    if (current == ABORT_AFTER_REFUSAL) assert(grants.input && input_cursor == 1 && continuations == 1);
+    else assert(current == UNSAFE && !parked.resumable && inspections == 2);
     retire();
     return true;
 }
@@ -217,10 +226,13 @@ struct input console_read(void) {
         "Outside buffer length", "H +0  4C", "RUN refused Process suspended",
         "*Buffer in use\r\n*Buffer in use\r\n*Buffer in use\r\n*Buffer in use",
         "*Buffer is not empty\r\n*Buffer is not empty",
-        "*Buffer in use\r\n*Buffer in use", "Running", "TinyCPU done", "No suspended process",
+        // Match whole replies from the last busy check through retirement.
+        // Finishing a writer twice would emit an extra incomplete result.
+        "*Buffer in use\r\n*Buffer in use\r\n*Running\r\nTinyCPU done\r\n*No suspended process\r\n*",
         "BREAK  suspended", sample, "CONT refused\r\n", sample, "I +0  58",
-        "Outside buffer length", "Buffer in use", "Buffer is not empty",
-        "Output incomplete", "Diagnostics incomplete", "Aborted", "No suspended process", "Live bank",
+        "Outside buffer length", "Buffer in use",
+        "*Buffer is not empty\r\n*Output incomplete\r\nDiagnostics incomplete\r\nAborted\r\n"
+        "*No suspended process\r\n*Live bank\r\n*",
         "RUN refused Output and diagnostics must differ", "RUN refused Buffer is not empty",
         "Running\r\nLaunch refused", "*Buffer is empty\r\n*Buffer is empty",
         "Running\r\nOutput incomplete\r\nTinyCPU exit 42",
@@ -234,7 +246,7 @@ struct input console_read(void) {
         assert(cursor);
         cursor += strlen(expected[i]);
     }
-    assert(launches == NO_STREAMS && retired == NO_STREAMS - 1 && parked.outcome != SUSPENDED);
+    assert(launches == RUN_COUNT && retired == RUN_COUNT - 1 && parked.outcome != SUSPENDED);
     artifact("A", false, "O"); artifact("B", true, "D");
     artifact("C", true, "O");  artifact("D", false, "D");
     artifact("E", true, "O");  artifact("F", true, "D");
