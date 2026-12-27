@@ -33,3 +33,15 @@ A range inside installed RAM that cannot become free. Firmware may omit it, own 
 **Page ledger**
 
 A count of physical frames in the image, in conventional memory and retained by other owners or reserved holes. The conventional count excludes board reservations. It has yet to be released for allocation.
+
+**Handoff directory**
+
+The A4 `MDBH` record describing the selected startup path, physical memory
+ownership and loaded modules. The [decoder](handoff.md) reads it against the
+RAM inventory supplied by its caller.
+
+**Startup recipe**
+
+The description of a startup component's allowed bindings, resources and
+initial connections. The [handoff directory](handoff.md) carries its
+physical extent for later validation.

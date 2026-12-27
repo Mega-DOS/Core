@@ -6,6 +6,9 @@
 
 [Memory accounting](#read-a-line-of-map) · [Process lifetime](#follow-a-process-result) · [Glossary](GLOSSARY.md)
 
+The [boot directory guide](handoff.md) describes the common A4 decoder and
+the A4/A5 host encoding fixtures.
+
 ## Who is in charge now?
 
 Start with the [kernel stub](../cpu/x86_64/kernel_start.S). It owns the

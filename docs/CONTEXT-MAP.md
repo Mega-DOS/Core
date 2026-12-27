@@ -19,7 +19,7 @@ describes responsibilities. Follow these links to the current implementation.
 | Hardware | Physical devices, interrupts, and time exposed by a machine. | Stage 0 runs on the emulated [Q35 machine](../tools/qemu/q35.py). |
 | Boot adapter | Calls UEFI, collects the evidence needed after firmware exits, and enters Stage 0. | [`hal/firmware/uefi/loader.c`](../hal/firmware/uefi/loader.c) · [UEFI and first boot](../hal/docs/uefi.md) · [first-run observations](../hal/docs/first-boot.md) |
 | HAL | Owns translations, protection, interrupts, timers, device bindings, and reset. | [`hal/cpu/x86_64/cpu.c`](../hal/cpu/x86_64/cpu.c) · [HAL guide](../hal/docs/README.md) |
-| Microkernel | Owns thread and Process execution, isolation, authority, communication, synchronization, and preemption. | [`microkernel/process.c`](../microkernel/process.c) · [microkernel guide](../microkernel/docs/README.md) |
+| Microkernel | Owns thread and Process execution, isolation, authority, communication, synchronization, and preemption. | [`microkernel/process.c`](../microkernel/process.c) · [boot directory decoder](../microkernel/handoff.c) · [microkernel guide](../microkernel/docs/README.md) |
 | Executive | Groups future services for objects, streams and namespaces in one job. Its first reusable library renders text into a surface checked and mapped by HAL. | [Display library](../executive/lib/display/text.c) · [Executive guide](../executive/docs/README.md) |
 | Drivers | Own device protocols and device-specific request handling in isolated programs. | [`drivers/nvme/nvme.c`](../drivers/nvme/nvme.c) · [driver guide](../drivers/docs/README.md) |
 | Monitor | Stage 0's privileged developer and recovery interface. It can inspect and operate the current machine before user-space services exist. | [`monitor/monitor.c`](../monitor/monitor.c) · [monitor guide](../monitor/docs/README.md) · [serial protocol](../monitor/docs/serial-protocol.md) |
@@ -80,7 +80,9 @@ Start with the [host setup](tools/qemu.md#check-both-uefi-guests),
 [portability rules](adr/0001-guest-portability.md). Follow the
 [loader](../hal/docs/uefi.md) through its last firmware call to the
 [startup checklist](../microkernel/docs/README.md). See the
-[operator guide](../monitor/docs/operator.md) when the star appears.
+[operator guide](../monitor/docs/operator.md) when the star appears. The
+[boot directory guide](../microkernel/docs/handoff.md) follows the A4
+checks shared by the loader, monitor and kernel.
 
 - `run copy source dest log` starts with [image validation](../monitor/docs/program.md).
   [Process](../microkernel/docs/README.md#follow-a-process-result) owns grants and

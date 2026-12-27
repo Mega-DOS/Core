@@ -151,7 +151,8 @@ specify the actual link inputs independently.
 The common set covers [UEFI decoding and accounting](../../microkernel/docs/README.md#read-a-line-of-map),
 [Process](../../microkernel/docs/README.md#follow-a-process-result),
 [NVMe protocol](../../drivers/docs/README.md#what-belongs-in-user-support),
-bitmap text, key decoding, monitor buffers, hex input, byte streams,
+[boot directory decoding](../../microkernel/docs/handoff.md), bitmap text,
+key decoding, monitor buffers, hex input, byte streams,
 transfer framing, [command decisions and PE checks](../../monitor/docs/program.md#how-the-target-participates). Each compiles with the
 freestanding guest flags into a fresh temporary directory. Check the
 first little-endian COFF word for AMD64 (`8664`) or ARM64 (`AA64`).
@@ -177,7 +178,11 @@ can use private CPU and board headers only for their selected port.
 The shared map and route have only UEFI internals. The scan decoder
 can see only its byte-input header from the private tree. The linker
 also checks calls between firmware, CPU, board and input code against
-explicit caller, provider and symbol lists.
+explicit caller, provider and symbol lists. The microkernel's boot directory
+decoder exports its own [public header](../../microkernel/include/public/md/microkernel/handoff.h).
+The loader and monitor already have access to microkernel public headers.
+Host checks link the decoder directly. A live caller requires an explicit
+link edge and startup stack evidence.
 
 `make portable` compiles each public header by itself for both supported
 targets with its advertised public dependencies. The compiler reports

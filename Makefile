@@ -12,7 +12,7 @@ export ARCH PLATFORM CLANG
 HOST_CC = python3 -B tools/build/host.py
 export PYTHONPATH := .
 
-.PHONY: build arm portable programs run display keyboard recovery artifacts dma native billy test regression test-host test-display test-keys test-buffers test-transfer test-process test-target test-memory test-virt test-discovery test-apic test-cpu test-console test-route test-windows test-remapping
+.PHONY: build arm portable programs run display keyboard recovery artifacts dma native billy test regression test-host test-display test-keys test-buffers test-transfer test-process test-handoff test-target test-memory test-virt test-discovery test-apic test-cpu test-console test-route test-windows test-remapping
 
 build:
 	python3 -B tools/build/build.py
@@ -162,6 +162,10 @@ test-buffers:
 		monitor/test/test_buffers.c monitor/buffers/hex.c monitor/buffers/buffers.c -o .build/test-buffers
 	.build/test-buffers
 
+test-handoff:
+	$(HOST_CC) microkernel/test/test_handoff.c microkernel/test/handoff_examples.S microkernel/handoff.c -o .build/test-handoff
+	.build/test-handoff
+
 test-process:
 	$(HOST_CC) \
 		microkernel/test/test_process.c microkernel/process.c -o .build/test-process
@@ -173,7 +177,7 @@ test-transfer:
 	.build/test-transfer
 	python3 -B monitor/test/test_artifacts.py
 
-test-host: portable test-display test-keys test-buffers test-transfer test-process test-target test-memory test-virt test-discovery test-apic test-cpu test-console test-route test-windows test-remapping
+test-host: portable test-display test-keys test-buffers test-transfer test-process test-handoff test-target test-memory test-virt test-discovery test-apic test-cpu test-console test-route test-windows test-remapping
 ifeq ($(shell uname -s),Darwin)
 	$(CLANG) -fobjc-arc -Wall -Wextra -Werror -fsyntax-only tools/console/mac_view.m
 endif

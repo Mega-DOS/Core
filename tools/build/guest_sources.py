@@ -9,7 +9,7 @@ Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 
 PORTABLE = (
     "hal/firmware/uefi/map.c", "hal/firmware/uefi/route.c",
-    "microkernel/memory.c",
+    "microkernel/memory.c", "microkernel/handoff.c",
     "executive/lib/display/text.c", "executive/lib/display/font.c",
     "drivers/nvme/nvme.c", "drivers/gpt/gpt.c",
     "microkernel/process.c",
