@@ -14,7 +14,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from tools import engine
+from tools.qemu import engine
 
 
 class Discovery(unittest.TestCase):

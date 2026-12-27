@@ -1,4 +1,4 @@
-// test/guest/x86_64/streams.h  |  Use raw Stage 0 streams from a ring 3 program.
+// test/guest/streams.h  |  Use raw Stage 0 streams from a ring 3 program.
 //
 // Only an MDLP local handle crosses the trap. No pointers into the user's
 // stack are passed to the kernel. See docs/test/guest-programs.md and monitor/docs/program.md.

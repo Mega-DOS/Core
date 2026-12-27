@@ -12,9 +12,9 @@ import json
 import unittest
 from unittest.mock import patch
 
-from tools.check_guest import HELP
+from test.q35.startup.check_guest import HELP
 from tools.build.ports import ROOT
-from tools.q35 import Console, interactive
+from tools.qemu.q35 import Console, interactive
 
 
 class Manual(unittest.TestCase):
@@ -22,7 +22,7 @@ class Manual(unittest.TestCase):
         self.evidence = json.loads((ROOT / "docs/test/monitor.json").read_text())
 
     def test_requests_match_the_guest_scenarios(self):
-        from tools.check_manual import examples
+        from test.q35.monitor.check_manual import examples
         self.assertEqual(self.evidence["help"], HELP)
         self.assertEqual(self.evidence["examples"], examples())
 

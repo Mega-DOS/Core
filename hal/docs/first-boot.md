@@ -11,7 +11,7 @@ enter `help`, `test fail` and `help` in lowercase.
 One measured run used Apple Clang 21.0.0, LLD 19.1.7 from Zig 0.14.1,
 Python 3.9.6 and UTM's QEMU 10.0.12 with TCG, one Nehalem CPU,
 `pc-q35-10.0`, Intel IOMMU, 128 MiB RAM, NVMe at 00:01.0 and COM1.
-The [runner](../../tools/q35.py) prints the firmware, variables, EFI and GPT
+The [runner](../../tools/qemu/q35.py) prints the firmware, variables, EFI and GPT
 hashes. The EFI file was 11,776 bytes with SHA-256
 `9b45268c0f7c55494761cc99c7a5de5ffde49afed6284148c1ab7ae9c1e1d4ee`.
 
@@ -25,7 +25,7 @@ hashes. The EFI file was 11,776 bytes with SHA-256
 | NVMe takeover | CC 0x460001 to 0, PCI command 7 to 3, CSTS 0 after reset |
 
 `make test` writes the boot paths and physical map to `.build/handoff.txt`.
-The [guest checks](../../tools/check_guest.py) walk the actual page tables
+The [guest checks](../../test/q35/startup/check_guest.py) walk the actual page tables
 through QMP, inspect NVMe and PCI registers, and read back both ends of
 the scratch page. They distinguish BREAK from NUL, verify the prompt
 survives a short write, and inject an NMI to exercise emergency reset.

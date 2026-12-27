@@ -59,7 +59,7 @@ The [driver](../nvme/nvme.c) owns command construction, phase checks and queue
 indices. The [three user operations](../include/private/nvme/support.h) give it no new grants.
 Only the HAL can change mappings, route interrupts, switch privilege or
 [retire DMA](../../hal/docs/driver-dma.md). After a driver BREAK the
-[guest check](../../tools/check_storage.py) runs an ordinary upload. Reading
+[guest check](../../test/q35/storage/check_storage.py) runs an ordinary upload. Reading
 the former register window at `40200000` must fault before a fresh Identify.
 
 - `driver_order` orders earlier reads and writes before later ones. Publish

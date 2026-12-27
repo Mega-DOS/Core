@@ -21,9 +21,9 @@ need TCG, NVMe and their machine's IOMMU. The measured run used Python
 engines from UTM 5.0.9.
 
 1. Put `qemu-system-x86_64` and `qemu-system-aarch64` on PATH or install
-   UTM 5 in Applications on macOS. The [selector](../../tools/engine.py) tries
+   UTM 5 in Applications on macOS. The [selector](../../tools/qemu/engine.py) tries
    each executable separately. If absent, it builds the [UTM CLI
-   adapter](../../tools/utm.c) for that CPU and uses the bundle's ROM directory.
+   adapter](../../tools/qemu/utm.c) for that CPU and uses the bundle's ROM directory.
    Standalone engines use their own defaults. `QEMU` selects x86-64
    and `QEMU_AARCH64` selects Arm. Explicit flags override those variables.
    A missing requested executable or resource directory fails that guest.
@@ -37,7 +37,7 @@ engines from UTM 5.0.9.
 3. Supply UTM 5.0.9's x86 code and variables as well. The defaults
    use the same two filenames under `/Applications/UTM.app/Contents/Resources/qemu`.
    On any host, supply both paths together with `--utm-code` and `--utm-vars`
-   to use local copies. The [fixture manifest](../../tools/ovmf.json) identifies
+   to use local copies. The [fixture manifest](../../tools/qemu/ovmf.json) identifies
    both code/template combinations by SHA-256. A partial, duplicate,
    changed or mixed pair fails before the PC boots. The reference variables
    are raw and UTM's use qcow2. Both code images are raw. These identities
@@ -53,7 +53,7 @@ For example, with paths set in your shell, the same command accepts
 all inputs separately. Omit either resources flag if unneeded.
 
 ```sh
-python3 -Bum tools.regression \
+python3 -Bum test.regression \
   --q35-qemu "$pc_qemu" --q35-resources "$pc_roms" \
   --q35-code "$ovmf" --q35-vars "$pc_vars" \
   --utm-code "$utm_x86_code" --utm-vars "$utm_i386_vars" \
@@ -63,7 +63,7 @@ python3 -Bum tools.regression \
 
 ### Read the results
 
-The [combined runner](../../tools/regression.py) starts with `make test-host`.
+The [combined runner](../../test/regression.py) starts with `make test-host`.
 That includes the [two-CPU object checks](build.md#check-guest-portability),
 synthetic Process and monitor targets, memory fixtures, ownership checks
 and stack tests. Each real build also checks its own assembly, stack and

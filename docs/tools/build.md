@@ -45,7 +45,7 @@ the interactive monitor. Follow the Q35 build below.
 3. Build objects and the embedded driver header in a new temporary
    directory per invocation. Publish successful images under
    `.build/x86_64-q35/`. Relative links keep `.build/monitor.efi` and
-   the existing program paths usable on Q35. The [runner](../../tools/q35.py)
+   the existing program paths usable on Q35. The [runner](../../tools/qemu/q35.py)
    checks the selected EFI file before building a fresh disk in memory.
    Each guest has its own private disk snapshot and variable store.
 
@@ -56,7 +56,7 @@ adapter, a wrong stack register and an image of the wrong CPU type.
 ## Boot the Arm checkpoint
 
 Use `make arm` for two fresh boots and a rejected handoff. The
-[runner](../../tools/virt.py) uses `qemu-system-aarch64` on PATH or builds the
+[runner](../../tools/qemu/virt.py) uses `qemu-system-aarch64` on PATH or builds the
 UTM engine adapter. It looks for `edk2-aarch64-code.fd` and
 `edk2-aarch64-vars.fd` in `.build/firmware`. If both are absent, UTM's
 installed template pair is eligible. Each boot uses its own variables
@@ -69,7 +69,7 @@ make arm VIRT_ARGS="--qemu /path/qemu-system-aarch64 --resources /path/qemu --co
 Run `make test-virt` for the [synthetic trees](../../hal/test/test_tree.c),
 [loader and UART failures](../../hal/test/test_virt.c). Run `make test-memory`
 to check how reservations affect the page ledger. For each good boot
-the [runner](../../tools/virt.py) asks QEMU for `info mtree -f` on a private QMP
+the [runner](../../tools/qemu/virt.py) asks QEMU for `info mtree -f` on a private QMP
 socket. Only the CPU's effective view counts. The RAM and PL011 bases
 and sizes must match the native serial output. The combined report
 stores both views in `machine_maps` for inspection.
@@ -267,7 +267,7 @@ uploaded examples have no device authority and are ordinary programs.
 
 ## How the file reaches firmware
 
-`make run` starts [q35.py](../../tools/q35.py). The [disk builder](../../tools/build/disk.py)
+`make run` starts [q35.py](../../tools/qemu/q35.py). The [disk builder](../../tools/build/disk.py)
 creates a disk with a GUID partition table (GPT) and a FAT32 EFI System
 Partition. It writes the boot file at the x64 fallback path. The runner
 attaches that disk to an emulated NVMe controller. The guest's firmware
@@ -276,7 +276,7 @@ has to find and load the file itself.
 Two independent connections reach QEMU. COM1 carries the operator's
 bytes. A private socket carries the QEMU Machine Protocol (QMP). For
 example, `:break` travels over QMP and the guest's reply comes back on
-COM1. The [guest tests](../../tools/check_guest.py) use the same separation to
+COM1. The [guest tests](../../test/q35/startup/check_guest.py) use the same separation to
 compare a reported memory edit with a direct read of guest RAM.
 
 ## How the driver enters the image
@@ -292,8 +292,8 @@ generated header carries the machine code as constant bytes. Only the
 the bytes to the user code page and supplies the entry offset to Process.
 The kernel call graph has no call into the driver.
 
-[The live test](../../tools/check_storage.py) identifies the namespace, faults
+[The live test](../../test/q35/storage/check_storage.py) identifies the namespace, faults
 the driver on an unmapped page and tries again. It checks the live
 admin mapping during the fault fixture. After each launch,
-[QMP](../../tools/check_driver_dma.py) checks the registers and VT-d root. A
+[QMP](../../test/q35/storage/check_driver_dma.py) checks the registers and VT-d root. A
 successful relaunch alone would miss stale permissions.

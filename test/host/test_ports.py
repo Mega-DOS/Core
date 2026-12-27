@@ -22,7 +22,7 @@ class PortSelection(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             shutil.copyfile(ROOT / "Makefile", root / "Makefile")
-            for folder in ("tools", "drivers/tools", "hal/tools"):
+            for folder in ("tools", "drivers/tools", "hal/tools", "monitor/tools", "test"):
                 shutil.copytree(ROOT / folder, root / folder)
             previous = root / ".build/monitor.efi"
             previous.parent.mkdir()
@@ -33,7 +33,7 @@ class PortSelection(unittest.TestCase):
                     ("aarch64", "virt", "programs", "Q35 only"),
                     ("aarch64", "virt", "runner", "Q35 only")):
                 with self.subTest(arch=arch, platform=platform, action=action):
-                    command = ["python3", "-B", "tools/q35.py"] if action == "runner" else [
+                    command = ["python3", "-B", "tools/qemu/q35.py"] if action == "runner" else [
                         "make", action, f"ARCH={arch}", f"PLATFORM={platform}"]
                     result = subprocess.run(command, env=dict(os.environ, ARCH=arch, PLATFORM=platform),
                                             cwd=root, text=True, capture_output=True, timeout=10)

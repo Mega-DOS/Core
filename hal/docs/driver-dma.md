@@ -84,7 +84,7 @@ both global invalidations with read and write draining. Only then can it
 erase the pages. They stay reserved in the image. An unsafe teardown stops
 the machine.
 
-[The QMP check](../../tools/check_driver_dma.py) pauses the fault fixture in
+[The QMP check](../../test/q35/storage/check_driver_dma.py) pauses the fault fixture in
 ring 3. It walks the CPU and device page tables independently, matches
 the physical pages and checks the permissions. On the first run the host
 queues BREAK while the binding is live. The next timer tick stops the

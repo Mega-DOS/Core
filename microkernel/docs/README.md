@@ -74,8 +74,8 @@ through Process with a test adapter. Run `make test-buffers` for the
 monitor's real backing store and `make portable` to compile Process for
 both CPUs. `make test-host` also checks the [link policy](../../test/host/test_linkage.py)
 with a resolvable but forbidden call to `buffer_drop`. On Q35, `make native` exercises
-[the real entry path](../../hal/docs/user.md), [interrupted writes](../../tools/check_streams.py)
-and [driver retirement](../../tools/check_storage.py).
+[the real entry path](../../hal/docs/user.md), [interrupted writes](../../test/q35/execution/check_streams.py)
+and [driver retirement](../../test/q35/storage/check_storage.py).
 
 ## Read a line of `map`
 

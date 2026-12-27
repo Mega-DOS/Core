@@ -86,7 +86,7 @@ progress and never repeats an uncertain transfer.
 
 ## Exercise the failure paths
 
-Run `make native` for the [COM1 and QMP checks](../../tools/check_streams.py).
+Run `make native` for the [COM1 and QMP checks](../../test/q35/execution/check_streams.py).
 
 - [probe](../../test/guest/probes/probe.c) checks permissions, zero requests, each octet and repeated EOF.
 - [producer](../../test/guest/probes/producer.c) checks the counts for `00 80 FF` and `Run`. Its optional three-byte plan selects exit 0, exit 7, a fault or empty transfers with ASCII `0`, `7`, `F` or `E`. The next two binary bytes give the expected output and log counts for nonempty writes. See `.build/completion.log` for the replies and compared bytes.

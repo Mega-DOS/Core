@@ -14,7 +14,8 @@ import sys
 from tempfile import TemporaryDirectory
 import unittest
 
-from tools import virt
+from tools.qemu import virt
+from test.virt.checkpoint import report
 
 SUCCESS = b"MD-CORE ARM POST-UEFI OK\r\n"
 REFUSAL = b"MD-CORE ARM HANDOFF REFUSED\r\n"
@@ -34,7 +35,7 @@ MACHINE_MAP = ("FlatView #0\r\n"
 
 class ArmBoot(unittest.TestCase):
     def test_checkpoint_accepts_the_ram_and_uart_seen_by_the_cpu(self):
-        self.assertEqual(virt.report(REPORT, mtree=MACHINE_MAP), REPORT)
+        self.assertEqual(report(REPORT, mtree=MACHINE_MAP), REPORT)
 
     def test_refuse_q35_before_opening_any_image(self):
         result = subprocess.run([sys.executable, "-B", virt.__file__],
@@ -118,14 +119,14 @@ with socket.socket(fileno=fd) as qmp, qmp.makefile('rb') as requests:
                 virt.observe([script], Path(folder), timeout=0.5)
 
     def test_invalid_handoff_must_refuse_unambiguously(self):
-        self.assertEqual(virt.report(REFUSAL, negative=True), REFUSAL)
+        self.assertEqual(report(REFUSAL, negative=True), REFUSAL)
         for data in (REPORT, REFUSAL + SUCCESS, SUCCESS + REFUSAL, REPORT + REFUSAL, b""):
             with self.subTest(data=data), self.assertRaises(ValueError):
-                virt.report(data, negative=True)
+                report(data, negative=True)
 
     def test_require_the_complete_native_report(self):
         banner = b"BdsDxe: starting Boot0001\r\n"
-        self.assertEqual(virt.report(banner + REPORT, mtree=MACHINE_MAP), REPORT)
+        self.assertEqual(report(banner + REPORT, mtree=MACHINE_MAP), REPORT)
         for data in (REPORT.replace(b"EL1", b"EL0"), REPORT.replace(b"128", b"129"),
                      REPORT.replace(b"128", b"16400"), REPORT.replace(b"128", b"0"),
                      REPORT[REPORT.index(b"MD-CORE"):], REFUSAL + REPORT,
@@ -133,16 +134,16 @@ with socket.socket(fileno=fd) as qmp, qmp.makefile('rb') as requests:
                      b"prefix " + REPORT, REPORT.replace(b"AA64", b"X64"),
                      REPORT.replace(b"48000000", b"0"), REPORT.replace(b"9760", b"9761")):
             with self.subTest(data=data), self.assertRaises(ValueError):
-                virt.report(data, mtree=MACHINE_MAP)
+                report(data, mtree=MACHINE_MAP)
 
     def test_reject_mismatched_ram_and_uart_resources(self):
         for old, new, message in ((b"48000000", b"40000000", "RAM does not match"),
                                   (b"9A00000", b"9000000", "PL011 does not match"),
                                   (b"bytes 4096", b"bytes 8192", "PL011 does not match")):
             with self.subTest(field=old), self.assertRaisesRegex(ValueError, message):
-                virt.report(REPORT.replace(old, new), mtree=MACHINE_MAP)
+                report(REPORT.replace(old, new), mtree=MACHINE_MAP)
         with self.assertRaisesRegex(ValueError, "Invalid QEMU RAM"):
-            virt.report(REPORT, mtree=MACHINE_MAP.replace("000000004fffffff", "0000000057ffffff"))
+            report(REPORT, mtree=MACHINE_MAP.replace("000000004fffffff", "0000000057ffffff"))
 
     def test_require_one_ram_range_and_one_uart_in_the_cpu_view(self):
         uart = MACHINE_MAP.splitlines(keepends=True)[-2]
@@ -154,7 +155,7 @@ with socket.socket(fileno=fd) as qmp, qmp.makefile('rb') as requests:
                 (MACHINE_MAP + uart, "PL011 range"),
                 (MACHINE_MAP + ram.replace("mach-virt.ram", "extra-ram"), "RAM range")):
             with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
-                virt.report(REPORT, mtree=machine_map)
+                report(REPORT, mtree=machine_map)
 
 
 if __name__ == "__main__":

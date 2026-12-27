@@ -22,7 +22,7 @@ install just a local toolchain fallback, run
 `python3 -m pip install --no-deps --target .build/tools ziglang==0.14.1`.
 
 Use QEMU with `pc-q35-10.0`, Intel IOMMU and NVMe support. The runner finds
-`qemu-system-x86_64` on PATH or builds a small [CLI adapter](../tools/utm.c)
+`qemu-system-x86_64` on PATH or builds a small [CLI adapter](../tools/qemu/utm.c)
 for UTM 5 on macOS. Set `QEMU` to select a particular executable.
 
 Place the two [pinned OVMF files](https://github.com/Mega-DOS/MD-Design/blob/main/research/small-uefi.md#repeat-the-experiment)

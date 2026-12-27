@@ -16,7 +16,7 @@ describes responsibilities. Follow these links to the current implementation.
 
 | Owner | Responsibility | Current source and guide |
 | --- | --- | --- |
-| Hardware | Physical devices, interrupts, and time exposed by a machine. | Stage 0 runs on the emulated [Q35 machine](../tools/q35.py). |
+| Hardware | Physical devices, interrupts, and time exposed by a machine. | Stage 0 runs on the emulated [Q35 machine](../tools/qemu/q35.py). |
 | Boot adapter | Calls UEFI, collects the evidence needed after firmware exits, and enters Stage 0. | [`boot/loader.c`](../boot/loader.c) · [UEFI and first boot](../hal/docs/uefi.md) · [first-run observations](../hal/docs/first-boot.md) |
 | HAL | Owns translations, protection, interrupts, timers, device bindings, and reset. | [`hal/x86_64/cpu.c`](../hal/x86_64/cpu.c) · [HAL guide](../hal/docs/README.md) |
 | Microkernel | Owns thread and Process execution, isolation, authority, communication, synchronization, and preemption. | [`microkernel/process.c`](../microkernel/process.c) · [microkernel guide](../microkernel/docs/README.md) |
@@ -24,7 +24,7 @@ describes responsibilities. Follow these links to the current implementation.
 | Drivers | Own device protocols and device-specific request handling in isolated programs. | [`drivers/nvme/nvme.c`](../drivers/nvme/nvme.c) · [driver guide](../drivers/docs/README.md) |
 | Monitor | Stage 0's privileged developer and recovery interface. It can inspect and operate the current machine before user-space services exist. | [`monitor/monitor.c`](../monitor/monitor.c) · [monitor guide](../monitor/docs/README.md) · [serial protocol](../monitor/docs/serial-protocol.md) |
 | Guest fixtures | Exercise the upload and execution path as ordinary user programs. | [COPY example](../test/guest/examples/copy.c) · [guest program notes](test/guest-programs.md) |
-| Host tools and tests | Build, launch, inspect and verify the guest from the host. | [Q35 runner](../tools/q35.py) · [combined boot-disk check](../test/host/test_boot_disk.c) · [host tools](tools/README.md) · [regression suites](test/regression.md) |
+| Host tools and tests | Build, launch, inspect and verify the guest from the host. | [Q35 runner](../tools/qemu/q35.py) · [combined boot-disk check](../test/host/test_boot_disk.c) · [host tools](tools/README.md) · [regression suites](test/regression.md) |
 
 ### Module layout
 
@@ -42,6 +42,13 @@ small source set flat. The renderer and font live in `executive/lib/display/`.
 Storage code lives in `drivers/nvme/`, with CPU-specific user support
 in `drivers/nvme/cpu/`, and the pure parser in `drivers/gpt/`. Stage 0's
 serial writer stays in the monitor.
+
+[QEMU sessions](../tools/qemu/q35.py) own machine lifetime and both
+control channels. See [console input](../tools/console/keyboard.py) for
+host keyboard handling and the [monitor file client](../monitor/tools/artifacts.py)
+for serial framing. The [combined runner](../test/regression.py) checks
+the [named Q35 suite](../test/q35/suite.py) and the
+[ArmVirt checkpoint](../test/virt/checkpoint.py).
 
 Shared host build utilities live in `tools/build/`. HAL keeps both CPU
 stack checkers in `hal/tools/` and drivers keeps the NVMe COFF checker in

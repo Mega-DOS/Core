@@ -175,7 +175,7 @@ readiness. DX selects the I/O port and AL carries one byte to it.
 
 ## Reproduce the evidence
 
-Run `make billy` for the focused [Q35 checks](../../tools/check_billy.py)
+Run `make billy` for the focused [Q35 checks](../../test/q35/monitor/check_billy.py)
 or `make test` for the full suite. The host starts a separate machine
 for each example. It checks the complete displayed rows, reads physical
 RAM through QMP and requires an empty COM1 input queue on the host before
@@ -199,7 +199,7 @@ each of `billy-auto` and `billy-patched` has three files. The suffix
 The recorded build used Apple Clang 21.0.0 (clang-2100.5.3.3) and LLD
 19.1.7. The 80,896-byte EFI image had SHA-256
 `06e8ceb54f58456481504576b83c0ec21cf26fe6b7ac5dab5f6a9e6b0f0cf6f7`.
-The [runner](../../tools/q35.py) prints hashes for the current image,
+The [runner](../../tools/qemu/q35.py) prints hashes for the current image,
 disk, OVMF and variable store. Addresses and interrupt counts can vary.
 
 These runs used QEMU 10.0.12, `pc-q35-10.0`, TCG, one Nehalem x86-64

@@ -50,7 +50,7 @@ The processor leaves DS, ES, FS and GS out of its interrupt frame. The
 stub saves their four 16-bit selectors in eight more bytes of the private
 record. The kernel checks them against the flat user segments or the null
 slot before restoring them. On the pinned Nehalem CPU a user cannot set
-a separate FS or GS base. [The uploaded loop test](../../tools/check_program_image.py)
+a separate FS or GS base. [The uploaded loop test](../../test/q35/execution/check_program_image.py)
 marks all four selectors once, then reads them through QMP across ticks
 and a BREAK followed by `cont`.
 [The build](../../tools/build/build.py) checks the pushes and pops in both directions.
@@ -67,7 +67,7 @@ scratch page. Fault 14 is a page fault. Error 7 combines protection,
 write and user bits. The port reads CR2 only for this
 vector. It marks the address as present even if CR2 is zero. The monitor keeps its
 scratch byte and its reservations. A kernel fault still stops the machine.
-[The guest test](../../tools/check_process.py) repeats both commands,
+[The guest test](../../test/q35/execution/check_process.py) repeats both commands,
 checks the actual RAM and walks the original page tables after return.
 
 ## Take the CPU back
@@ -87,6 +87,6 @@ which deliberately raises fault 6. This fault carries no address.
 
 The next launch gets a clean stack. Only the HAL can restore the live
 frame. The Monitor [decodes a copy](../include/private/cpu/x86_64/diagnostics.h) for `regs`.
-Try the [unsafe stack check](../../tools/check_program_image.py) in
+Try the [unsafe stack check](../../test/q35/execution/check_program_image.py) in
 `make native`. It checks that a refused `cont` leaves the same registers
 visible before `abort`.

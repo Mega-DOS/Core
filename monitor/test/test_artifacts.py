@@ -12,7 +12,7 @@ import re
 import threading
 import unittest
 
-from tools.artifacts import ACK, BadWire, CHUNK, LIMIT, Refused, file_command, packets, read_frames, upload
+from monitor.tools.artifacts import ACK, BadWire, CHUNK, LIMIT, Refused, file_command, packets, read_frames, upload
 
 
 class Link:

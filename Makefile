@@ -27,35 +27,35 @@ programs:
 
 arm:
 	ARCH=aarch64 PLATFORM=virt python3 -B tools/build/build.py --negative
-	ARCH=aarch64 PLATFORM=virt python3 -Bu tools/virt.py --negative $(VIRT_ARGS)
+	ARCH=aarch64 PLATFORM=virt python3 -Bu tools/qemu/virt.py --negative $(VIRT_ARGS)
 
 run: build
 ifeq ($(ARCH)/$(PLATFORM),aarch64/virt)
-	python3 -Bu tools/virt.py $(VIRT_ARGS)
+	python3 -Bu tools/qemu/virt.py $(VIRT_ARGS)
 else
-	python3 -Bu tools/q35.py $(Q35_ARGS)
+	python3 -Bu tools/qemu/q35.py $(Q35_ARGS)
 endif
 
 display: build
-	python3 -Bu tools/q35.py --display $(Q35_ARGS)
+	python3 -Bu tools/qemu/q35.py --display $(Q35_ARGS)
 
 keyboard: build
-	python3 -Bu tools/q35.py --keyboard $(Q35_ARGS)
+	python3 -Bu tools/qemu/q35.py --keyboard $(Q35_ARGS)
 
 recovery: build
-	python3 -Bu tools/q35.py --recovery $(Q35_ARGS)
+	python3 -Bu tools/qemu/q35.py --recovery $(Q35_ARGS)
 
 artifacts: build
-	python3 -Bu tools/q35.py --artifacts $(Q35_ARGS)
+	python3 -Bu tools/qemu/q35.py --artifacts $(Q35_ARGS)
 
 billy: build
-	python3 -Bu tools/q35.py --billy $(Q35_ARGS)
+	python3 -Bu tools/qemu/q35.py --billy $(Q35_ARGS)
 
 native: build programs
-	python3 -Bu tools/q35.py --native $(Q35_ARGS)
+	python3 -Bu tools/qemu/q35.py --native $(Q35_ARGS)
 
 dma: build
-	python3 -Bu tools/q35.py --dma $(Q35_ARGS)
+	python3 -Bu tools/qemu/q35.py --dma $(Q35_ARGS)
 
 MONITOR_SOURCES = executive/lib/display/text.c executive/lib/display/font.c \
 	boot/map.c boot/route.c monitor/monitor.c monitor/hex.c monitor/disk.c \
@@ -169,7 +169,7 @@ test-transfer:
 
 test-host: portable test-display test-keys test-buffers test-transfer test-process test-target test-memory test-virt test-discovery test-apic test-cpu test-console test-route test-windows test-remapping
 ifeq ($(shell uname -s),Darwin)
-	$(CLANG) -fobjc-arc -Wall -Wextra -Werror -fsyntax-only tools/mac_view.m
+	$(CLANG) -fobjc-arc -Wall -Wextra -Werror -fsyntax-only tools/console/mac_view.m
 endif
 	python3 -B test/host/test_docs.py
 	python3 -B test/host/test_manual.py
@@ -181,11 +181,13 @@ endif
 	python3 -B hal/test/test_arm_stack.py
 	python3 -B test/host/test_virt.py
 	python3 -B test/host/test_engine.py
+	python3 -B test/host/test_refusal.py
+	python3 -B test/host/test_suite.py
 	python3 -B test/host/test_regression.py
 	python3 -B monitor/test/test_serial_protocol.py
 
 regression:
-	python3 -Bu tools/regression.py $(REGRESSION_ARGS)
+	python3 -Bu test/regression.py $(REGRESSION_ARGS)
 
 test: test-host build programs
-	python3 -Bu tools/q35.py --test $(Q35_ARGS)
+	python3 -Bu tools/qemu/q35.py --test $(Q35_ARGS)

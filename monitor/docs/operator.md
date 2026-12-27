@@ -207,7 +207,7 @@ physical copy to `B0 C1 F4`. The second placement restores `41`. Dropping
 the buffer leaves that byte available to inspect and change to `80`.
 This whole exercise stays at the prompt with scratch non-executable.
 
-The [two-console check](../../tools/check_billy.py) in `make billy` starts
+The [two-console check](../../test/q35/monitor/check_billy.py) in `make billy` starts
 typing `ex` over COM1, submits the patch from the keyboard, then finishes
 `am 37d020` over COM1. Both consoles show the new byte. Compare
 `.build/patch-keyboard.png` and `.build/patch-serial.png`.
@@ -242,7 +242,7 @@ go 37d041
 The first four bytes load COM1's data port `03F8` into DX. `B0 21` puts
 the ASCII exclamation mark in AL. `EE` sends it to that port. `F4` halts
 with maskable interrupts disabled. Look for exactly `!` on COM1, with
-no newline or prompt. The [Q35 test](../../tools/check_billy.py) also checks
+no newline or prompt. The [Q35 test](../../test/q35/monitor/check_billy.py) also checks
 the halted instruction pointer at `37D049`.
 
 Type the host command `:quit` or interrupt the runner, then run
@@ -307,7 +307,7 @@ The colon belongs to the host. Type `:load`, `:save` and `:dump` in
 lowercase. The host sends only the verb, exact buffer name and optional
 `frames` over COM1. For example, `:save IMAGE .build/returned.efi` sends
 `save IMAGE frames` and waits for `READY SAVE FRAMES`. Quote paths with spaces.
-The [file client](../../tools/artifacts.py) uses one ordinary frame for
+The [file client](../../monitor/tools/artifacts.py) uses one ordinary frame for
 uploads up to 4 KiB and [numbered records](serial-protocol.md#multiple-frames)
 for longer uploads and all file exports. Guest keyboard commands can
 inspect the result. File paths stay on the host.
@@ -325,7 +325,7 @@ Add `Q35_ARGS=--serial` to inspect `BOOT` (the boot image), `ALL`
 
 ## Try BREAK during an upload
 
-Run `make recovery` for the full [Q35 demonstration](../../tools/check_recovery.py).
+Run `make recovery` for the full [Q35 demonstration](../../test/q35/monitor/check_recovery.py).
 The host starts a ten-byte upload, sees `BILLY` in guest RAM, then sends
 BREAK. It tries to drop the buffer and write to scratch before allowing
 the guest back to the prompt. Inspect `.build/interrupted.png` and

@@ -12,7 +12,7 @@ Consumer builds omit it and its entry paths.
 
 ## What happens when you press Return?
 
-At `*`, type `help` and press Return. The [host console](../../tools/q35.py)
+At `*`, type `help` and press Return. The [host console](../../tools/qemu/q35.py)
 sends the four letters followed by carriage return and line feed. The guest
 receives six bytes. You get one response. Here's where the extra byte goes.
 
@@ -136,7 +136,7 @@ restores the input and image and judges each destination independently.
 
 The interactive `put` finishes during one command. The [host tests](../test/test_buffers.c)
 exercise the intermediate and failed states, including a writer that
-claims success after a failed append. The [guest checks](../../tools/check_buffers.py)
+claims success after a failed append. The [guest checks](../../test/q35/monitor/check_buffers.py)
 use QEMU to confirm that physical `poke` cannot reach the buffer and
 that dropping it clears its pages before another reservation uses them.
 
@@ -156,7 +156,7 @@ boundary. A successful copy has a positive length, so the monitor can
 safely print the inclusive last address.
 
 Run `make test-buffers billy` for the [host boundary tests](../test/test_buffers.c)
-and [Q35 checks](../../tools/check_billy.py). The host reads the entire
+and [Q35 checks](../../test/q35/monitor/check_billy.py). The host reads the entire
 physical page over QMP after each attempt and walks the live mappings
 before and after placement.
 
@@ -189,13 +189,13 @@ produced byte and the first unavailable one.
 
 The screen shows `COMPLETE` or `INCOMPLETE` beside the command history.
 Only the host receives the wire replies. Binary data never goes through
-the text renderer. The [live test](../../tools/check_recovery.py) compares
+the text renderer. The [live test](../../test/q35/monitor/check_recovery.py) compares
 the guest's pixels with this exact history.
 
 ## Follow a file through COM1
 
 Try [the boot file round trip](operator.md#transfer-host-files). For
-`:save IMAGE .build/returned.efi`, [the host](../../tools/artifacts.py)
+`:save IMAGE .build/returned.efi`, [the host](../../monitor/tools/artifacts.py)
 sends `save IMAGE frames`. Three checks happen before a file can appear.
 
 1. **Is there a result?** [`buffer_export`](../buffers.c) refuses an empty
@@ -244,7 +244,7 @@ The loop fills one 16-byte array, then `exam_row` uses those same bytes
 for both views. For a byte like `4D`, shifting right four bits selects
 the digit `4` and masking the low four bits selects `D`. The ASCII side
 shows `M`. A line feed (`0A`) becomes a dot so it cannot split the row.
-The host [recognizes the prompt](../../tools/q35.py) only at the start
+The host [recognizes the prompt](../../tools/qemu/q35.py) only at the start
 of a line, leaving any `*` inside the ASCII column alone.
 
 ## How a physical address becomes an array index
@@ -257,7 +257,7 @@ The parser checks for overflow before adding each digit. The memory
 routine subtracts the page base and checks the resulting unsigned index
 before using it. An address just below the page becomes a very large
 index. This also prevents incidental access to device registers.
-[The guest tests](../../tools/check_guest.py) check both ends of the page
+[The guest tests](../../test/q35/startup/check_guest.py) check both ends of the page
 against QEMU's view of physical RAM.
 
 Return to the [context map](../../docs/CONTEXT-MAP.md) or read the

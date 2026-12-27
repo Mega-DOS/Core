@@ -33,7 +33,8 @@ class Regression(unittest.TestCase):
         self.reports.mkdir(parents=True)
         for board in ("q35", "q35-utm", "virt"):
             (self.reports / f"{board}.json").write_text('{"outcome":"passed"}')
-        shutil.copytree(ROOT / "tools", self.root / "tools")
+        for name in ("tools", "test", "monitor/tools"):
+            shutil.copytree(ROOT / name, self.root / name)
         (self.root / "Makefile").write_text("test-host:\n\t@echo host fixture\n")
         # Substitute a small PE for the compiler output. The runners
         # must still inspect it before launching any emulator.
@@ -48,7 +49,7 @@ class Regression(unittest.TestCase):
         self.engine.chmod(0o700)
 
     def boot(self, *args):
-        result = subprocess.run([sys.executable, "-Bm", "tools.regression", *args],
+        result = subprocess.run([sys.executable, "-Bm", "test.regression", *args],
                                 env={k: v for k, v in os.environ.items() if k != "PYTHONPATH"},
                                 cwd=self.root, capture_output=True, text=True, timeout=12)
         self.assertNotEqual(result.returncode, 0)
@@ -75,11 +76,8 @@ class Regression(unittest.TestCase):
         self.assertEqual(self.outcome("q35"), "pending")
 
     def substitute_runner(self, program):
-        runner = self.root / "tools/virt.py"
-        original = runner.with_name("arm_fixture.py")
-        if not original.exists():
-            runner.rename(original)
-        runner.write_text("from tools.arm_fixture import report\nif __name__ == '__main__':\n"
+        runner = self.root / "tools/qemu/virt.py"
+        runner.write_text("if __name__ == '__main__':\n"
                           + textwrap.indent(program, "    "))
 
     def test_zero_exit_without_a_guest_report_cannot_pass(self):
@@ -179,7 +177,7 @@ os.kill(os.getpid(), signal.SIGKILL)
     def pc_inputs(self):
         # Give this disposable checkout its own known firmware identities.
         # The real manifest stays pinned and needs no host firmware here.
-        path = self.root / "tools/ovmf.json"
+        path = self.root / "tools/qemu/ovmf.json"
         manifest = json.loads(path.read_text())
         for name, prefix in (("q35", "pc"), ("q35-utm", "utm")):
             for field in ("code", "vars"):
@@ -219,7 +217,7 @@ sys.stdout.buffer.write(b'\r\nSTOP  memory map\r\n')
 
     def test_lone_banner_cannot_replace_vga_and_command_evidence(self):
         args = self.pc_inputs()
-        (self.root / "tools/q35.py").write_text(r"""
+        (self.root / "tools/qemu/q35.py").write_text(r"""
 import json, sys
 from pathlib import Path
 proof = Path(sys.argv[sys.argv.index("--record") + 1])
@@ -233,7 +231,7 @@ proof.write_text(json.dumps(dict(markers=["\r\nMEGA-DOS MACHINE MONITOR 0.1"])))
         args = self.pc_inputs()
         for missing, present in (("serial", "vga"), ("vga", "serial")):
             with self.subTest(missing=missing):
-                (self.root / "tools/q35.py").write_text(f"""
+                (self.root / "tools/qemu/q35.py").write_text(f"""
 import json, sys
 from pathlib import Path
 print("Q35 mode=vga []")
@@ -245,7 +243,7 @@ proof.write_text(json.dumps(dict(markers=["{present}"], boots=dict({present}=dic
 
     def test_template_changed_during_guest_run(self):
         args = self.pc_inputs()
-        (self.root / "tools/q35.py").write_text("""
+        (self.root / "tools/qemu/q35.py").write_text("""
 from pathlib import Path
 Path("pcvars").write_bytes(b"changed")
 """)
@@ -269,15 +267,31 @@ exec sleep 10
 
     def test_different_disks_fail_the_second_pair(self):
         args = self.pc_inputs()
+        self.write_boot_report()
+        self.assertIn("disk changed between firmware pairs", self.boot(*args))
+        self.assertEqual(self.outcome("q35"), "passed")
+        self.assertEqual(self.outcome("q35-utm"), "failed")
+        self.assertEqual(self.outcome("virt"), "pending")
+
+    def test_missing_scenario_cannot_borrow_an_old_report(self):
+        args = self.pc_inputs()
+        self.write_boot_report()
+        runner = self.root / "tools/qemu/q35.py"
+        runner.write_text(runner.read_text().replace("scenarios=REQUIRED", "scenarios=REQUIRED[:-1]"))
+        self.assertIn("Q35 scenario coverage incomplete", self.boot(*args))
+        self.assertEqual(self.outcome("q35"), "failed")
+
+    def write_boot_report(self):
         # Substitute only the runner's report. The coordinator must still
         # reject two individually complete reports of different disks.
-        (self.root / "tools/q35.py").write_text(r"""
+        (self.root / "tools/qemu/q35.py").write_text(r"""
 from hashlib import sha256
 import json, sys
 from pathlib import Path
-from tools.check_guest import HELP
+from test.q35.startup.check_guest import HELP
+from test.q35.coverage import REQUIRED
 name = "q35" if Path(sys.argv[sys.argv.index("--code")+1]).name == "pccode" else "q35-utm"
-pair = json.loads(Path("tools/ovmf.json").read_text())[name]
+pair = json.loads(Path("tools/qemu/ovmf.json").read_text())[name]
 prompt = "\r\nMEGA-DOS MACHINE MONITOR 0.1  x86-64  4 KiB conventional\r\n4 KiB scratch  COM1  BREAK armed\r\n*"
 status = "Q35  RAM pages 32768  conventional 1  image 2  retained 32765\r\nPCIe ECAM D0000000  bytes 10000000\r\nNVMe BAR 800000000  CC 0\r\n"
 common = dict(prompt=prompt, status=status, help=HELP, map="UEFI type", ecam=[0xd0000000, 1<<28],
@@ -285,15 +299,11 @@ common = dict(prompt=prompt, status=status, help=HELP, map="UEFI type", ecam=[0x
 vga = dict(common, keyboard_help=HELP, framebuffer=[0x80000000, 1<<24],
            gop=dict(base=0x80000000, width=pair["width"], height=pair["height"]))
 common["break"] = "BREAK\r\n*"
-proof = dict(pair, code_format="raw", markers=[prompt]*2, boots=dict(serial=common, vga=vga),
+proof = dict(pair, scenarios=REQUIRED, code_format="raw", markers=[prompt]*2, boots=dict(serial=common, vga=vga),
              efi_sha256=sha256(Path(".build/x86_64-q35/monitor.efi").read_bytes()).hexdigest(),
              disk_sha256=sha256(name.encode()).hexdigest())
 Path(sys.argv[sys.argv.index("--record")+1]).write_text(json.dumps(proof))
 """)
-        self.assertIn("disk changed between firmware pairs", self.boot(*args))
-        self.assertEqual(self.outcome("q35"), "passed")
-        self.assertEqual(self.outcome("q35-utm"), "failed")
-        self.assertEqual(self.outcome("virt"), "pending")
 
     def test_duplicate_mixed_wrong_or_missing_second_pair(self):
         args = self.pc_inputs()

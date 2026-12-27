@@ -110,7 +110,7 @@ and a code selector the routine just pushed. Execution continues at
 Now follow vector 2, a non-maskable interrupt (NMI). Its IDT entry selects
 IST slot 3. The CPU switches to that stack before entering `fault_entry`.
 The handler aligns the stack and calls `stop`. The
-[guest test](../../tools/check_guest.py) injects this event after normal
+[guest test](../../test/q35/startup/check_guest.py) injects this event after normal
 commands and waits for the diagnostic and reset.
 
 ## Why stop the disk before changing mappings?

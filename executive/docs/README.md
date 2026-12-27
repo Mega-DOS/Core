@@ -74,10 +74,10 @@ so its origin is (92, 108). Row 3 starts at y = 144. The dot at
 | UTM | `C0000000` | 800 × 600, 800 | 1 | (92, 108) | 469 |
 
 These are measured results. Both PCI windows are 16 MiB. The
-[guest test](../../tools/check_screen.py) reads the active VGA registers
+[guest test](../../test/q35/monitor/check_screen.py) reads the active VGA registers
 and PCI BARs through QMP, checks them against the screen dump and
 `status`, and reads the first dot directly from video RAM. In both
-captures its BGRx word was `0052F7CB`. The [page walk](../../tools/check_guest.py)
+captures its BGRx word was `0052F7CB`. The [page walk](../../test/q35/startup/check_guest.py)
 independently counts the mapped pages through the last visible byte.
 
 ## What moves when the screen fills?
@@ -99,7 +99,7 @@ At each prompt and local keystroke `terminal_present` overlays any
 without changing the saved text. It compares this view with the previous
 screen and paints changed cells. It marks the cursor cell for repaint so the underline can move
 without leaving a trail. When a command completes, the monitor sends the final star over COM1.
-This ordering gives the [host tests](../../tools/check_screen.py) a
+This ordering gives the [host tests](../../test/q35/monitor/check_screen.py) a
 reliable point to capture the display.
 
 ## Try the boundary cases

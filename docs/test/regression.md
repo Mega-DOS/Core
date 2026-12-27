@@ -2,6 +2,24 @@
 
 *Co-authored by Mega-DOS contributors and OpenAI Codex.*
 
+## Choose a guest scenario
+
+Run `make billy` for scratch placement and handoff, `make native` for
+user execution, BREAK and stream grants, or `make dma` for DMA isolation.
+The [suite](../../test/q35/suite.py) announces each name before launch
+and marks it complete after its observations pass. The [required
+names](../../test/q35/coverage.py) are declared independently. The
+combined runner verifies completion again from the fresh guest report.
+Use the scenario name to find its launch and transcript in the log.
+
+The [shared refusal check](../../test/q35/startup/refusal.py) requires
+the expected STOP and reset without reaching a monitor prompt. CPU,
+PCI and remapper scenarios also check their own device or execution
+evidence. Without COM1 the test inspects the display and reset instead.
+[ArmVirt](../../test/virt/checkpoint.py) ends at a PL011 marker, where
+the host verifies the accounting and halts its own QEMU process.
+The invalid handoff has a separate terminal marker.
+
 ## Check the command manual
 
 [Monitor evidence](monitor.json) records the expected guest `help` bytes,
@@ -9,9 +27,9 @@ host terminal controls and tutorial requests for this revision. Run
 `make test-host` to compare them with the [host operator interface](../../test/host/test_manual.py)
 and the live suite's expected replies. Run `make regression` to check
 those replies over COM1 and the Q35 keyboard with both firmware pairs.
-The [manual check](../../tools/check_manual.py) repeats each guest tutorial
+The [manual check](../../test/q35/monitor/check_manual.py) repeats each guest tutorial
 command on COM1 and the Q35 keyboard. The colon commands are host controls
-and use the serial file client. The [artifact scenario](../../tools/check_artifacts.py)
+and use the serial file client. The [artifact scenario](../../test/q35/monitor/check_artifacts.py)
 supplies BOOT and CUT.
 
 Give the website build a clean checkout of that commit in `MD_CORE`.
@@ -24,7 +42,7 @@ A page build alone cannot establish that a guest answered.
 ## How to check program diagnostics
 
 `make native` runs the [MIX walkthrough](../../monitor/docs/program.md#keeping-diagnostics-separate)
-on the disposable guest. The [program checks](../../tools/check_program_image.py)
+on the disposable guest. The [program checks](../../test/q35/execution/check_program_image.py)
 compare the two exported files byte for byte and save the verified console
 in `.build/diagnostics.png`. A short writer in either position exercises
 `dump`. A separate producer ignores a failed diagnostic write and exits zero.
@@ -39,7 +57,7 @@ The checks interrupt that loop with BREAK and release it with `abort`.
 `make programs` uses [build_programs.py](../../tools/build/build_programs.py) to build
 the [ordinary C tools](guest-programs.md) separately from
 the boot image. Both `make native` and `make test` do this automatically.
-The [stream checks](../../tools/check_streams.py) boot a fresh Q35 guest, upload
+The [stream checks](../../test/q35/execution/check_streams.py) boot a fresh Q35 guest, upload
 the executables over COM1 and run two copies in succession before
 exporting either result. The host compares the source and both results
 with the original bytes.
@@ -61,7 +79,7 @@ takes the parsed route through the post-retirement publication check.
 
 `make native` runs a negative boot without NX and a VGA boot with process
 tests, two interruptions of an uploaded loop and driver teardown checks.
-See `.build/process.png` and `.build/read.png`. The [host](../../tools/check_storage.py)
+See `.build/process.png` and `.build/read.png`. The [host](../../test/q35/storage/check_storage.py)
 compares every byte from `read 0`, `read 1`, `read 2048` and `read 135167` against
 the same in-memory disk used to start the guest. Each success transfers
 34 sectors of 512 bytes, covering the header, all 32 sectors of the
@@ -81,10 +99,10 @@ writes absorbed by the snapshot.
 ## Follow a moved endpoint
 
 `make test` also boots the same disk with NVMe in slot 3, VGA in slot 4,
-then both changes together. [QMP and ECAM](../../tools/check_guest.py) identify the
-endpoints independently. [Trace events](../../tools/check_dma.py) must name the
+then both changes together. [QMP and ECAM](../../test/q35/startup/check_guest.py) identify the
+endpoints independently. [Trace events](../../test/q35/storage/check_dma.py) must name the
 moved requester for both the successful transfer and the denied writes.
-During a driver stop the host [walks the context table](../../tools/check_driver_dma.py)
+During a driver stop the host [walks the context table](../../test/q35/storage/check_driver_dma.py)
 and requires exactly one present requester. The default slot has no
 grant after the move. Check the `PCI` lines after BREAK, native reads and
 `go`. An extra NVMe function or a PCIe bridge must reset before the prompt.
@@ -96,7 +114,7 @@ Run `make test-windows` for synthetic [BAR masks](../../hal/test/test_bar.c),
 The last PCI run in `make test` sets `opt/ovmf/X-PciMmio64Mb` to 16384
 and `nvme.msix_qsize` to 513. Check the `BAR` line against the preceding
 runs. The assigned address must move, the size must grow and the
-[QMP checks](../../tools/check_driver_dma.py) must still find just two device
+[QMP checks](../../test/q35/storage/check_driver_dma.py) must still find just two device
 pages in the driver window. Read the [grant rules](../../hal/docs/driver-dma.md)
 before changing the supported hardware.
 
@@ -116,7 +134,7 @@ their pages and requester. An emulator warning alone cannot pass the test.
 
 Run `make test-console` for the [firmware resource cases](../../hal/test/test_resources.c)
 and a [scripted UART](../../hal/test/test_uart_io.c). A stuck transmitter
-must time out. On Q35 the [host adapter](../../tools/q35.py) verifies the serial
+must time out. On Q35 the [host adapter](../../tools/qemu/q35.py) verifies the serial
 I/O range in QMP before using the scratch register. A checksummed SPCR
 pointing at COM2 must stop the guest before the first prompt.
 
@@ -124,14 +142,14 @@ Run `make test-cpu` and `make test-windows` for
 [processor refusals](../../hal/test/test_capabilities.c) and narrow
 [physical windows](../../hal/test/test_window.c). These fixtures
 supply register values. Q35 executes the real instructions and the
-[guest checks](../../tools/check_guest.py) read CR0, CR4 and EFER through QMP.
+[guest checks](../../test/q35/startup/check_guest.py) read CR0, CR4 and EFER through QMP.
 Alongside Nehalem, Westmere runs the protected exit, fault and timer
 tests. The five capability refusal scenarios separately hide NX, CLFLUSH, SEP, SYSCALL
 and SSE2. Each trace must show firmware Identify and no native NVMe
 retirement, VT-d register writes, translations or faults.
 
 Run `make test-apic` for [alternate wiring](../../hal/test/test_madt.c)
-and [controller checks](../../hal/test/test_apic.c). The [QMP checks](../../tools/check_apic.py)
+and [controller checks](../../hal/test/test_apic.c). The [QMP checks](../../test/q35/startup/check_apic.py)
 compare the firmware records with the guest page tables and the controllers
 at the prompt. Watch the active timer during a spinner, then check that `go`
 leaves every input masked with no pending vectors or countdown. The
@@ -144,11 +162,11 @@ and [register layout](../../hal/test/test_vtd.c) fixtures. These cover
 relocation, reservations, ambiguous scopes and unsafe offsets. Live
 machines can agree on one address while the host tests exercise others.
 
-The [host check](../../tools/check_dma.py) compares three observations.
+The [host check](../../test/q35/storage/check_dma.py) compares three observations.
 
 1. Read `status` over COM1 and compare the framebuffer with that transcript.
    See `.build/dma.png`.
-2. Through QMP, [find the remapper](../../tools/check_guest.py) by its
+2. Through QMP, [find the remapper](../../test/q35/startup/check_guest.py) by its
    `intel_iommu` memory region. Derive the two offsets from its registers
    and compare all three numbers with the guest's report. Inspect the
    retired queue entries, both marker pages,
@@ -168,7 +186,7 @@ prompt. The runner treats a timeout or emulator startup failure as a failed
 test.
 
 Changing the serial by itself is valid. The alternate storage boot repeats
-all three DMA checks with a 20-byte serial. The [storage checks](../../tools/check_storage.py)
+all three DMA checks with a 20-byte serial. The [storage checks](../../test/q35/storage/check_storage.py)
 then compare reads against the host and replace the running default
 guest's backing with a changed disk GUID and a corrupted GPT entry array
 in turn. Each replacement must name the conflict (disk GUID or invalid primary GPT) with no
@@ -176,15 +194,15 @@ data, writes or discards.
 
 ## How to check the display
 
-`make test` removes COM1 twice. With VGA, the [pixel check](../../tools/check_screen.py)
+`make test` removes COM1 twice. With VGA, the [pixel check](../../test/q35/monitor/check_screen.py)
 requires the complete missing-console message on the dark red screen
 in `.build/no-serial.png`. Without VGA, the CPU must still stop. Both
 tests check for a masked halt in the actual EFI image through QMP and
 reject a reset, timeout or firmware wait.
 
 Run `make display` to attach the standard VGA device in slot 2.
-[The runner](../../tools/q35.py) reads COM1 until the native prompt, then
-[`capture`](../../tools/screen.py) asks QEMU for a screen dump on the private
+[The runner](../../tools/qemu/q35.py) reads COM1 until the native prompt, then
+[`capture`](../../tools/console/screen.py) asks QEMU for a screen dump on the private
 socket. It saves the RGB pixels as `.build/live.png` at every prompt.
 Reopen the image after a command if your viewer caches it. The emulator
 stays headless. `make run` keeps the original serial-only fixture.
@@ -193,10 +211,10 @@ stays headless. `make run` keeps the original serial-only fixture.
 a deliberate NMI. An unexpected USB controller still stops startup.
 The standard-VGA scenario adds 16 MiB VGA. The unsupported-window scenario gives the same adapter an
 8 MiB window. For these two scenarios the
-[page-table walk](../../tools/check_guest.py) gets the device address from QEMU
+[page-table walk](../../test/q35/startup/check_guest.py) gets the device address from QEMU
 and checks exactly which pages the CPU can reach.
 
-On the supported boot, [check_screen.py](../../tools/check_screen.py) reconstructs
+On the supported boot, [check_screen.py](../../test/q35/monitor/check_screen.py) reconstructs
 the text from the serial replies plus the submitted commands. It uses
 the same glyph definitions and independently computes positions, colors,
 scrolling and the cursor. Every RGB pixel must match at the initial prompt,
@@ -222,13 +240,13 @@ whether a separate host window successfully displayed those pixels.
 
 ## How the framebuffer reaches the Mac
 
-The guest writes pixels into video RAM. [`capture`](../../tools/screen.py) asks
+The guest writes pixels into video RAM. [`capture`](../../tools/console/screen.py) asks
 QEMU over QMP for a screen dump in a temporary file. The PPM header gives
 the dimensions. Each pixel follows as three bytes, red, green and blue.
 There are no character codes, fonts or cursor instructions in that data.
 
-On macOS, [`MacView`](../../tools/window.py) uses the host Clang to build
-[`mac_view.m`](../../tools/mac_view.m) as `.build/md-screen`. The viewer is a
+On macOS, [`MacView`](../../tools/console/window.py) uses the host Clang to build
+[`mac_view.m`](../../tools/console/mac_view.m) as `.build/md-screen`. The viewer is a
 separate AppKit process. Its two pipes are private to the host.
 
 - Python sends `F`, two big-endian 32-bit dimensions (width then height)
@@ -238,7 +256,7 @@ separate AppKit process. Its two pipes are private to the host.
   AppKit's main thread. The view keeps that image for redraws. Nearest
   neighbor scaling keeps the guest's bitmap font sharp on Retina.
 - AppKit sends ASCII keys back to Python. Only Python talks to QEMU,
-  so the [PS/2 path](../../tools/keyboard.py) is shared with the headless tests.
+  so the [PS/2 path](../../tools/console/keyboard.py) is shared with the headless tests.
 
 To check presentation, run `make keyboard` and look for the banner in
 the actual window. Type `help` there, then `status` in the terminal.
@@ -247,9 +265,9 @@ comparison alone cannot detect a blank host window.
 
 ## How to try the keyboard
 
-`make keyboard` opens a [desktop window](../../tools/window.py). On macOS it uses
+`make keyboard` opens a [desktop window](../../tools/console/window.py). On macOS it uses
 AppKit. Other hosts use Python's `tkinter`. The emulator still uses
-`-display none`. The window sends [key events](../../tools/keyboard.py) to
+`-display none`. The window sends [key events](../../tools/console/keyboard.py) to
 QEMU over the same private socket and reads the actual screen pixels
 back. It never draws a letter of its own. The terminal remains available
 for COM1 commands and the host controls `:break` and `:quit`.
@@ -263,7 +281,7 @@ delivers presses and releases. The guest must handle the resulting
 [PS/2 interrupts](../../hal/docs/README.md#how-the-keyboard-wakes-the-cpu),
 select the right line buffer, erase the `x` and paint the `p`.
 
-`make test` runs the [keyboard checks](../../tools/check_keyboard.py)
+`make test` runs the [keyboard checks](../../test/q35/monitor/check_keyboard.py)
 without opening a window. Look at `.build/case-draft.png` for `HeLp`.
 Compare `.build/typo.png` and `.build/edited.png`
 to see the change before Return. The test waits for the expected pixels
@@ -283,7 +301,7 @@ Run `make test-buffers` for the [host tests](../../monitor/test/test_buffers.c).
 They keep one page live while reusing every other page, read back the
 bytes and try an expired ID after reusing its name and storage.
 
-`make test` [operates the buffers](../../tools/check_buffers.py) from the keyboard
+`make test` [operates the buffers](../../test/q35/monitor/check_buffers.py) from the keyboard
 and COM1. `make regression` repeats the exercise with both OVMF pairs.
 Look for the `CASE` lines in `.build/regression/q35.log` and
 `.build/regression/q35-utm.log`. The screen capture is `.build/buffers.png`.
@@ -309,14 +327,14 @@ without the i8042 controller and verifies an empty inventory, the full
 The buffer boot also compares [`exam`](../../monitor/docs/operator.md#examine-memory)
 with known bytes and saves `.build/exam-scratch.png`. It checks the final
 scratch byte and both invalid neighboring addresses. The [artifact
-boot](../../tools/check_artifacts.py) saves `.build/exam.png` after displaying
+boot](../../test/q35/monitor/check_artifacts.py) saves `.build/exam.png` after displaying
 a page crossing, an interrupted prefix and the boot image. Both compare
 the text on COM1 and the actual framebuffer. Look for the literal star
 in `exam ALL 2A` and the separate prompt after the last row.
 
 ## How to replace a broken connection
 
-Run `make recovery` for just the connection recovery scenario. The [test](../../tools/check_recovery.py)
+Run `make recovery` for just the connection recovery scenario. The [test](../../test/q35/monitor/check_recovery.py)
 cuts an upload after five bytes, damages a frame delimiter, sends a wrong
 checksum and attempts ten bytes into nine. It also submits a bad first
 byte on a replacement link. Every failed upload must remain incomplete.
@@ -324,7 +342,7 @@ Compare `.build/interrupted.png` with `.build/recovery.png`. The host
 checks scratch memory before and after the same `poke` on either side of
 recovery. It also checks a payload containing all 256 values in RAM.
 
-Follow [`Console.reset_link`](../../tools/q35.py). The sender stops and the
+Follow [`Console.reset_link`](../../tools/qemu/q35.py). The sender stops and the
 [UART scratch register](../../hal/docs/README.md#why-a-fifo-flush-isnt-enough)
 shows that the guest is discarding traffic. The host creates a new
 private pair of connected sockets. QEMU runs in a separate process.
@@ -350,14 +368,14 @@ parser. The bit injection separately tests the UART status decoder.
 
 ## How to check file transfers
 
-`make artifacts` runs just the file transfer scenario. [The test](../../tools/check_artifacts.py)
+`make artifacts` runs just the file transfer scenario. [The test](../../test/q35/monitor/check_artifacts.py)
 loads the same EFI file the disk builder received, then compares its bytes
 with a fresh export. It also checks literal control bytes, zero length,
 excess capacity requests, a skipped index and a swap of two blocks whose
-individual checksums still match. Two [pixel checks](../../tools/check_screen.py)
+individual checksums still match. Two [pixel checks](../../test/q35/monitor/check_screen.py)
 save `.build/round-trip.png` and `.build/artifacts.png`.
 
-Follow [`file_command`](../../tools/artifacts.py) from the [operator example](../../monitor/docs/operator.md#transfer-host-files).
+Follow [`file_command`](../../monitor/tools/artifacts.py) from the [operator example](../../monitor/docs/operator.md#transfer-host-files).
 The host checks the name and handles paths itself. Its largest input is
 the guest's entire 2 MiB pool. Reading one extra byte detects an oversized
 file before issuing `load`. The [guest](../../monitor/docs/README.md#follow-a-file-through-com1)
@@ -365,7 +383,7 @@ also checks the exact reservation. The Python client and guest implement
 the checksums independently.
 
 On export, the readiness line and the first bytes of a frame may arrive
-in one read. [`Console.take`](../../tools/q35.py) consumes exactly the requested
+in one read. [`Console.take`](../../tools/qemu/q35.py) consumes exactly the requested
 count and saves any excess. The client verifies the result, writes it
 inside a temporary directory next to the destination and acknowledges
 it. After the guest prompts, `os.link` publishes that same file under the
@@ -373,7 +391,7 @@ requested name. This requires a host filesystem supporting hard links.
 A collision leaves the existing destination alone. Any failed delivery
 can be retried from the original buffer.
 
-In [the keyboard window](../../tools/window.py), one worker owns both serial I/O
+In [the keyboard window](../../tools/console/window.py), one worker owns both serial I/O
 and QMP while moving files. The UI keeps handling window events and terminal
 `:break`, but suspends keyboard injection and screenshots. A cancellation
 request reaches the worker between records while the guest is waiting.

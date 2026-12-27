@@ -188,7 +188,7 @@ provided the machine settings, disk layout and UART polling example.
 This run uses UTM 5.0.9's ArmVirt firmware. The firmware pair differs
 from the upstream EDK II pair used for the experiment's main table.
 
-1. [ArmVirt](../../tools/virt.py) loads `EFI/BOOT/BOOTAA64.EFI` from the
+1. [ArmVirt](../../tools/qemu/virt.py) loads `EFI/BOOT/BOOTAA64.EFI` from the
    disposable NVMe GPT disk. The [loader](../../boot/loader.c) records the
    loaded-image paths and reads the parent disk GUID through firmware.
    The loader selects one [device tree](GLOSSARY.md) by GUID.
