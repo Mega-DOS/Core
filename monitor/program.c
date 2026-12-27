@@ -3,7 +3,7 @@
 // validated bytes; Process owns the executable page. See docs/program.md. No libc or image-controlled pointers.
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 #include "program.h"
-#include "target.h"
+#include <md/monitor/target.h>
 
 static bool read_u8(buffer_id id, size_t length, size_t at, uint8_t *out) {
     return at < length && buffer_read(id, at, out);

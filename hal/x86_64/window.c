@@ -5,8 +5,8 @@
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 
-#include "window.h"
-#include "capabilities.h"
+#include "cpu/x86_64/window.h"
+#include "cpu/x86_64/capabilities.h"
 
 enum { PRESENT = 1, WRITE = 2, DEVICE = 24, ACCESSED = 32, INDEX = 511 };
 static const uint64_t ADDRESS = 0x000ffffffffff000ULL, NX = 1ULL << 63;

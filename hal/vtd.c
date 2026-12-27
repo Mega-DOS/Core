@@ -6,8 +6,8 @@
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 
-#include "dma.h"
-#include "cpu.h"
+#include "q35/dma.h"
+#include "cpu/x86_64/cpu.h"
 
 // The caller identity maps the chipset window. These
 // volatile loads and stores access hardware, not firmware services.

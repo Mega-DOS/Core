@@ -8,9 +8,9 @@ Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 
 import re
 
-from check_guest import (banner, check_status, check_vtd, nvme_requester, physical,
+from tools.check_guest import (banner, check_status, check_vtd, nvme_requester, physical,
                          require, vtd_aperture)
-from check_screen import compare, video_bytes
+from tools.check_screen import compare, video_bytes
 
 PAGE = 4096
 TAKEOVER_EVENTS = ("vtd_dmar_enable", "vtd_dmar_fault", "vtd_iotlb_page_update",

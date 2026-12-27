@@ -16,7 +16,7 @@ import shutil
 import subprocess
 from typing import NamedTuple, Optional
 
-from ports import BUILD, ROOT
+from tools.build.ports import BUILD, ROOT
 
 UTM = Path("/Applications/UTM.app/Contents")
 

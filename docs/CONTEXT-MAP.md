@@ -20,24 +20,35 @@ describes responsibilities. Follow these links to the current implementation.
 | Boot adapter | Calls UEFI, collects the evidence needed after firmware exits, and enters Stage 0. | [`boot/loader.c`](../boot/loader.c) · [UEFI and first boot](../hal/docs/uefi.md) · [first-run observations](../hal/docs/first-boot.md) |
 | HAL | Owns translations, protection, interrupts, timers, device bindings, and reset. | [`hal/x86_64/cpu.c`](../hal/x86_64/cpu.c) · [HAL guide](../hal/docs/README.md) |
 | Microkernel | Owns thread and Process execution, isolation, authority, communication, synchronization, and preemption. | [`microkernel/process.c`](../microkernel/process.c) · [microkernel guide](../microkernel/docs/README.md) |
-| Executive | Groups services for objects, streams and namespaces in one job. The renderer is the first shared library. | [Executive guide](../executive/docs/README.md) |
-| Drivers | Own device protocols and device-specific request handling in isolated programs. | [`driver/nvme.c`](../driver/nvme.c) · [driver guide](../drivers/docs/README.md) |
+| Executive | Groups future services for objects, streams and namespaces in one job. Its first reusable library renders text into a surface checked and mapped by HAL. | [Display library](../executive/lib/display/text.c) · [Executive guide](../executive/docs/README.md) |
+| Drivers | Own device protocols and device-specific request handling in isolated programs. | [`drivers/nvme/nvme.c`](../drivers/nvme/nvme.c) · [driver guide](../drivers/docs/README.md) |
 | Monitor | Stage 0's privileged developer and recovery interface. It can inspect and operate the current machine before user-space services exist. | [`monitor/monitor.c`](../monitor/monitor.c) · [monitor guide](../monitor/docs/README.md) · [serial protocol](../monitor/docs/serial-protocol.md) |
-| Display | Draws into a surface checked and mapped by the HAL. | [`display/text.c`](../display/text.c) · [display guide](../executive/docs/README.md) |
-| Applications | User programs and their private application behavior. | [`programs/copy.c`](../programs/copy.c) · [guest program notes](test/guest-programs.md) |
-| Host tools and tests | Build, launch, inspect, and verify the guest from the host. These do not become guest components. | [`tools/q35.py`](../tools/q35.py) · [host tools](tools/README.md) · [regression suites](test/regression.md) |
+| Guest fixtures | Exercise the upload and execution path as ordinary user programs. | [COPY example](../test/guest/examples/copy.c) · [guest program notes](test/guest-programs.md) |
+| Host tools and tests | Build, launch, inspect and verify the guest from the host. | [Q35 runner](../tools/q35.py) · [combined boot-disk check](../test/host/test_boot_disk.c) · [host tools](tools/README.md) · [regression suites](test/regression.md) |
 
 ### Module layout
 
 Each of `hal/`, `microkernel/`, `executive/`, `drivers/` and `monitor/`
-gets one guide at `docs/README.md`, local `test/`, `include/public/`
-for approved callers and `include/private/` for its own implementation.
-Add `tools/` when the module owns a host utility. Keep shared host tools
-in the root `tools/` and cross-module checks in the root `test/`.
+has a guide at `docs/README.md`, a local `test/`, and two header roots.
+Use `include/public/md/<module>/` for declared consumers and
+`include/private/` for the implementation that owns a header. Service
+libraries keep private headers scoped to their own target.
+[Build checks](tools/build.md#check-header-and-link-ownership) enforce
+these declarations. Runtime authority comes from the machine's mappings
+and Process grants.
 
-The UEFI adapter in `boot/` belongs to HAL. The renderer in `display/`
-belongs to the Executive. Move `driver/` into `drivers/` and the example
-programs and probes into `test/guest/` as their build checks land.
+The UEFI adapter in `boot/` belongs to HAL. The microkernel keeps its
+small source set flat. The renderer and font live in `executive/lib/display/`.
+Storage code lives in `drivers/nvme/`, with CPU-specific user support
+in `drivers/nvme/cpu/`, and the pure parser in `drivers/gpt/`. Stage 0's
+serial writer stays in the monitor.
+
+Shared host build utilities live in `tools/build/`. HAL keeps its Arm
+stack checker in `hal/tools/` and drivers keeps the NVMe COFF checker in
+`drivers/tools/`. Keep focused host tests with their owner and
+cross-module host tests in `test/host/`. Keep COPY and COUNT in
+`test/guest/examples/`, other uploads in `test/guest/probes/` and the
+native entry stub in `test/guest/x86_64/`.
 
 ### What runs together?
 
@@ -47,7 +58,10 @@ with scheduling suspended. A later [Monitor job](https://github.com/Mega-DOS/MD-
 would need independent grants and a separate budget. The Executive will
 run its services as independently protected processes sharing a single
 job guarantee. Stage 0 already links the NVMe driver separately and
-carries it in the EFI image for execution in ring 3.
+carries its text page in the EFI image for execution in ring 3. Process
+uses the monitor's [Stage 0 stream adapter](../monitor/include/public/md/monitor/stage0_streams.h)
+to read and append bytes by reservation identity. Naming, lifetime and
+export stay with the monitor.
 
 ## Reading order
 

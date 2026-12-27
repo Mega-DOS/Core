@@ -6,17 +6,17 @@
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 
-#include "monitor.h"
-#include "../boot/map.h"
-#include "../microkernel/process.h"
-#include "target.h"
+#include <md/monitor/monitor.h>
+#include <md/hal/map.h>
+#include <md/microkernel/process.h>
+#include <md/monitor/target.h>
 #include "buffers.h"
 #include "hex.h"
 #include "program.h"
-#include "disk.h"
+#include <md/monitor/disk.h>
 #include "transfer.h"
 #include "stream.h"
-#include "../display/font.h"
+#include <md/executive/display.h>
 
 // Static storage starts zeroed. A null data pointer selects COM1.
 // Physical `peek` and `poke` stay inside scratch. Named reads use buffer IDs.

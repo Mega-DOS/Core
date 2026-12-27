@@ -35,7 +35,7 @@ page but cannot overlap each other.
 
 The controller must support NVM commands, eight queue entries, 4 KiB pages
 and adjacent 32-bit doorbells. The startup probe uses four entries.
-[Both clients](../nvme_regs.h) check the same capability fields. On each
+[Both clients](../../drivers/include/public/md/drivers/nvme_regs.h) check the same capability fields. On each
 binding and shutdown the HAL rechecks the PCI function, BAR, command,
 interrupt layout and controller capabilities before accessing the queues.
 
@@ -58,7 +58,7 @@ They carry the request and copies of the header, requested sector and
 report frames can appear in a DMA slot. The HAL returns physical
 addresses for the kernel to map. The device
 sees a different address space. The startup probe and driver share
-[register offsets and queue requirements](../nvme_regs.h).
+[register offsets and queue requirements](../../drivers/include/public/md/drivers/nvme_regs.h).
 
 | Device address | Use | Device access |
 | --- | --- | --- |

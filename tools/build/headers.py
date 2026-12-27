@@ -1,0 +1,105 @@
+"""tools/build/headers.py  |  Enforce include boundaries per translation unit.
+
+Ask the selected compiler for the full dependency closure, then inspect
+both spelling and resolved file identity. See ../../docs/tools/build.md.
+
+Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
+"""
+
+from pathlib import Path
+import shlex
+import subprocess
+
+from tools.build.ports import ROOT
+
+# A public header must compile with only these other public interfaces.
+PUBLIC = {
+    "drivers": (),
+    "hal": ("drivers", "microkernel"),
+    "microkernel": ("hal", "drivers"),
+    "executive": ("hal",),
+    "monitor": ("hal", "microkernel", "drivers"),
+}
+# Stage 0 also has implementation-only edges. No header exports these.
+IMPLEMENTATION = {
+    "hal": ("executive", "monitor"),
+    "microkernel": ("monitor",),
+    "monitor": ("executive",),
+}
+
+
+def access(source, arch, root, public=False):
+    """Return public search paths and owner-local quote paths."""
+    part = source.relative_to(root).parts
+    owner = "hal" if part[0] == "boot" else part[0]
+    if owner == "test" and part[1] == "guest":
+        return [], [root / "test/guest/x86_64"]
+    if owner == "test" and part[1] == "host":
+        return [root / name / "include/public" for name in PUBLIC], []
+    if owner not in PUBLIC:
+        raise ValueError(f"Missing source owner for {source}")
+    names = (owner,) + PUBLIC[owner]
+    quotes = []
+    if not public:
+        names += IMPLEMENTATION.get(owner, ())
+        private = root / owner / "include/private"
+        if owner == "hal":
+            board = {"aarch64": "virt", "x86_64": "q35"}[arch]
+            quotes = [private, private / "cpu" / arch, private / board]
+        elif owner == "executive":
+            if part[1:3] == ("lib", "display") or part[1] == "test":
+                quotes = [private / "display"]
+        elif owner == "drivers":
+            if part[1] == "nvme" or part[1] == "test":
+                quotes = [private / "nvme"]
+        else:
+            quotes = [private]
+    return [root / name / "include/public" for name in names], quotes
+
+
+def checked_flags(source, arch, command, root=ROOT, *, public=False, generated=None):
+    """Return flags only after the compiler has resolved the complete graph."""
+    source = (root / source).resolve()
+    if not source.is_relative_to(root):
+        # Standalone scratch files used for compiler and stack probes.
+        return []
+    includes, quotes = access(source, arch, root, public)
+    flags = [arg for folder in includes for arg in ("-I", str(folder))]
+    if generated and source == root / "hal/x86_64/execution.c":
+        quotes.append(generated.parent)
+    else:
+        generated = None
+    flags.extend(arg for folder in quotes for arg in ("-iquote", str(folder)))
+    result = subprocess.run([*command, *flags, "-MM", "-MT", "unit", source],
+                            text=True, capture_output=True)
+    if result.returncode:
+        raise ValueError(f"{source} for {arch}: dependency scan failed\n{result.stderr}")
+    deps = shlex.split(result.stdout.replace("\\\n", " "))
+    # Apple Clang lists the host SDK manifest before the translation unit.
+    if len(deps) > 2 and Path(deps[1]).name == "SDKSettings.json" and deps[1].endswith(".sdk/SDKSettings.json"):
+        del deps[1]
+    if deps[:1] != ["unit:"] or len(deps) < 2 or Path(deps[1]).resolve() != source:
+        raise ValueError(f"Unexpected dependency report for {source}")
+    for name in deps[2:]:
+        header = Path(name)
+        real = header.resolve()
+        valid = (any(real.is_relative_to(p / "md" / p.parents[1].name) for p in includes)
+                 or any(real.is_relative_to(q) for q in quotes if not generated or q != generated.parent)
+                 or real == generated)
+        if not valid or real != header or ".." in header.parts:
+            raise ValueError(f"{source} for {arch}: forbidden header or alias {header}")
+    return flags
+
+
+def check_headers(root, cpu):
+    command = cpu.compiler() + cpu.flags() + ["-x", "c-header"]
+    for owner in PUBLIC:
+        base = root / owner / "include/public"
+        for header in sorted(base.rglob("*.h")):
+            if not header.is_relative_to(base / "md" / owner) or header.resolve() != header:
+                raise ValueError(f"Unnamespaced or aliased public header {header}")
+            flags = checked_flags(header, cpu.arch, command, root, public=True)
+            result = subprocess.run(command + flags + ["-fsyntax-only", header],
+                                    text=True, capture_output=True)
+            if result.returncode:
+                raise ValueError(f"{header} for {cpu.arch}: {result.stderr}")

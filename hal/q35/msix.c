@@ -4,9 +4,9 @@
 // function. See ../docs/driver-dma.md for the live checks and mappings.
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 
-#include "msix.h"
-#include "board.h"
-#include "../../boot/stage0.h"
+#include "q35/msix.h"
+#include "q35/board.h"
+#include <md/hal/stage0.h>
 
 enum {
     PCI_CONFIG_BYTES = 256, PCI_HEADER_BYTES = 0x40,

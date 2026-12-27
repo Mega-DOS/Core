@@ -20,7 +20,7 @@ A process-context identifier lets a CPU retain translations from different addre
 
 **CPU event**
 
-The reason user execution [returned to the kernel](../execution.h). A call requests a service, preemption gives the kernel a scheduling choice, and an exit or fault ends execution. The HAL keeps the saved registers private.
+The reason user execution [returned to the kernel](../include/public/md/hal/execution.h). A call requests a service, preemption gives the kernel a scheduling choice, and an exit or fault ends execution. The HAL keeps the saved registers private.
 
 **Firmware handoff**
 

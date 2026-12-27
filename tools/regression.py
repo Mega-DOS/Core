@@ -18,10 +18,10 @@ import subprocess
 import sys
 import tempfile
 
-from check_guest import HELP
-from engine import MACHINES, UTM
-from ports import BUILD, CPUS, ROOT, Port
-from virt import report
+from tools.check_guest import HELP
+from tools.engine import MACHINES, UTM
+from tools.build.ports import BUILD, CPUS, ROOT, Port
+from tools.virt import report
 
 REPORTS = BUILD / "regression"
 PC = Port(CPUS["x86_64"], "q35")
@@ -125,9 +125,9 @@ def run_guest(port, args, record, log, name, pair):
 
     # Both Q35 runs consume the same build directory, without rebuilding.
     if name != "q35-utm":
-        run(PYTHON + ["tools/build.py"] + (["--negative"] if arm else []))
+        run(PYTHON + ["tools/build/build.py"] + (["--negative"] if arm else []))
         if not arm:
-            run(PYTHON + ["tools/build_programs.py"])
+            run(PYTHON + ["tools/build/build_programs.py"])
     command = PYTHON + [f"tools/{board}.py", "--negative" if arm else "--test"]
     for key in (INPUTS if arm else ('qemu', 'resources')):
         value = getattr(args, f"{board}_{key}")

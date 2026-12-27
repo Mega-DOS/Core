@@ -5,10 +5,10 @@
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 
-#include "../../monitor/target.h"
-#include "../hal.h"
-#include "diagnostics.h"
-#include "../user.h"
+#include <md/monitor/target.h>
+#include "q35/machine.h"
+#include "cpu/x86_64/diagnostics.h"
+#include "cpu/x86_64/user.h"
 
 const struct program_target program_target = {
     .enabled = true, .machine = 0x8664, .subsystem = 1,

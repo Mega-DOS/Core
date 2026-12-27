@@ -5,8 +5,8 @@
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 
-#include "madt.h"
-#include "acpi.h"
+#include "q35/madt.h"
+#include "q35/acpi.h"
 
 enum { CPU = 0, IO = 1, OVERRIDE = 2, NMI = 4, LOCAL_OVERRIDE = 5 };
 enum {

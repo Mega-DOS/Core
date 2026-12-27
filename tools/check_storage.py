@@ -11,11 +11,11 @@ from struct import pack_into, unpack_from
 import tempfile
 from zlib import crc32
 
-from artifacts import upload
-from check_guest import require
-from check_driver_dma import check_live_binding, check_driver_dma
-from disk import ESP_TYPE
-from program import EXIT, executable
+from tools.artifacts import upload
+from tools.check_guest import require
+from tools.check_driver_dma import check_live_binding, check_driver_dma
+from tools.build.disk import ESP_TYPE
+from tools.build.program import EXIT, executable
 
 
 def check_retired_bar(port):

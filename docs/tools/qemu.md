@@ -53,7 +53,7 @@ For example, with paths set in your shell, the same command accepts
 all inputs separately. Omit either resources flag if unneeded.
 
 ```sh
-python3 -Bu tools/regression.py \
+python3 -Bum tools.regression \
   --q35-qemu "$pc_qemu" --q35-resources "$pc_roms" \
   --q35-code "$ovmf" --q35-vars "$pc_vars" \
   --utm-code "$utm_x86_code" --utm-vars "$utm_i386_vars" \
@@ -98,6 +98,6 @@ has no result from this attempt. A successful host check or a marker
 printed to host stdout cannot pass a guest. The default deadline is
 600 seconds per command (`--timeout`) and 30 seconds per Arm boot
 (`--virt-timeout`). On timeout the host stops the runner and its guest.
-The [failure tests](../../tools/test_regression.py) use disposable files and
+The [failure tests](../../test/host/test_regression.py) use disposable files and
 short deadlines. Use `make test` for Q35 alone or `make arm` for Arm.
 Neither guest provides physical-machine evidence.

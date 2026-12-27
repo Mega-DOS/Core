@@ -10,11 +10,11 @@ import re
 import select
 import time
 
-from artifacts import frame
-from check_buffers import inventory, ram
-from check_guest import banner, physical, require
-from check_screen import compare
-from keyboard import type_keys
+from tools.artifacts import frame
+from tools.check_buffers import inventory, ram
+from tools.check_guest import banner, physical, require
+from tools.check_screen import compare
+from tools.keyboard import type_keys
 
 
 def check_recovery(port, directory):

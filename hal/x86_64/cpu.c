@@ -5,9 +5,9 @@
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 
-#include "cpu.h"
-#include "capabilities.h"
-#include "../hal.h"
+#include "cpu/x86_64/cpu.h"
+#include "cpu/x86_64/capabilities.h"
+#include "q35/machine.h"
 
 static struct cpu_limits limits;
 static struct cpu_sample sample;

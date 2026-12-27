@@ -6,10 +6,10 @@ and COUNT must already be built in this checkout. See ../docs/test/regression.md
 Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """
 
-from check_buffers import examination, inventory
-from check_guest import HELP, require
-from keyboard import type_keys
-from ports import BUILD
+from tools.check_buffers import examination, inventory
+from tools.check_guest import HELP, require
+from tools.keyboard import type_keys
+from tools.build.ports import BUILD
 
 UNKNOWN = "Unknown command or arguments. Try help"
 OUTSIDE = "Outside buffer length"

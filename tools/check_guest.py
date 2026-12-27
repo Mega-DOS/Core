@@ -127,7 +127,7 @@ def nvme_requester(port):
 
 
 def inspect(port, base, pages, scratch, video_bytes=None, *, handoff=False):
-    from check_apic import apic_pages
+    from tools.check_apic import apic_pages
 
     # Walk the live page tables from the actual CPU state. No guest helper.
     regs = port.hmp("info registers")
@@ -234,7 +234,7 @@ def boot_record(port, ready, status, help_reply, memory_map):
 
 
 def check(port, output):
-    from check_apic import apic_pages, check_routes
+    from tools.check_apic import apic_pages, check_routes
 
     ready = banner(port)
 

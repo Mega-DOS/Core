@@ -9,11 +9,11 @@ Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 import re
 import time
 
-from artifacts import ACK, begin, packets, upload
-from check_buffers import check_bytes, examination, ram
-from check_guest import banner, require
-from check_screen import compare
-from keyboard import type_keys
+from tools.artifacts import ACK, begin, packets, upload
+from tools.check_buffers import check_bytes, examination, ram
+from tools.check_guest import banner, require
+from tools.check_screen import compare
+from tools.keyboard import type_keys
 
 
 def command(port, line, expected="OK"):
@@ -203,7 +203,7 @@ def check_parked(port, program, output, log):
 
 
 def check_lifetime(port, directory):
-    from program import executable
+    from tools.build.program import executable
     memory = image_memory(port)
     data = b"ABCDEFGHIJKLMNOPQRSTUVWX"
     command(port, "create SRC 64")

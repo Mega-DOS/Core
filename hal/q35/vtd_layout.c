@@ -5,7 +5,7 @@
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 
-#include "vtd_layout.h"
+#include "q35/vtd_layout.h"
 
 static bool register_block(unsigned offset) {
     // Each aligned block must fit wholly in the first MMIO page.

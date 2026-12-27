@@ -19,9 +19,9 @@ import subprocess
 import tempfile
 import time
 
-from disk import disk_image
-from engine import MACHINES, describe, evidence, flash, resolve
-from ports import CPUS, check_efi, selected
+from tools.build.disk import disk_image
+from tools.engine import MACHINES, describe, evidence, flash, resolve
+from tools.build.ports import CPUS, check_efi, selected
 
 SUCCESS = b"MD-CORE ARM POST-UEFI OK\r\n"
 REFUSAL = b"MD-CORE ARM HANDOFF REFUSED\r\n"

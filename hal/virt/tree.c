@@ -6,7 +6,7 @@
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 
-#include "tree.h"
+#include "virt/tree.h"
 
 #define DT_COUNT(a) (sizeof(a) / sizeof *(a))
 

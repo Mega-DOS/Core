@@ -6,7 +6,7 @@
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 
-#include "route.h"
+#include <md/hal/q35_route.h>
 
 static uint16_t read_le16(const uint8_t *p) {
     return (uint16_t)p[0] | (uint16_t)((uint16_t)p[1] << 8);
@@ -27,7 +27,7 @@ static bool node(const uint8_t *p, size_t remaining, uint8_t type,
         && read_le16(p + 2) == length && length <= remaining;
 }
 
-bool boot_route(const struct handoff *boot, struct boot_route *route) {
+static bool boot_route(const struct handoff *boot, struct boot_route *route) {
     if (!boot || !route || boot->device_bytes > sizeof boot->device) return false;
     const uint8_t *p = boot->device;
     size_t left = boot->device_bytes;
@@ -65,4 +65,16 @@ bool boot_route(const struct handoff *boot, struct boot_route *route) {
     if (!node(p, left, 0x7f, 0xff, 4) || left != 4) return false;
     *route = found;
     return true;
+}
+
+bool q35_boot_route(const struct handoff *boot, uint16_t requester,
+                                  struct boot_route *route) {
+    // PNP0A03 instance zero names segment zero, bus zero on this board.
+    // A requester with a nonzero bus byte cannot equal device << 3.
+    // Slots 0 and 31 belong to the chipset. The NVMe namespace must name
+    // one device, and the GPT partition number is a one-based table index.
+    return boot_route(boot, route) && route->hid == 0x0a0341d0 && !route->uid
+        && route->device && route->device < 31 && !route->function
+        && requester == (route->device << 3) && route->nsid && route->nsid != UINT32_MAX
+        && route->partition_number;
 }

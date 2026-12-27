@@ -12,12 +12,12 @@ import shlex
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from artifacts import ACK, NAK, CHUNK, Refused, begin, export, packets, upload
-from check_buffers import examination, inventory
-from check_guest import banner, require
-from check_manual import BOOT_HEADER, PREFIX, TRUNCATED
-from check_screen import compare
-from keyboard import type_keys
+from tools.artifacts import ACK, NAK, CHUNK, Refused, begin, export, packets, upload
+from tools.check_buffers import examination, inventory
+from tools.check_guest import banner, require
+from tools.check_manual import BOOT_HEADER, PREFIX, TRUNCATED
+from tools.check_screen import compare
+from tools.keyboard import type_keys
 
 
 def check_artifacts(port, directory):

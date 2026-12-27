@@ -6,10 +6,11 @@
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 
-#include "stage0.h"
+#include "uefi/bootstrap.h"
+#include <md/hal/stage0.h>
 #include "cpu.h"
 #include "firmware.h"
-#include "../display/font.h"
+#include <md/executive/font.h>
 
 // Firmware owns these binary layouts. Skip unused fields without moving
 // the ones we need. Each uint64_t placeholder consumes one 64-bit slot.

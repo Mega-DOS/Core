@@ -33,11 +33,15 @@ operations. A failure such as an unknown device prevents the later calls.
 the uploaded image and pins the named buffers. Process copies the code
 and writes only the supplied [stream grants](../../monitor/docs/program.md#choosing-streams)
 into the read-only launch page. It keeps the buffer identities, source
-cursor and two independent writer records private.
+cursor and two independent writer records private. Its
+[Stage 0 stream adapter](../../monitor/include/public/md/monitor/stage0_streams.h)
+uses that identity only for byte append or indexed read. The link
+allowlist limits imports from monitor buffers to those two operations.
+The monitor owns naming, pinning, dropping and exporting reservations.
 
 Follow one trip through `execute`. Process supplies an entry offset and the
 launch record length. [The CPU port](../../hal/x86_64/execution.c) prepares
-its private frame. The HAL maps the pages. Each [`cpu_step`](../../hal/execution.h)
+its private frame. The HAL maps the pages. Each [`cpu_step`](../../hal/include/public/md/hal/execution.h)
 returns one [CPU event](../../hal/docs/GLOSSARY.md).
 
 | Event | What Process does next |
@@ -65,9 +69,11 @@ Failed retirement stops the machine. Only a successful exit after
 retirement can supply a report. The Monitor checks the firmware boot
 identity before showing disk bytes.
 
-Run `make test-process` to feed [scripted events](../tests/test_process.c)
-through the same Process and buffer code on the host. Run `make portable`
-to compile Process for both CPUs. On Q35, `make native` exercises
+Run `make test-process` to feed [scripted events](../test/test_process.c)
+through Process with a test adapter. Run `make test-buffers` for the
+monitor's real backing store and `make portable` to compile Process for
+both CPUs. `make test-host` also checks the [link policy](../../test/host/test_linkage.py)
+with a resolvable but forbidden call to `buffer_drop`. On Q35, `make native` exercises
 [the real entry path](../../hal/docs/user.md), [interrupted writes](../../tools/check_streams.py)
 and [driver retirement](../../tools/check_storage.py).
 
@@ -76,7 +82,7 @@ and [driver retirement](../../tools/check_storage.py).
 A **frame** is one physical chunk of RAM. A **page** is the corresponding
 unit of address translation. Both are 4 KiB here. Firmware groups consecutive
 frames into descriptors. `memory_account` reads one descriptor at a time from the
-[handoff record](../../boot/stage0.h). It advances by the spacing firmware
+[handoff record](../../hal/include/public/md/hal/stage0.h). It advances by the spacing firmware
 reported, which can exceed the part of the descriptor we understand.
 
 [Q35 board discovery](../../hal/q35/discovery.c) supplies the RAM banks,
@@ -98,7 +104,7 @@ Only loader-owned bytes overlapping the actual image count as image
 pages. This includes the entire handoff, so the map buffer is never
 counted twice.
 
-Use `make test-memory` to repeat the [host cases](../tests/test_memory.c)
+Use `make test-memory` to repeat the [host cases](../test/test_memory.c)
 at zero, at 4 GiB and across separated banks, including reservations that
 cross firmware descriptor boundaries. Compare `map` and `status` on the
 same guest. The ledger's free, image and retained page counts must sum to
@@ -138,7 +144,7 @@ before the next launch and can never be continued from the prompt.
 
 ## Private object kinds
 
-[object_kind.h](../object_kind.h) assigns zero to an invalid kind and one
+[object_kind.h](../include/private/object_kind.h) assigns zero to an invalid kind and one
 to a monitor buffer. Add kinds as the kernel needs to distinguish them.
 
 Keep these numbers inside the kernel. A buffer name selects storage for

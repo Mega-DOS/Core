@@ -36,7 +36,7 @@ receives six bytes. You get one response. Here's where the extra byte goes.
 A raw byte stream can contain a carriage return, a star or an entire
 command by chance. Only the human-readable functions above call the
 renderer. `put_byte` itself can send any value without moving the cursor.
-The [host check](../../display/tests/test_display.c) exercises all 256
+The [host check](../test/test_screen.c) exercises all 256
 values between two prompts in the real monitor loop.
 
 The [command list](operator.md#at-the-prompt) describes the operations you
@@ -68,7 +68,7 @@ Try the [two-input example](operator.md#use-the-keyboard).
 ## Why the failure is useful
 
 Try `test fail`, then `help`. Follow `test_failure` in
-[monitor.c](../monitor.c). It gives a memory [stream](../stream.h) two
+[monitor.c](../monitor.c). It gives a memory [stream](../include/private/stream.h) two
 bytes of backing storage but permission to write only the first.
 
 | Operation | Length | Storage in hex | Failed |
@@ -134,7 +134,7 @@ pins a complete source before starting either writer. Failed admission
 unwinds the pins. After Process releases access, `release_program`
 restores the input and image and judges each destination independently.
 
-The interactive `put` finishes during one command. The [host tests](../tests/test_buffers.c)
+The interactive `put` finishes during one command. The [host tests](../test/test_buffers.c)
 exercise the intermediate and failed states, including a writer that
 claims success after a failed append. The [guest checks](../../tools/check_buffers.py)
 use QEMU to confirm that physical `poke` cannot reach the buffer and
@@ -155,7 +155,7 @@ with that remainder avoids adding to an unchecked address. At offset
 boundary. A successful copy has a positive length, so the monitor can
 safely print the inclusive last address.
 
-Run `make test-buffers billy` for the [host boundary tests](../tests/test_buffers.c)
+Run `make test-buffers billy` for the [host boundary tests](../test/test_buffers.c)
 and [Q35 checks](../../tools/check_billy.py). The host reads the entire
 physical page over QMP after each attempt and walks the live mappings
 before and after placement.

@@ -10,10 +10,10 @@ from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
 
-from artifacts import export, upload
-from check_guest import banner, require
-from check_screen import compare
-from keyboard import type_keys
+from tools.artifacts import export, upload
+from tools.check_guest import banner, require
+from tools.check_screen import compare
+from tools.keyboard import type_keys
 
 
 def ram(port, base, length):

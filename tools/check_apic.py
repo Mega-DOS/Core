@@ -12,7 +12,7 @@ import re
 import tempfile
 import time
 
-from check_guest import region_range, require
+from tools.check_guest import region_range, require
 
 RAM_BYTES = 128 * 1024 * 1024
 PAGE = 4096

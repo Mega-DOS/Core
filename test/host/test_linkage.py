@@ -1,0 +1,182 @@
+"""test/host/test_linkage.py  |  Check link boundaries with real Clang COFF.
+
+These fixtures need no guest or link tool. See ../../docs/tools/build.md.
+
+Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
+"""
+
+import os
+from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+import unittest
+
+from tools.build.linkage import check_link, extract_member
+
+
+class LinkageTests(unittest.TestCase):
+    def setUp(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.work = Path(directory.name)
+
+    def object(self, name, code, arch="x86_64", language="c"):
+        obj = self.work / (name + ".obj")
+        obj.parent.mkdir(exist_ok=True)
+        flags = ["-ffreestanding", "-fno-stack-protector"] if language == "c" else []
+        subprocess.run([os.environ.get("CLANG", "clang"), f"--target={arch}-pc-windows-msvc",
+                        *flags, "-x", language,
+                        "-c", "-", "-o", obj], input=code, text=True, check=True)
+        return obj
+
+    def port(self, sources=(), arch="x86_64", platform="q35"):
+        cpu = SimpleNamespace(arch=arch, machine={"x86_64": 0x8664, "aarch64": 0xaa64}[arch])
+        return SimpleNamespace(cpu=cpu, platform=platform, sources=lambda: sources)
+
+    def driver(self):
+        protocol = self.object("nvme", "extern void driver_order(void); void nvme_main(void) { driver_order(); }")
+        support = self.object("support", "void driver_order(void) {} void driver_relax(void) {} void driver_exit(void) {}")
+        return [(Path("drivers/nvme/nvme.c"), protocol),
+                (Path("drivers/nvme/cpu/x86_64/support.c"), support)]
+
+    def efi(self, call):
+        loader = self.object("loader", "void efi_main(void) {}")
+        process = self.object("process", f"extern void {call}(void); void process_run(void) {{ {call}(); }}")
+        buffers = self.object("buffers", "void stage0_stream_append(void) {} void buffer_drop(void) {}")
+        return [(Path("boot/loader.c"), loader), (Path("microkernel/process.c"), process),
+                (Path("monitor/buffers.c"), buffers)]
+
+    def test_microkernel_can_call_stage0_stream_adapter(self):
+        inputs = self.efi("stage0_stream_append")
+        check_link(self.port([source for source, _ in inputs]), "efi", inputs)
+
+    def test_handwritten_extern_to_resolvable_monitor_private_symbol_fails(self):
+        inputs = self.efi("buffer_drop")
+        with self.assertRaisesRegex(ValueError, r"microkernel/process.c: forbidden reference to buffer_drop from monitor/buffers.c"):
+            check_link(self.port([source for source, _ in inputs]), "efi", inputs)
+
+    def program(self):
+        start = self.object("start", ".text\n.globl start\nstart: jmp program_main\n", language="assembler")
+        main = self.object("count", "void program_main(void) {}")
+        return [(Path("test/guest/x86_64/start.S"), start), (Path("test/guest/examples/count.c"), main)]
+
+    def test_uploaded_program_uses_only_its_start_and_source(self):
+        inputs = self.program()
+        check_link(self.port(), "count", inputs)
+        with self.assertRaisesRegex(ValueError, "wrong image membership.*count.c"):
+            check_link(self.port(), "copy", inputs)
+
+    def test_privileged_input_cannot_enter_driver_image(self):
+        inputs = self.driver()
+        inputs.append((Path("boot/loader.c"), self.object("loader", "void efi_main(void) {}")))
+        with self.assertRaisesRegex(ValueError, "wrong image membership.*boot/loader.c"):
+            check_link(self.port(), "nvme", inputs)
+
+    def archive(self, *members):
+        archive = self.work / "fixtures.a"
+        # No archive index is needed when checking and linking selected objects.
+        subprocess.run(["ar", "-qcS", archive, *members], check=True)
+        return archive
+
+    def test_only_checked_selected_archive_member_can_enter_link(self):
+        protocol, (source, support) = self.driver()
+        wrong_image = self.object("foreign", "void program_main(void) {}")
+        archive = self.archive(support, wrong_image)
+        out = extract_member(archive, "support.obj", self.work / "extracted.obj")
+        check_link(self.port(), "nvme", [protocol, (source, out)])
+        with self.assertRaisesRegex(ValueError, "link selected archive members"):
+            check_link(self.port(), "nvme", [protocol, (source, archive)])
+
+    def test_wrong_image_in_selected_archive_member_fails(self):
+        protocol, (source, _) = self.driver()
+        foreign = self.object("foreign", "void program_main(void) {}")
+        archive = self.archive(foreign)
+        extracted = extract_member(archive, "foreign.obj", self.work / "foreign-extracted.obj")
+        with self.assertRaisesRegex(ValueError, "forbidden provider for program_main"):
+            check_link(self.port(), "nvme", [protocol, (source, extracted)])
+
+    def test_ambiguous_and_missing_archive_members_fail(self):
+        _, (_, support) = self.driver()
+        duplicate = self.object("extra/support", "void driver_order(void) {}")
+        archive = self.archive(support, duplicate)
+        with self.assertRaisesRegex(ValueError, "ambiguous archive member support.obj"):
+            extract_member(archive, "support.obj", self.work / "extracted.obj")
+        with self.assertRaisesRegex(ValueError, "missing archive member missing.obj"):
+            extract_member(archive, "missing.obj", self.work / "extracted.obj")
+
+    def test_machine_must_match_selected_image(self):
+        protocol, (source, _) = self.driver()
+        arm_object = self.object("arm", "void driver_order(void) {}", arch="aarch64")
+        with self.assertRaisesRegex(ValueError, r"COFF machine 0xaa64, expected 0x8664"):
+            check_link(self.port(), "nvme", [protocol, (source, arm_object)])
+
+    def test_armvirt_has_its_own_kernel_entry(self):
+        loader = self.object("loader", "void efi_main(void) {}", arch="aarch64")
+        arm_entry = self.object("entry", "void kernel_entry(void) {}", arch="aarch64")
+        inputs = [(Path("boot/loader.c"), loader), (Path("hal/virt/start.c"), arm_entry)]
+        check_link(self.port([src for src, _ in inputs], arch="aarch64", platform="virt"), "efi", inputs)
+
+    def test_driver_is_unsupported_on_armvirt(self):
+        with self.assertRaisesRegex(ValueError, "unsupported link image nvme on aarch64/virt"):
+            check_link(self.port(arch="aarch64", platform="virt"), "nvme", [])
+
+    def test_stale_or_repeated_link_entries_fail(self):
+        protocol, support = self.driver()
+        with self.assertRaisesRegex(ValueError, "wrong image membership.*support.c"):
+            check_link(self.port(), "nvme", [protocol])
+        with self.assertRaisesRegex(ValueError, "duplicate source"):
+            check_link(self.port(), "nvme", [protocol, support, support])
+        alias = self.work / "alias.obj"
+        alias.symlink_to(protocol[1])
+        with self.assertRaisesRegex(ValueError, "duplicate object input"):
+            check_link(self.port(), "nvme", [protocol, (support[0], alias)])
+
+    def test_undeclared_library_dependency_fails(self):
+        inputs = self.efi("unavailable_api")
+        with self.assertRaisesRegex(ValueError, "missing provider for unavailable_api"):
+            check_link(self.port([source for source, _ in inputs]), "efi", inputs)
+
+    def test_public_symbol_cannot_move_to_other_provider(self):
+        inputs = self.efi("stage0_stream_append")
+        source = Path("microkernel/start.c")
+        inputs[-1] = (source, self.object("imposter", "void stage0_stream_append(void) {}"))
+        with self.assertRaisesRegex(ValueError, "forbidden provider for stage0_stream_append"):
+            check_link(self.port([src for src, _ in inputs]), "efi", inputs)
+
+    def test_ambiguous_strong_provider_fails(self):
+        protocol, (source, _) = self.driver()
+        duplicate = self.object("duplicate", "void nvme_main(void) {}")
+        with self.assertRaisesRegex(ValueError, "duplicate provider for nvme_main"):
+            check_link(self.port(), "nvme", [protocol, (source, duplicate)])
+
+    def test_image_base_only_available_to_the_q35_protector(self):
+        loader = (Path("boot/loader.c"), self.object("loader", "void efi_main(void) {}"))
+        use_base = self.object("protection", "extern char __ImageBase; void *base(void) { return &__ImageBase; }")
+        for source, allowed in [(Path("hal/protection.c"), True), (Path("monitor/monitor.c"), False)]:
+            inputs = [loader, (source, use_base)]
+            port = self.port([src for src, _ in inputs])
+            if allowed:
+                check_link(port, "efi", inputs)
+            else:
+                with self.assertRaisesRegex(ValueError, "missing provider for __ImageBase"):
+                    check_link(port, "efi", inputs)
+
+    def test_compiler_can_pool_identical_readonly_literals(self):
+        loader = self.object("loader", 'const char *efi_main(void) { return "shared"; }')
+        process = self.object("process", 'const char *process_run(void) { return "shared"; }')
+        inputs = [(Path("boot/loader.c"), loader), (Path("microkernel/process.c"), process)]
+        check_link(self.port([source for source, _ in inputs]), "efi", inputs)
+
+    def test_linker_directives_cannot_supply_hidden_inputs(self):
+        source = Path("boot/loader.c")
+        obj = self.object("loader", '#pragma comment(linker, "/defaultlib:foreign.lib")\nvoid efi_main(void) {}')
+        with self.assertRaisesRegex(ValueError, "linker directives are forbidden"):
+            check_link(self.port([source]), "efi", [(source, obj)])
+
+    def test_nvme_native_operations_resolve_inside_driver(self):
+        check_link(self.port(), "nvme", self.driver())
+
+
+if __name__ == "__main__":
+    unittest.main()

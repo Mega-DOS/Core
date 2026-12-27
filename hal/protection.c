@@ -5,11 +5,12 @@
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 
-#include "user.h"
-#include "dma.h"
-#include "board.h"
-#include "cpu.h"
-#include "x86_64/window.h"
+#include "uefi/bootstrap.h"
+#include "cpu/x86_64/user.h"
+#include "q35/dma.h"
+#include "q35/board.h"
+#include "cpu/x86_64/cpu.h"
+#include "cpu/x86_64/window.h"
 
 // The CPU expects a two-byte limit followed immediately by an eight-byte
 // address. Suppress the padding a C compiler normally inserts between them.

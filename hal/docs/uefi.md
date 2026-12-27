@@ -27,7 +27,7 @@ firmware identifier, distinct from a [kernel handle](../../microkernel/docs/GLOS
 (GUID) gives us a particular interface on that handle.
 
 1. The loaded-image interface tells us which file firmware loaded and
-   which device supplied it. Copy both paths into the [handoff](../../boot/stage0.h).
+   which device supplied it. Copy both paths into the [handoff](../include/public/md/hal/stage0.h).
 2. The device path ends in the EFI System Partition (ESP). In `disk_source`,
    temporarily hide that partition node in our copy to find its parent disk.
 3. The firmware [Block I/O protocol](https://uefi.org/specs/UEFI/2.11/13_Protocols_Media_Access.html)
@@ -64,7 +64,7 @@ the complete native probe and board authorization before the prompt.
 
 While firmware still owns the screen, the [loader](../../boot/loader.c) asks
 its Graphics Output Protocol to fill the display and draw
-`STOP  Stage 0 requires a serial console`. The [shared font](../../display/font.h)
+`STOP  Stage 0 requires a serial console`. The [shared font](../../executive/lib/display/font.c)
 uses one tile per character. The [Blt operation](https://uefi.org/specs/UEFI/2.11/12_Protocols_Console_Support.html#efi-graphics-output-protocol-blt)
 accepts the same blue, green, red and reserved bytes on either target.
 No framebuffer address is used. The CPU halts even with no display or
@@ -211,11 +211,11 @@ from the upstream EDK II pair used for the experiment's main table.
    with the discovered RAM banks and reservations. Firmware retains the
    second flash bank and the PL031 clock. Their disabled nodes bound
    the external MMIO descriptors. Neither device is touched.
-4. The [Arm CPU](../aarch64/cpu.h) uses the current exception
+4. The [Arm CPU](../include/private/cpu/aarch64/cpu.h) uses the current exception
    level's address translation instructions to check read and write
    access without touching the UART. Both [PAR_EL1 results](https://support.arm.com/documentation/ddi0601/2022-06/AArch64-Registers/PAR-EL1--Physical-Address-Register)
    must name the original page with Device attributes.
-5. Native code [polls the selected PL011](../virt/pl011.h) up to
+5. Native code [polls the selected PL011](../include/private/virt/pl011.h) up to
    100,000 times for each byte. A full FIFO at the limit ends the attempt.
    An unsafe binding never reaches a register. The guest prints and parks
    with WFE. It retains the inherited translations, storage queues and
@@ -231,7 +231,7 @@ other devices' address ranges is supported. The reader bounds work at
 128 nodes, 16 levels, 64 properties per node and 16 RAM tuples. Adjacent
 tuples combine so a UEFI descriptor may cross the join. Dynamic reservations
 are unsupported. Four banks and eight page-rounded board reservations fit
-the [memory profile](../../microkernel/memory.h). The 128 MiB total,
+the [memory profile](../../microkernel/include/public/md/microkernel/memory.h). The 128 MiB total,
 NVMe boot fixture and CPU model remain requirements of this test.
 The addresses below come from the guest's tree. The host independently
 checks each successful report against the CPU view of QEMU's memory map.
@@ -250,7 +250,7 @@ MD-CORE ARM POST-UEFI OK
 
 The invalid image changes only the handoff version in the loader.
 It must produce `MD-CORE ARM HANDOFF REFUSED` and no success marker.
-The [host tests](../../tools/test_virt.py) reject firmware-only output,
+The [host tests](../../test/host/test_virt.py) reject firmware-only output,
 truncated reports and inconsistent page totals.
 
 ### Measured Arm inputs

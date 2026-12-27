@@ -23,11 +23,11 @@ import tempfile
 import threading
 import time
 
-from artifacts import file_command
-from disk import disk_image
-from engine import MACHINES, describe, evidence, flash, resolve
-from ports import BUILD, check_efi, selected
-from screen import capture, save_screen
+from tools.artifacts import file_command
+from tools.build.disk import disk_image
+from tools.engine import MACHINES, describe, evidence, flash, resolve
+from tools.build.ports import BUILD, check_efi, selected
+from tools.screen import capture, save_screen
 
 BANNER = b"\r\nMEGA-DOS MACHINE MONITOR "
 READY = b"READY LOAD\r\n"
@@ -467,24 +467,24 @@ def main():
     vga = ("-device", "VGA,bus=pcie.0,addr=0x2,vgamem_mb=16")
     print("Q35   Expect VT-d permission faults during the NVMe startup check.")
     if args.billy or args.test:
-        from check_billy import check_billy
+        from tools.check_billy import check_billy
         check_billy(base, vga, guest, BUILD)
         if args.billy:
             return
     if args.native:
         return check_native(base, vga)
     if args.dma or args.test:
-        from check_dma import check_dma
+        from tools.check_dma import check_dma
         if args.dma:
             return check_dma(guest, base, vga, BUILD, BANNER)
     video = args.display or args.keyboard or demonstration
     with guest(*base, extra=vga if video else ()) as port:
         if demonstration:
             if args.recovery:
-                from check_recovery import check_recovery
+                from tools.check_recovery import check_recovery
                 check_recovery(port, BUILD)
             else:
-                from check_artifacts import check_artifacts
+                from tools.check_artifacts import check_artifacts
                 check_artifacts(port, BUILD)
             if not (args.serial or args.keyboard):
                 return
@@ -494,10 +494,10 @@ def main():
             # surviving buffers on COM1 without opening a desktop window.
             greeting = port.line(b"buffers") if demonstration else port.ready()
             if args.keyboard:
-                from window import operate
+                from tools.window import operate
                 return operate(port, greeting)
             return interactive(port, greeting, args.display)
-        from check_guest import check
+        from tools.check_guest import check
         serial = check(port, BUILD / "handoff.txt")
     print("\nExtra PCI device, same disk")
     with guest(*base, extra=("-device", "qemu-xhci,addr=0x3")) as port:
@@ -505,35 +505,35 @@ def main():
     print("\nSPCR advertises COM1 and COM2 in separate boots, same disk")
     check_serial_firmware(base)
     check_missing_console(base, image, vga)
-    from check_screen import check_screen
+    from tools.check_screen import check_screen
     print("\nStandard VGA, same disk")
     with guest(*base, extra=vga) as port:
         display = check_screen(port, BUILD, supported=True)
     print("\nUnsupported VGA window, same disk")
     with guest(*base, extra=("-device", "VGA,bus=pcie.0,addr=0x2,vgamem_mb=8")) as port:
         check_screen(port, BUILD, supported=False)
-    from check_keyboard import check_absent, check_keyboard
+    from tools.check_keyboard import check_absent, check_keyboard
     print("\nPS/2 and COM1 together")
     with guest(*base, extra=vga) as port:
         display["keyboard_help"] = check_keyboard(port, BUILD)
-        from check_manual import check_manual
+        from tools.check_manual import check_manual
         check_manual(port)
-    from check_buffers import check_buffers, inventory
+    from tools.check_buffers import check_buffers, inventory
     print("\nNamed monitor buffers")
     with guest(*base, extra=vga) as port:
         check_buffers(port, BUILD)
     print("\nNo keyboard controller")
     with guest(*base, extra=(*vga, "-machine", "i8042=off")) as port:
         check_absent(port, BUILD)
-        from check_apic import check_routes
+        from tools.check_apic import check_routes
         check_routes(port, keyboard=False, keyboard_present=False)
         if port.line(b"buffers").decode() != inventory(2097152):
             raise RuntimeError("Fresh guest inherited monitor buffers")
-    from check_recovery import check_recovery
+    from tools.check_recovery import check_recovery
     print("\nCOM1 transfer recovery")
     with guest(*base, extra=vga) as port:
         check_recovery(port, BUILD)
-    from check_artifacts import check_artifacts
+    from tools.check_artifacts import check_artifacts
     print("\nCOM1 artifact files")
     with guest(*base, extra=vga) as port:
         check_artifacts(port, BUILD)
@@ -547,7 +547,7 @@ def main():
 
 
 def check_missing_console(base, image, vga):
-    from check_screen import check_no_serial
+    from tools.check_screen import check_no_serial
     for options in (vga, ()):
         with guest(*base, extra=options, serial_present=False) as port:
             check_no_serial(port, image, BUILD / "no-serial.png" if options else None)
@@ -555,9 +555,9 @@ def check_missing_console(base, image, vga):
 
 def check_alternate_storage(engine, image):
     """Boot a distinct controller identity, namespace and GPT layout."""
-    from check_dma import EVENTS, check_memory, check_trace
-    from check_guest import banner, nvme_requester, require
-    from check_storage import check_driver, check_read
+    from tools.check_dma import EVENTS, check_memory, check_trace
+    from tools.check_guest import banner, nvme_requester, require
+    from tools.check_storage import check_driver, check_read
 
     serial, nsid, eui64 = "MD0001-ALT-123456789", 7, 0x0123456789abcdef
     disk = disk_image(image, alternate=True)
@@ -583,11 +583,11 @@ def check_alternate_storage(engine, image):
 
 def check_moved(base):
     """Vary one endpoint at a time, then exercise a moved pair through GO."""
-    from check_guest import banner, check_status, pci_function, nvme_requester, require
-    from check_dma import EVENTS, check_memory, check_trace
-    from check_billy import check_go
-    from check_screen import compare, video_bytes
-    from check_storage import check_driver, check_read
+    from tools.check_guest import banner, check_status, pci_function, nvme_requester, require
+    from tools.check_dma import EVENTS, check_memory, check_trace
+    from tools.check_billy import check_go
+    from tools.check_screen import compare, video_bytes
+    from tools.check_storage import check_driver, check_read
 
     # These devices share the same root as the loader. Neither a second
     # matching controller nor a path through a bridge is a supported boot.
@@ -611,8 +611,8 @@ def check_moved(base):
     # On the last launch OVMF receives a different 64-bit allocation
     # budget and QEMU needs enough private MSI-X state for 513 vectors.
     # Confirm both changes independently before counting the launch.
-    from check_guest import region_range
-    from check_driver_dma import msix_pages
+    from tools.check_guest import region_range
+    from tools.check_driver_dma import msix_pages
     for slot, screen in ((3, 2), (1, 4), (3, 4), (1, 2)):
         name = f"moved-{slot}-{screen}"
         trace = BUILD / f"{name}.trace"
@@ -644,7 +644,7 @@ def check_moved(base):
             # Capture just the native probe before any driver commands.
             check_trace(trace.read_text(), answer, sid, unit)
             memory_map = port.line(b"map").decode()
-            from check_apic import check_routes
+            from tools.check_apic import check_routes
             check_routes(port, keyboard=True, memory_map=memory_map)
             require("UEFI type" in memory_map and "Device path " in memory_map, "Missing boot map")
             print(name, status, memory_map)
@@ -655,11 +655,11 @@ def check_moved(base):
 
 
 def check_native(base, vga):
-    from check_process import check_process, check_timer
-    from check_program_image import (check_program_image, check_exit, check_control,
+    from tools.check_process import check_process, check_timer
+    from tools.check_program_image import (check_program_image, check_exit, check_control,
                                      check_unsafe, check_output, check_diagnostics)
-    from check_storage import check_driver, check_read, check_mismatch
-    from check_streams import check_streams
+    from tools.check_storage import check_driver, check_read, check_mismatch
+    from tools.check_streams import check_streams
     with guest(*base, extra=vga) as port:
         check_streams(port, BUILD)
     check_cpus(base, vga)
@@ -686,9 +686,9 @@ def check_native(base, vga):
 
 def check_cpus(base, vga):
     """Check CPU refusals before VT-d use and run the same monitor on Westmere."""
-    from check_process import check_refusal, check_process, check_timer
-    from check_dma import EVENTS, TAKEOVER_EVENTS
-    from check_guest import require
+    from tools.check_process import check_refusal, check_process, check_timer
+    from tools.check_dma import EVENTS, TAKEOVER_EVENTS
+    from tools.check_guest import require
 
     def refused(cpu, reason):
         trace = BUILD / f"cpu-{cpu.replace(',', '-')}.trace"

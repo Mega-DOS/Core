@@ -5,10 +5,10 @@
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 
-#include "discovery.h"
-#include "acpi.h"
-#include "board.h"
-#include "../../boot/map.h"
+#include "q35/discovery.h"
+#include "q35/acpi.h"
+#include "q35/board.h"
+#include "uefi/map_validation.h"
 
 enum { ECAM_BYTES = 256 * 1024 * 1024 };
 

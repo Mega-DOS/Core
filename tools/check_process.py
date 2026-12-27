@@ -8,8 +8,8 @@ Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 
 import re
 
-from check_screen import video_bytes
-from check_guest import HELP, banner, check_status, physical, require
+from tools.check_screen import video_bytes
+from tools.check_guest import HELP, banner, check_status, physical, require
 
 
 def check_refusal(port, reason):

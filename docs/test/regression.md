@@ -6,12 +6,13 @@
 
 [Monitor evidence](monitor.json) records the expected guest `help` bytes,
 host terminal controls and tutorial requests for this revision. Run
-`make test-host` to compare them with the [host operator interface](../../tools/test_manual.py)
+`make test-host` to compare them with the [host operator interface](../../test/host/test_manual.py)
 and the live suite's expected replies. Run `make regression` to check
 those replies over COM1 and the Q35 keyboard with both firmware pairs.
-The [quick start](../../tools/check_manual.py) repeats on both inputs.
-COPY and COUNT use the serial file client. The
-[artifact scenario](../../tools/check_artifacts.py) supplies BOOT and CUT.
+The [manual check](../../tools/check_manual.py) repeats each guest tutorial
+command on COM1 and the Q35 keyboard. The colon commands are host controls
+and use the serial file client. The [artifact scenario](../../tools/check_artifacts.py)
+supplies BOOT and CUT.
 
 Give the website build a clean checkout of that commit in `MD_CORE`.
 The website compares the revision embedded in the rendered manual with
@@ -35,7 +36,7 @@ The checks interrupt that loop with BREAK and release it with `abort`.
 
 ## How to check a chain of tools
 
-`make programs` uses [build_programs.py](../../tools/build_programs.py) to build
+`make programs` uses [build_programs.py](../../tools/build/build_programs.py) to build
 the [ordinary C tools](guest-programs.md) separately from
 the boot image. Both `make native` and `make test` do this automatically.
 The [stream checks](../../tools/check_streams.py) boot a fresh Q35 guest, upload
@@ -51,6 +52,12 @@ reader accepts only the artifact. The [suspension checks](guest-programs.md#exer
 also compare the framebuffer with COM1 after a keyboard continuation.
 
 ## How to check native reads
+
+Run `make test-route` for the host checks. [HAL's firmware route test](../../hal/test/test_route.c)
+checks the UEFI path parser. [The driver namespace test](../../drivers/test/test_namespace.c)
+checks the NVMe replies. [The monitor disk test](../../monitor/test/test_disk.c)
+checks publication against expected boot identity. [The combined test](../../test/host/test_boot_disk.c)
+takes the parsed route through the post-retirement publication check.
 
 `make native` runs a negative boot without NX and a VGA boot with process
 tests, two interruptions of an uploaded loop and driver teardown checks.
@@ -84,8 +91,8 @@ grant after the move. Check the `PCI` lines after BREAK, native reads and
 
 ## Change the NVMe register placement
 
-Run `make test-windows` for synthetic [BAR masks](../../hal/tests/test_bar.c),
-[capabilities](../../hal/tests/test_msix.c) and [translation conflicts](../../hal/tests/test_window.c).
+Run `make test-windows` for synthetic [BAR masks](../../hal/test/test_bar.c),
+[capabilities](../../hal/test/test_msix.c) and [translation conflicts](../../hal/test/test_window.c).
 The last PCI run in `make test` sets `opt/ovmf/X-PciMmio64Mb` to 16384
 and `nvme.msix_qsize` to 513. Check the `BAR` line against the preceding
 runs. The assigned address must move, the size must grow and the
@@ -107,15 +114,15 @@ Each denied 4 KiB write can produce many smaller faults. Expect two
 denied commands. Check the [saved records](../../hal/docs/dma.md) for
 their pages and requester. An emulator warning alone cannot pass the test.
 
-Run `make test-console` for the [firmware resource cases](../../hal/tests/test_resources.c)
-and a [scripted UART](../../hal/tests/test_uart_io.c). A stuck transmitter
+Run `make test-console` for the [firmware resource cases](../../hal/test/test_resources.c)
+and a [scripted UART](../../hal/test/test_uart_io.c). A stuck transmitter
 must time out. On Q35 the [host adapter](../../tools/q35.py) verifies the serial
 I/O range in QMP before using the scratch register. A checksummed SPCR
 pointing at COM2 must stop the guest before the first prompt.
 
 Run `make test-cpu` and `make test-windows` for
-[processor refusals](../../hal/tests/test_capabilities.c) and narrow
-[physical windows](../../hal/tests/test_window.c). These fixtures
+[processor refusals](../../hal/test/test_capabilities.c) and narrow
+[physical windows](../../hal/test/test_window.c). These fixtures
 supply register values. Q35 executes the real instructions and the
 [guest checks](../../tools/check_guest.py) read CR0, CR4 and EFER through QMP.
 Alongside Nehalem, Westmere runs the protected exit, fault and timer
@@ -123,17 +130,17 @@ tests. The five capability refusal scenarios separately hide NX, CLFLUSH, SEP, S
 and SSE2. Each trace must show firmware Identify and no native NVMe
 retirement, VT-d register writes, translations or faults.
 
-Run `make test-apic` for [alternate wiring](../../hal/tests/test_madt.c)
-and [controller checks](../../hal/tests/test_apic.c). The [QMP checks](../../tools/check_apic.py)
+Run `make test-apic` for [alternate wiring](../../hal/test/test_madt.c)
+and [controller checks](../../hal/test/test_apic.c). The [QMP checks](../../tools/check_apic.py)
 compare the firmware records with the guest page tables and the controllers
 at the prompt. Watch the active timer during a spinner, then check that `go`
 leaves every input masked with no pending vectors or countdown. The
-[stale tick check](../../tools/test_switch.py) also tests the assembly guard. In
+[stale tick check](../../hal/test/test_switch.py) also tests the assembly guard. In
 long mode, five hardware words, worst-case alignment and one saved RAX
 cost at most 63 bytes on the interrupted kernel stack.
 
-Run `make test-remapping` for [DMAR routing](../../hal/tests/test_dmar.c)
-and [register layout](../../hal/tests/test_vtd.c) fixtures. These cover
+Run `make test-remapping` for [DMAR routing](../../hal/test/test_dmar.c)
+and [register layout](../../hal/test/test_vtd.c) fixtures. These cover
 relocation, reservations, ambiguous scopes and unsafe offsets. Live
 machines can agree on one address while the host tests exercise others.
 
@@ -266,13 +273,13 @@ case with a serial draft interrupted by local `help`. It also tries to
 assemble a scratch write from two different devices and reads guest
 memory directly to check the result. The [buffer checks](#how-to-check-buffer-storage) follow on fresh boots.
 
-Run `make test-keys` for the [scan-code checks](../../hal/tests/test_keys.c)
+Run `make test-keys` for the [scan-code checks](../../hal/test/test_keys.c)
 alone. These exercise modifier releases, extended keys, Pause and errors
 using host arrays.
 
 ## How to check buffer storage
 
-Run `make test-buffers` for the [host tests](../../monitor/tests/test_buffers.c).
+Run `make test-buffers` for the [host tests](../../monitor/test/test_buffers.c).
 They keep one page live while reusing every other page, read back the
 bytes and try an expired ID after reusing its name and storage.
 
@@ -334,8 +341,8 @@ No VM reboot, network listener or shared socket file is involved.
 A failed switch or handshake stops the runner. Never resume sending
 command text over an uncertain link.
 
-Run `make test-transfer` for the [C checks](../../monitor/tests/test_transfer.c)
-and [host file protocol checks](../../tools/test_artifacts.py).
+Run `make test-transfer` for the [C checks](../../monitor/test/test_transfer.c)
+and [host file protocol checks](../../monitor/test/test_artifacts.py).
 The C checks inject BREAK and the UART framing-error bit at each cut in the
 24-byte example. The live QEMU test sends a real line BREAK through QMP
 and corrupts ETX on the wire. A bad frame delimiter tests the protocol
@@ -373,8 +380,8 @@ request reaches the worker between records while the guest is waiting.
 It sends a real BREAK, replaces COM1 and verifies the handshake before
 handing the connection back to the window.
 
-[The documentation test](../../tools/test_docs.py) follows local links and checks
+[The documentation test](../../test/host/test_docs.py) follows local links and checks
 heading fragments as part of `make test`. Run it alone with
-`python3 -B tools/test_docs.py` when editing the reading guides.
+`PYTHONPATH=. python3 -B test/host/test_docs.py` when editing the reading guides.
 
 Next, [trace the first and last firmware calls](../../hal/docs/uefi.md).

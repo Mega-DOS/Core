@@ -9,7 +9,7 @@ CPU state and controls entry.
 
 ## How the target participates
 
-The [target interface](../target.h) binds directly to the selected port.
+The [target interface](../include/public/md/monitor/target.h) binds directly to the selected port.
 The [x64 implementation](../../hal/x86_64/presentation.c) supplies the PE
 machine, native subsystem, fixed base, text offset and entry alignment.
 The [parser](../program.c) checks these alongside the shared bounds before
@@ -22,8 +22,8 @@ controller and VT-d results for `status`. It never restarts a device.
 The monitor still owns command spelling, both drafts, grants and the
 [completion rules](#which-result-can-another-tool-use).
 
-Run `make test-target` for the [alternate console](../tests/test_target.c)
-and [image cases](../tests/test_program.c). Run `make native` for the Q35
+Run `make test-target` for the [alternate console](../test/test_target.c)
+and [image cases](../test/test_program.c). Run `make native` for the Q35
 uploads, BREAK and storage reports.
 
 ## Accepted image
@@ -51,7 +51,7 @@ refused.
 
 `program_load` accepts a live buffer ID and returns a read-only view of its
 staging page, logical length and entry. It checks every file range before
-reading through the public buffer interface, returns a short printable reason
+reading through the monitor's private buffer interface, returns a short printable reason
 on failure, and retains no buffer reference. Process copies the view before
 execution. A later load may reuse that staging page. The monitor must keep a source
 buffer in use for the duration of copying if concurrent buffer mutation is
@@ -84,6 +84,13 @@ identities private. The same number in another Process has meaning only
 under that Process's own grants. [The C examples](../../docs/test/guest-programs.md)
 check lengths, roles and rights before using a handle.
 
+Process uses the [Stage 0 adapter](../include/public/md/monitor/stage0_streams.h)
+to append a byte or read a byte at an offset using a reservation identity.
+The monitor keeps the image and input pinned and the destination writers
+reserved throughout suspension. The guest ABI exposes only Process-local
+grant handles. Monitor naming, buffer drop and export stay behind the
+monitor's private interface.
+
 ## Counted raw transfers
 
 The x86-64 Stage 0 binding uses `int 81h`. It passes only registers.
@@ -111,7 +118,7 @@ the next instruction, so the tool must use the returned count exactly once.
 
 ## Writing a byte
 
-Generate the examples with `python3 -B tools/program.py .build`. Start
+Generate the examples with `python3 -Bm tools.build.program .build`. Start
 `make run` and enter these commands. The host handles the two colon commands.
 
 ```text
@@ -137,7 +144,7 @@ saves the following instruction address. The x64 port returns 0 in RAX for a
 successful append or 1 for failure. The other general registers and saved
 flags are preserved. No program address is passed. The original byte call
 treats an unknown handle as an output failure when output was granted. See the
-[HELLO generator](../../tools/program.py) for the instructions.
+[HELLO generator](../../tools/build/program.py) for the instructions.
 
 Exit with `int 80h` and status in RAX. The trap binding is local to Stage 0.
 
@@ -174,7 +181,7 @@ a completed BIN. Each export ends at that buffer's own produced length.
 ### How MIX chooses a stream
 
 With just the two writers, the count at offset 32 is 2. Their entries
-start at 48 and 64. An input shifts both by 16 bytes. The [MIX example](../../tools/program.py)
+start at 48 and 64. An input shifts both by 16 bytes. The [MIX example](../../tools/build/program.py)
 searches for roles 2 and 3 and saves their handles in ESI and EDI before
 writing any bytes. For each call, copying one handle into ECX clears the
 upper half of RCX. MIX exits 1 if either writer is missing or a write fails.
@@ -217,7 +224,7 @@ restoring the image and source and releasing both incomplete results.
 
 ## Operator examples
 
-Run `python3 -B tools/program.py [directory]` to write `HELLO.EXE`, `MIX.EXE`,
+Run `python3 -Bm tools.build.program [directory]` to write `HELLO.EXE`, `MIX.EXE`,
 `SPIN.EXE` and `EXIT.EXE`. SPIN increments RAX forever without changing RSP. EXIT requests
 status 42 through the initial Stage 0 `int 0x80` exit stub. These examples
 exercise the envelope and are not a general compiler or linker output claim.

@@ -9,9 +9,9 @@
 ## CPU and board responsibilities
 
 The [build](../../docs/tools/build.md#select-the-cpu-and-board) binds
-direct calls and native instructions before boot. The [x64 CPU](../x86_64/cpu.h)
+direct calls and native instructions before boot. The [x64 CPU](../include/private/cpu/x86_64/cpu.h)
 owns the stack transition, exception frame, translation format, wait and
-halt sequences, I/O instructions and ordering. The [Q35 board](../q35/board.h)
+halt sequences, I/O instructions and ordering. The [Q35 board](../include/private/q35/board.h)
 owns device addresses, PCI discovery, interrupt routes, DMA protection
 and reset. The board supplies port numbers to the CPU helpers.
 
@@ -33,7 +33,7 @@ because we disable their inherited entry points before running a user.
 SSE2 supplies the memory fence. A missing cache instruction stops here,
 before any VT-d table publication.
 
-The [checks](../x86_64/capabilities.h) admit four-level paging with
+The [checks](../include/private/cpu/x86_64/capabilities.h) admit four-level paging with
 4 KiB pages. The inherited page attribute table must give ordinary pages
 write-back memory and device pages uncached access through slots 0 and 3.
 `regs` shows leaf 1 and extended leaf 80000001 EDX in hex, then the
@@ -184,7 +184,7 @@ the entry against the actual array, independently of any earlier placement.
    no return address. There is no register argument contract, service
    interface or guarantee of recovery once the operator takes control.
 
-The [build check](../../tools/build.py) includes the entire path from
+The [build check](../../tools/build/build.py) includes the entire path from
 `enter` and separately reports `raw_handoff` with its return-address
 slot. It accepts only the exact four-instruction stub. The stack bound
 ends at the jump, as specified in [C6](https://github.com/Mega-DOS/MD-Design/blob/main/docs/specs/06-base-languages.md#c6--recursion-and-assembly).
@@ -248,7 +248,7 @@ clock, IRQ4 and byte spacing. A description of another UART, duplicate
 table or independent debug port stops startup. If an SPCR also names
 a global interrupt, the MADT must agree before any route is enabled.
 
-The [UART probe](../q35/uart_io.h) rejects a floating bus, checks the
+The [UART probe](../include/private/q35/uart_io.h) rejects a floating bus, checks the
 scratch register with two patterns, reads back the divisor and checks
 FIFO support. Dividing the input clock by 16 with divisor 1 gives
 115200 baud. It selects eight data bits, no parity and one stop bit,
@@ -334,7 +334,7 @@ A UART FIFO is a small queue on the device. COM1 also has queues in
 QEMU and on the host. Suppose a transfer fails with `poke` still waiting
 in a host pipe. Emptying the UART alone gives those bytes room to arrive.
 
-[`uart_condition`](../uart.h) decodes the Line Status Register. Bit 3
+[`uart_condition`](../include/private/q35/uart.h) decodes the Line Status Register. Bit 3
 means a bad stop bit, a framing error. Bit 4 means BREAK. Both can end
 a transfer. [`console_read`](../serial.c) handles a saved condition before
 reading the data register. It clears the receive FIFO so the zero byte

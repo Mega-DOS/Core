@@ -1,0 +1,291 @@
+"""tools/build/linkage.py  |  Check source ownership on the exact COFF link inputs.
+
+The compiler's include paths cannot stop a handwritten extern. This check
+reads object symbols and denies unapproved references before the linker runs.
+See ../../docs/tools/build.md for image selection and the native checks.
+
+Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
+"""
+
+from pathlib import Path
+import re
+from stat import S_ISREG
+from struct import unpack_from
+
+
+MACHINES = {("x86_64", "q35"): 0x8664, ("aarch64", "virt"): 0xaa64}
+NVME = Path("drivers/nvme/nvme.c")
+NVME_SUPPORT = Path("drivers/nvme/cpu/x86_64/support.c")
+NVME_API = {"driver_exit", "driver_order", "driver_relax"}
+PROGRAM_ENTRY = Path("test/guest/x86_64/start.S")
+PROGRAMS = {"copy": "examples", "count": "examples", "pause": "probes", "probe": "probes", "producer": "probes"}
+EFI_ENTRY = Path("boot/loader.c")
+
+# Boot lives with HAL until its directory move. The others already have
+# independent roots. Only the pure GPT parser from drivers belongs in EFI.
+EFI_OWNERS = {"boot": "hal", "hal": "hal", "microkernel": "microkernel", "monitor": "monitor",
+              "executive": "executive", "drivers/gpt/gpt.c": "drivers"}
+
+# Each public edge gives the exact consumer, provider and exported names.
+# Most references stay within a module and use its private interfaces.
+# Keep the Stage 0 stream adapter here rather than granting the microkernel
+# direct access to Monitor buffer naming, lifetime or export operations.
+EFI_IMPORTS = {
+    ("boot/loader.c", "executive/lib/display/font.c"): "stage0_font",
+    ("hal/q35/discovery.c", "microkernel/memory.c"): "memory_account",
+    ("hal/q35/evidence.c", "monitor/monitor.c"): "number text",
+    ("hal/virt/start.c", "microkernel/memory.c"): "memory_account",
+    ("hal/x86_64/presentation.c", "monitor/monitor.c"): "number text",
+    ("hal/x86_64/takeover.S", "microkernel/start.c"): "kernel_entry",
+    ("microkernel/memory.c", "boot/map.c"): "map_count map_extent",
+    ("microkernel/process.c", "hal/protection.c"): "driver_bind driver_unbind user_code user_map user_ready user_unmap",
+    ("microkernel/process.c", "hal/q35.c"): "driver_namespace",
+    ("microkernel/process.c", "hal/serial.c"): "process_break",
+    ("microkernel/process.c", "hal/x86_64/execution.c"): "cpu_answer cpu_clear cpu_finish_timer cpu_fixture cpu_prepare "
+                                                         "cpu_safe cpu_snapshot cpu_stage_driver cpu_step cpu_timer_progress",
+    ("microkernel/process.c", "monitor/buffers.c"): "stage0_stream_append stage0_stream_read",
+    ("microkernel/start.c", "hal/nvme_probe.c"): "prove_dma",
+    ("microkernel/start.c", "hal/protection.c"): "install_exceptions protect_image",
+    ("microkernel/start.c", "hal/q35.c"): "account_board boot_machine contain_devices",
+    ("microkernel/start.c", "hal/serial.c"): "route_console serial_init stop",
+    ("microkernel/start.c", "monitor/monitor.c"): "monitor",
+    ("monitor/disk.c", "boot/route.c"): "q35_boot_route",
+    ("monitor/disk.c", "drivers/gpt/gpt.c"): "gpt_esp",
+    ("monitor/monitor.c", "boot/map.c"): "map_count map_entry",
+    ("monitor/monitor.c", "executive/lib/display/font.c"): "stage0_font",
+    ("monitor/monitor.c", "executive/lib/display/text.c"): "terminal_init terminal_present terminal_put",
+    ("monitor/monitor.c", "hal/protection.c"): "raw_handoff",
+    ("monitor/monitor.c", "hal/q35/evidence.c"): "board_disk_controller board_disk_requester board_free_pages "
+                                                   "board_screen board_status",
+    ("monitor/monitor.c", "hal/serial.c"): "console_read stop",
+    ("monitor/monitor.c", "hal/x86_64/presentation.c"): "cpu_banner cpu_print_driver_result cpu_registers cpu_result",
+    ("monitor/monitor.c", "microkernel/process.c"): "process_abort process_continue process_driver process_run "
+                                                   "process_snapshot process_test",
+    ("monitor/program.c", "hal/x86_64/presentation.c"): "program_target",
+    ("monitor/stream.c", "hal/serial.c"): "serial_write",
+    ("monitor/transfer.c", "hal/serial.c"): "serial_after_reset serial_read serial_write serial_write_data",
+}
+EFI_EXPORTS = {name: Path(provider) for (_, provider), names in EFI_IMPORTS.items() for name in names.split()}
+EFI_EXPORTS["efi_main"] = EFI_ENTRY
+ARM_ENTRY = Path("hal/virt/start.c")
+USER_EXPORTS = NVME_API | {"nvme_main", "program_main", "start"}
+
+
+def _name(data, field, strings, end, unit):
+    # COFF puts short names in the field and long names in the string table.
+    if field[:4] != b"\0" * 4 and field[:1] != b"/":
+        return field.split(b"\0", 1)[0]
+    index = (int(field[1:].rstrip(b"\0")) if field[:1] == b"/"
+             else int.from_bytes(field[4:], "little"))
+    offset = strings + index
+    stop = data.find(b"\0", offset, end)
+    if index < 4 or stop <= offset:
+        raise ValueError(f"{unit}: invalid COFF string offset")
+    return data[offset:stop]
+
+
+def _symbols(data, machine, unit):
+    if data.startswith((b"!<arch>\n", b"!<thin>\n")):
+        raise ValueError(f"{unit}: link selected archive members individually")
+    if len(data) < 20:
+        raise ValueError(f"{unit}: truncated COFF header")
+    actual, sections, _, table, count, optional, flags = unpack_from("<HHIIIHH", data)
+    if actual != machine:
+        raise ValueError(f"{unit}: COFF machine {actual:#06x}, expected {machine:#06x}")
+    strings = table + 18 * count
+    if (optional or flags or not sections or not count
+            or table < 20 + 40 * sections or strings + 4 > len(data)):
+        raise ValueError(f"{unit}: invalid ordinary COFF object")
+    length, = unpack_from("<I", data, strings)
+    end = strings + length
+    if length < 4 or end > len(data):
+        raise ValueError(f"{unit}: invalid COFF string table")
+
+    section_data = []
+    for offset in range(20, 20 + 40 * sections, 40):
+        name = _name(data, data[offset:offset+8], strings, end, unit)
+        if name.startswith(b".drectve"):
+            raise ValueError(f"{unit}: linker directives are forbidden")
+        size, raw, _, _, relocations, _, characteristics = unpack_from("<IIIIHHI", data, offset+16)
+        section_data.append((name, size, raw, relocations, characteristics))
+
+    definitions, references, literals = set(), set(), {}
+    # Clang pools readonly string constants across translation units. Record
+    # selection and contents so only identical, relocation-free literals merge.
+    mergeable = set()
+    externals = []
+    index = 0
+    while index < count:
+        offset = table + 18 * index
+        value, section, kind, storage, aux = unpack_from("<IhHBB", data, offset+8)
+        index += 1 + aux
+        if index > count or section > sections:
+            raise ValueError(f"{unit}: invalid COFF symbol record")
+        if storage == 3 and aux == 1 and section > 0 and data[offset+32] == 2:
+            mergeable.add(section)
+        if storage == 2:
+            name = _name(data, data[offset:offset+8], strings, end, unit).decode("ascii")
+            externals.append((name, value, section, kind, aux))
+        elif storage not in (3, 6, 103):
+            raise ValueError(f"{unit}: unsupported COFF symbol storage class {storage}")
+
+    for name, value, section, kind, aux in externals:
+        if aux or section < 0 or (section == 0 and value):
+            raise ValueError(f"{unit}: unsupported external symbol {name}")
+        if name in definitions or name in references or name in literals:
+            raise ValueError(f"{unit}: duplicate external symbol {name}")
+        if section == 0:
+            references.add(name)
+            continue
+        segment, size, raw, relocations, characteristics = section_data[section-1]
+        if characteristics & 0x1000 or name.startswith("??_C@"):
+            if (not name.startswith("??_C@") or not characteristics & 0x1000
+                    or segment != b".rdata" or characteristics & 0xe0000000 != 0x40000000
+                    or value or kind or section not in mergeable or relocations
+                    or not size or raw < 20 + 40 * sections or raw + size > table
+                    or data[raw+size-1] != 0):
+                raise ValueError(f"{unit}: unsupported external COMDAT {name}")
+            literals[name] = data[raw:raw+size]
+        else:
+            definitions.add(name)
+    return definitions, references, literals
+
+
+def _efi_owner(source):
+    return EFI_OWNERS.get(source.as_posix()) or EFI_OWNERS.get(source.parts[0])
+
+
+def _membership(port, image):
+    if image == "efi":
+        sources = tuple(port.sources())
+        if any(not src.parts or src.is_absolute() or ".." in src.parts
+               or src.suffix not in (".c", ".S") or _efi_owner(src) is None for src in sources):
+            raise ValueError("efi: invalid privileged source inventory")
+        return sources, {"efi_main": EFI_ENTRY}
+    if (port.cpu.arch, port.platform) == ("x86_64", "q35"):
+        if image == "nvme":
+            return (NVME, NVME_SUPPORT), {"nvme_main": NVME, **dict.fromkeys(NVME_API, NVME_SUPPORT)}
+        if image in PROGRAMS:
+            main = Path(f"test/guest/{PROGRAMS[image]}/{image}.c")
+            return (PROGRAM_ENTRY, main), {"start": PROGRAM_ENTRY, "program_main": main}
+    raise ValueError(f"unsupported link image {image} on {port.cpu.arch}/{port.platform}")
+
+
+def _read_object(obj, seen, image):
+    try:
+        stat = obj.stat()
+        if not S_ISREG(stat.st_mode):
+            raise ValueError(f"{image}: not a regular object: {obj}")
+        identity = (stat.st_dev, stat.st_ino)
+        if identity in seen:
+            raise ValueError(f"{image}: duplicate object input {obj}")
+        seen.add(identity)
+        return obj.read_bytes()
+    except OSError as error:
+        raise ValueError(f"{image}: cannot read object {obj}: {error.strerror}") from error
+
+
+def _allowed(image, source, provider, name):
+    if image == "efi":
+        return (_efi_owner(source) == _efi_owner(provider)
+                or name in EFI_IMPORTS.get((source.as_posix(), provider.as_posix()), "").split())
+    if image == "nvme":
+        return source == NVME and provider == NVME_SUPPORT and name in NVME_API
+    return source == PROGRAM_ENTRY and name == "program_main"
+
+
+def check_link(port, image, inputs):
+    """Check (original source, exact object) pairs before passing objects to the linker."""
+    arch = port.cpu.arch
+    machine = MACHINES.get((arch, port.platform))
+    if machine is None or port.cpu.machine != machine:
+        raise ValueError(f"unsupported link image {image} on {arch}/{port.platform}")
+    expected, required = _membership(port, image)
+    expected_set = set(expected)
+    sources = [source for source, _ in inputs]
+    actual_set = set(sources)
+    if len(actual_set) != len(sources) or len(expected_set) != len(expected):
+        raise ValueError(f"{image}: duplicate source in link inputs or source inventory")
+    if actual_set != expected_set:
+        missing = sorted(str(src) for src in expected_set - actual_set)
+        extra = sorted(str(src) for src in actual_set - expected_set)
+        raise ValueError(f"{image}: wrong image membership, missing {missing}, unexpected {extra}")
+
+    providers, imports, pooled, seen = {}, {}, {}, set()
+    for source, obj in inputs:
+        definitions, references, literals = _symbols(_read_object(obj, seen, image), machine, source)
+        imports[source] = references
+        for name, content in literals.items():
+            if name in pooled and pooled[name] != content:
+                raise ValueError(f"{image}: ambiguous COFF literal {name}")
+            pooled[name] = content
+        for name in sorted(definitions):
+            if name in providers:
+                raise ValueError(f"{image}: duplicate provider for {name}: {providers[name]} and {source}")
+            providers[name] = source
+    for name, source in providers.items():
+        if image == "efi":
+            owner = ARM_ENTRY if arch == "aarch64" and name == "kernel_entry" else EFI_EXPORTS.get(name, source)
+            allowed = name not in USER_EXPORTS and owner == source
+        else:
+            allowed = required.get(name) == source
+        if name == "__ImageBase" or not allowed:
+            raise ValueError(f"{image}: forbidden provider for {name}: {source}")
+    for name, source in sorted(required.items()):
+        if providers.get(name) != source:
+            raise ValueError(f"{image}: missing provider for {name} from {source}")
+    for source, references in imports.items():
+        for name in sorted(references):
+            # lld-link supplies this symbol only to Q35's image protector.
+            if name == "__ImageBase" and image == "efi" and arch == "x86_64" and source == Path("hal/protection.c"):
+                continue
+            provider = providers.get(name)
+            if provider is None:
+                raise ValueError(f"{image}: {source}: missing provider for {name}")
+            if not _allowed(image, source, provider, name):
+                raise ValueError(f"{image}: {source}: forbidden reference to {name} from {provider}")
+
+
+def extract_member(archive, name, output):
+    """Extract one named short member to a fresh path for check_link and lld-link."""
+    encoded = name.encode("ascii")
+    short_name = rb"[A-Za-z0-9_.-]{1,15}"
+    if not re.fullmatch(short_name, encoded) or encoded in (b".", b"..", b"__.SYMDEF"):
+        raise ValueError(f"{archive}: invalid short archive member name {name}")
+    try:
+        data = archive.read_bytes()
+    except OSError as error:
+        raise ValueError(f"{archive}: cannot read archive: {error.strerror}") from error
+    if not data.startswith(b"!<arch>\n"):
+        raise ValueError(f"{archive}: expected ordinary archive")
+
+    matched = None
+    offset = 8
+    while offset < len(data):
+        header = data[offset:offset+60]
+        length = header[48:58].strip()
+        if header[58:] != b"`\n" or not length.isdigit():
+            raise ValueError(f"{archive}: malformed archive member header")
+        start = offset + 60
+        end = start + int(length)
+        offset = end + (end & 1)
+        if offset > len(data) or (offset != end and data[end:offset] != b"\n"):
+            raise ValueError(f"{archive}: invalid archive member size or padding")
+        field = header[:16].rstrip(b" ")
+        if field in (b"/", b"/SYM64/"):
+            continue  # An archive index plays no part in explicit selection.
+        member = field.removesuffix(b"/")
+        if not re.fullmatch(short_name, member) or member in (b".", b".."):
+            raise ValueError(f"{archive}: unsupported archive member name {field!r}")
+        if member == encoded:
+            if matched is not None:
+                raise ValueError(f"{archive}: ambiguous archive member {name}")
+            matched = data[start:end]
+    if matched is None:
+        raise ValueError(f"{archive}: missing archive member {name}")
+    try:
+        with output.open("xb") as stream:
+            stream.write(matched)
+    except OSError as error:
+        raise ValueError(f"{archive}: cannot extract to {output}: {error.strerror}") from error
+    return output

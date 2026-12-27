@@ -55,27 +55,29 @@ exited normally and wrote the whole message. The monitor refuses to
 start the reader on `small`. The dump contains `00 0D 0A 1A` and the host
 adds `.incomplete` to its name. The source is ready for another attempt.
 
-[copy.c](../../programs/copy.c) exits 1 for a missing input or output and 2 for a
+[copy.c](../../test/guest/examples/copy.c) exits 1 for a missing input or output and 2 for a
 transfer failure. With a diagnostic grant it explains the error there.
-A complete copy needs no log. [count.c](../../programs/count.c) can also consume a
+A complete copy needs no log. [count.c](../../test/guest/examples/count.c) can also consume a
 source without writing a result. `run count source` should exit 0.
 
 ## From C to the first instruction
 
-[The host builder](../../tools/build_programs.py) cross-compiles each tool
-and test fixture separately. It checks the C call graph and stack frames,
-links the code and constants at the guest's fixed address, then verifies
-a single read-execute page with no dependencies. It wraps that page in
-the same [PE envelope](../../tools/program.py) as the assembly examples.
-None of these tools is built into the monitor.
+[The host builder](../../tools/build/build_programs.py) cross-compiles each tool
+and test fixture separately. Each image contains its C unit and the x64
+entry stub. The builder checks the C call graph, stack frames and
+[object ownership](../tools/build.md#check-header-and-link-ownership)
+before linking at the guest's fixed address. It verifies one
+read-execute page with no dependencies and wraps it in the same
+[PE envelope](../../tools/build/program.py) as the assembly examples.
+The monitor receives these programs as uploaded files.
 
-[The entry stub](../../programs/start.S) receives the read-only launch record in RCX
+[The entry stub](../../test/guest/x86_64/start.S) receives the read-only launch record in RCX
 and its byte length in RDX. It reserves 32 bytes for four x64 argument
 slots. The call to `program_main` pushes another eight bytes. Both count
 toward the 4 KiB stack allowance. On return the stub exits through
 `int 80h` with the result in RAX.
 
-[streams.h](../../programs/streams.h) checks the record and finds each grant by role.
+[streams.h](../../test/guest/x86_64/streams.h) checks the record and finds each grant by role.
 The tools choose raw transfers explicitly. They use up to eight bytes
 per call and never pass an address across the trap. A final short read
 still contains data. Only a subsequent positive read can confirm EOF.
@@ -86,9 +88,9 @@ progress and never repeats an uncertain transfer.
 
 Run `make native` for the [COM1 and QMP checks](../../tools/check_streams.py).
 
-- [probe](../../programs/tests/probe.c) checks permissions, zero requests, each octet and repeated EOF.
-- [producer](../../programs/tests/producer.c) checks the counts for `00 80 FF` and `Run`. Its optional three-byte plan selects exit 0, exit 7, a fault or empty transfers with ASCII `0`, `7`, `F` or `E`. The next two binary bytes give the expected output and log counts for nonempty writes. See `.build/completion.log` for the replies and compared bytes.
-- [pause](../../programs/tests/pause.c) reports two progress messages, converts three eight-byte groups of uppercase ASCII to lowercase and makes frequent zero-length calls between groups. QMP waits for the first and second prefixes in RAM before sending BREAK. The tests compare keyboard and COM1 replies in `.build/streams-2.png` and `.build/streams-6.png`.
+- [probe](../../test/guest/probes/probe.c) checks permissions, zero requests, each octet and repeated EOF.
+- [producer](../../test/guest/probes/producer.c) checks the counts for `00 80 FF` and `Run`. Its optional three-byte plan selects exit 0, exit 7, a fault or empty transfers with ASCII `0`, `7`, `F` or `E`. The next two binary bytes give the expected output and log counts for nonempty writes. See `.build/completion.log` for the replies and compared bytes.
+- [pause](../../test/guest/probes/pause.c) reports two progress messages, converts three eight-byte groups of uppercase ASCII to lowercase and makes frequent zero-length calls between groups. QMP waits for the first and second prefixes in RAM before sending BREAK. The tests compare keyboard and COM1 replies in `.build/streams-2.png` and `.build/streams-6.png`.
 - The same checks interrupt the standalone `copy` during a larger transfer. The stop position can vary. After `abort` the dump must match exactly the prefix reported by `buffers`. After `cont` the export must match the entire source.
 
 ## What the guest reported

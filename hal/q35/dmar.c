@@ -5,8 +5,8 @@
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 
-#include "dmar.h"
-#include "acpi.h"
+#include "q35/dmar.h"
+#include "q35/acpi.h"
 
 enum { DMAR_HEADER = 48, MAX_DMAR_BYTES = 65536, DRHD_HEADER = 16, DEVICE_SCOPE = 8 };
 enum { INTR_REMAP = 1, INCLUDE_PCI_ALL = 1, PCI_ENDPOINT = 1, IOAPIC = 3 };

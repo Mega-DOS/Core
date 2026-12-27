@@ -9,7 +9,7 @@ Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 import re
 import time
 
-from check_guest import (check_vtd, nvme_requester, pci_function, physical, region_range,
+from tools.check_guest import (check_vtd, nvme_requester, pci_function, physical, region_range,
                          require, vtd_aperture)
 
 

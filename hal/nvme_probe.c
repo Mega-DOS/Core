@@ -6,10 +6,10 @@
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 
-#include "dma.h"
+#include "q35/dma.h"
 #include "q35/identity.h"
-#include "cpu.h"
-#include "nvme_regs.h"
+#include "cpu/x86_64/cpu.h"
+#include <md/drivers/nvme_regs.h>
 
 static struct dma_pages pages;
 enum { DEPTH = 4, SQ_TAIL = DOORBELLS, CQ_HEAD = DOORBELLS + 4 };

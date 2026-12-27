@@ -28,7 +28,14 @@ Use the [ownership map](../CONTEXT-MAP.md#where-code-belongs) to choose the laye
 
 ### Portability
 
-Apply the [shared portability decision](../adr/0001-guest-portability.md) to every guest source and its headers. Name the CPU, board, firmware or protocol owner of each machine assumption. Add common C to the [two-target inventory](../../tools/guest_sources.py). For an exception, record the owner, concrete dependency and condition for retiring it, or why it stays native. Run `make portable` and test the affected behavior separately.
+Apply the [shared portability decision](../adr/0001-guest-portability.md) to every guest source and its headers. Name the CPU, board, firmware or protocol owner of each machine assumption. Add common C to the [two-target inventory](../../tools/build/guest_sources.py). For an exception, record the owner, concrete dependency and condition for retiring it, or why it stays native. Run `make portable` and test the affected behavior separately.
+
+Place public headers under `include/public/md/<module>/` and scope
+private headers to their owner. Record new dependency and link edges in
+the [build checks](../tools/build.md#check-header-and-link-ownership).
+Keep file-local C helpers `static`. Put host fixtures in the owning
+module's `test/`, cross-module host fixtures in `test/host/` and uploaded
+guest fixtures in `test/guest/`.
 
 ### Domain docs
 

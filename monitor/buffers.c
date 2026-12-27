@@ -6,7 +6,7 @@
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 
 #include "buffers.h"
-#include "../boot/stage0.h"
+#include <md/hal/stage0.h>
 
 // A page can belong to just one buffer. The map gives constant-time
 // access even if `drop` left holes between live reservations. Each map
@@ -277,4 +277,12 @@ bool buffer_read(buffer_id id, size_t offset, uint8_t *out) {
     if (!s || offset >= s->info.length) return false;
     *out = *at(s, offset);
     return true;
+}
+
+bool stage0_stream_append(stream_reservation id, uint8_t byte) {
+    return buffer_append(id, byte);
+}
+
+bool stage0_stream_read(stream_reservation id, size_t offset, uint8_t *out) {
+    return buffer_read(id, offset, out);
 }

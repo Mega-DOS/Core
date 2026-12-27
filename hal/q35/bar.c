@@ -5,8 +5,8 @@
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 
-#include "bar.h"
-#include "board.h"
+#include "q35/bar.h"
+#include "q35/board.h"
 
 static bool clear_of_peers(const struct bar_limits *limits, uint64_t base, uint64_t bytes) {
     if (!outside_ecam(limits->ecam, base, bytes)) return false;

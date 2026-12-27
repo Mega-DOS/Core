@@ -5,12 +5,12 @@
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 
-#include "uart.h"
-#include "hal.h"
+#include "q35/uart.h"
+#include "q35/machine.h"
 #include "q35/apic.h"
-#include "execution.h"
-#include "board.h"
-#include "cpu.h"
+#include <md/hal/execution.h>
+#include "q35/board.h"
+#include "cpu/x86_64/cpu.h"
 #include "keyboard.h"
 #include "q35/uart_io.h"
 

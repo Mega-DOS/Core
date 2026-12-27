@@ -6,8 +6,8 @@
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 
-#include "process.h"
-#include "../monitor/buffers.h"
+#include <md/microkernel/process.h>
+#include <md/monitor/stage0_streams.h>
 
 static unsigned process_ticks;
 static bool stopped;
@@ -58,11 +58,11 @@ static void clear(void *p, size_t size) {
 // Only these private bindings identify the reservations. The program
 // selects a handle on every call and cannot redirect it by naming a role.
 struct writer {
-    buffer_id id;
+    stream_reservation id;
     bool failed;
 };
 static struct writer output, diagnostics;
-static buffer_id input;
+static stream_reservation input;
 static size_t cursor;
 enum { STREAM_OK, STREAM_INVALID, STREAM_FULL, STREAM_END };
 enum { INPUT_HANDLE = 10, OUTPUT_HANDLE = 11, DIAGNOSTIC_HANDLE = 12 };
@@ -101,7 +101,7 @@ static unsigned write_stream(uint64_t operation, uint64_t handle, uint64_t bytes
         return STREAM_INVALID;
     }
     while (*done < count) {
-        if (!buffer_append(writer->id, (uint8_t)bytes)) {
+        if (!stage0_stream_append(writer->id, (uint8_t)bytes)) {
             writer->failed = true;
             return STREAM_FULL;
         }
@@ -119,7 +119,7 @@ static unsigned read_stream(uint64_t handle, uint64_t count, uint64_t *bytes, ui
     // sees EOF. A zero request never tests or advances the cursor.
     while (*done < count) {
         uint8_t byte;
-        if (!buffer_read(input, cursor, &byte)) return *done ? STREAM_OK : STREAM_END;
+        if (!stage0_stream_read(input, cursor, &byte)) return *done ? STREAM_OK : STREAM_END;
         *bytes |= (uint64_t)byte << (8 * *done);
         ++cursor;
         ++*done;

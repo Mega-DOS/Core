@@ -5,8 +5,8 @@
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 
-#include "map.h"
-#include "../microkernel/memory.h"
+#include "uefi/map_validation.h"
+#include <md/microkernel/memory.h>
 
 size_t map_count(const struct handoff *boot) {
     // Keep each 64-bit physical address naturally aligned. Firmware

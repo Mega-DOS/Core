@@ -22,7 +22,7 @@ You can ask for `status` repeatedly without starting the disk.
 
 A missing or incomplete Identify reply gives `DMA allowed write`. A
 complete reply that contradicts the PCI vendor gives
-`NVMe controller identity`. The [host fixtures](../tests/test_identity.c)
+`NVMe controller identity`. The [host fixtures](../test/test_identity.c)
 distinguish the two before the guest can reuse the answer page.
 
 ## Two sets of page tables
@@ -54,7 +54,7 @@ The firmware describes a possible route. The first live check happens
 before the HAL allows the controller to use it.
 
 1. [Board discovery](../q35/discovery.c) verifies the XSDT children in
-   retained RAM using [bounded field reads](../q35/acpi.h) and saves the
+   retained RAM using [bounded field reads](../include/private/q35/acpi.h) and saves the
    extent of a single ACPI DMA remapping table (DMAR). After PCI
    enumeration the [scope walk](../q35/dmar.c)
    checks [hardware unit definitions](https://cdrdv2-public.intel.com/671081/vt-directed-io-spec.pdf#page=157)
@@ -123,7 +123,7 @@ attempts the transfer and writes a 16-byte completion. The HAL polls for
 its phase bit, command ID and queue position with a bounded wait.
 
 1. **Allow.** Fill the answer page with `A5`. Require a successful
-   completion, no fault and a [controller reply](../q35/identity.h)
+   completion, no fault and a [controller reply](../include/private/q35/identity.h)
    matching the live PCI vendor. The serial, model and firmware fields
    must all contain printable data. Copy all 72 identity bytes, including
    serial padding, for comparison with the later driver reply.

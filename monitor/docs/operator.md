@@ -53,7 +53,7 @@ Scratch is volatile. BREAK at the prompt discards a partial command.
 
 ## Run an uploaded program
 
-From MD-Core, run `python3 -B tools/program.py .build` and `make run`
+From MD-Core, run `python3 -Bm tools.build.program .build` and `make run`
 or `make keyboard`. Use the terminal for this example. The host reads
 the file and sends the two BREAK signals over QMP. Everything else
 executes on the guest.

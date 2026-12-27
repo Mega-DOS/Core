@@ -9,9 +9,9 @@ Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 import re
 import string
 
-from check_guest import HELP, banner, physical, require
-from check_screen import compare
-from keyboard import tap, type_keys
+from tools.check_guest import HELP, banner, physical, require
+from tools.check_screen import compare
+from tools.keyboard import tap, type_keys
 
 
 def check_keyboard(port, directory):

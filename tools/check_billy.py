@@ -10,15 +10,15 @@ import re
 import select
 import time
 
-from artifacts import upload
-from check_apic import apic_pages, check_handoff, check_timer_idle, check_timer_running
-from check_buffers import check_bytes, examination, inventory, ram
-from check_driver_dma import check_driver_dma
-from check_guest import banner, check_status, inspect, require
-from check_screen import compare, video_bytes
-from check_storage import statistics
-from keyboard import type_keys
-from check_streams import command
+from tools.artifacts import upload
+from tools.check_apic import apic_pages, check_handoff, check_timer_idle, check_timer_running
+from tools.check_buffers import check_bytes, examination, inventory, ram
+from tools.check_driver_dma import check_driver_dma
+from tools.check_guest import banner, check_status, inspect, require
+from tools.check_screen import compare, video_bytes
+from tools.check_storage import statistics
+from tools.keyboard import type_keys
+from tools.check_streams import command
 
 
 def placed(start, size):
@@ -26,7 +26,7 @@ def placed(start, size):
 
 
 def check_placement(port):
-    from program import SPIN, executable
+    from tools.build.program import SPIN, executable
     ready = banner(port)
     status = port.line(b"status").decode()
     lo, hi = check_status(port, ready, status, video_bytes(port))
@@ -215,7 +215,7 @@ def check_go(port, *, suspended=False, status=None, video=None):
     for i, byte in enumerate(code):
         command(port, f"poke {entry+i:x} {byte:02x}", f"Physical {entry+i:X}  {byte:02X}")
     if suspended:
-        from program import SPIN, executable
+        from tools.build.program import SPIN, executable
         command(port, "test nvme", "NVMe MD0001 NS 1 blocks 135168 bytes 512  CS 33")
         command(port, "create loop 4K")
         upload(port, "loop", executable(SPIN))

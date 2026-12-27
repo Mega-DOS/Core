@@ -5,8 +5,8 @@
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 
-#include "resources.h"
-#include "acpi.h"
+#include "q35/resources.h"
+#include "q35/acpi.h"
 
 enum {
     FADT_BYTES = 244, FADT_REVISION = 3, FADT_SIGNATURE = 0x50434146, // FACP

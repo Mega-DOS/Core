@@ -1,0 +1,69 @@
+"""test/host/test_headers.py  |  Exercise the real compiler boundary.
+
+Use disposable include trees on both supported targets. See
+../../docs/tools/build.md for the public contract.
+
+Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
+"""
+
+from pathlib import Path
+import tempfile
+import unittest
+
+from tools.build.headers import check_headers, checked_flags
+from tools.build.ports import CPUS
+
+
+class CompilerBoundary(unittest.TestCase):
+    def setUp(self):
+        tree = tempfile.TemporaryDirectory()
+        self.addCleanup(tree.cleanup)
+        self.root = Path(tree.name).resolve()
+        self.public = self.file("monitor/include/public/md/monitor/client.h", "int query(void);\n")
+        self.private = self.file("monitor/include/private/state.h", "int erase(void);\n")
+        self.caller = self.file("microkernel/client.c", "#include <md/monitor/client.h>\n"
+                                "int answer(void) { return query(); }\n")
+
+    def file(self, path, text):
+        file = self.root / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(text)
+        return file
+
+    def check(self, cpu):
+        import subprocess
+        cmd = cpu.compiler() + cpu.flags()
+        flags = checked_flags(self.caller, cpu.arch, cmd, self.root)
+        subprocess.run(cmd + flags + ["-fsyntax-only", self.caller], check=True)
+
+    def test_public_client_and_private_bypasses(self):
+        original = self.caller.read_text()
+        for cpu in CPUS.values():
+            self.caller.write_text(original)
+            self.check(cpu)
+            for include in ("state.h", "../monitor/include/private/state.h",
+                            "../monitor/include/public/md/monitor/client.h", "missing.h"):
+                with self.subTest(cpu=cpu.arch, include=include), self.assertRaises(ValueError):
+                    self.caller.write_text(f'#include "{include}"\n')
+                    self.check(cpu)
+
+    def test_transitive_public_leak_and_symlink(self):
+        alias = self.public.with_name("alias.h")
+        alias.symlink_to(self.private)
+        for include in ('"../../../private/state.h"', '"alias.h"'):
+            self.public.write_text(f"#include {include}\n")
+            for cpu in CPUS.values():
+                with self.assertRaises(ValueError):
+                    self.check(cpu)
+                with self.assertRaises(ValueError):
+                    check_headers(self.root, cpu)
+
+    def test_header_cannot_rely_on_the_previous_include(self):
+        self.public.write_text("missing_type read_reply(void);\n")
+        for cpu in CPUS.values():
+            with self.assertRaises(ValueError):
+                check_headers(self.root, cpu)
+
+
+if __name__ == "__main__":
+    unittest.main()

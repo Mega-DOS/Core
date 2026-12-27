@@ -6,10 +6,11 @@
 // Copyright (c) 2026 Mega-DOS contributors. Co-authored with OpenAI Codex.
 // MIT, see LICENSE.
 
-#include "../../microkernel/memory.h"
-#include "cpu.h"
-#include "firmware.h"
-#include "pl011.h"
+#include "uefi/bootstrap.h"
+#include <md/microkernel/memory.h>
+#include "cpu/aarch64/cpu.h"
+#include "virt/firmware.h"
+#include "virt/pl011.h"
 
 static volatile uint32_t *console;
 

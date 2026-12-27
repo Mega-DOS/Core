@@ -5,7 +5,7 @@
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 
-#include "board.h"
+#include "q35/board.h"
 
 .bss
 .p2align 3

@@ -14,7 +14,7 @@ Keep the report in five private CPU pages for a 16 KiB entry array,
 the primary header, identity and result. The controller gets one reusable
 answer page. Process releases a result only after the HAL has stopped
 the controller and withdrawn its grants. The monitor then uses the
-[GPT validator](../../driver/gpt.c) and compares the selected partition,
+[GPT validator](../../drivers/gpt/gpt.c) and compares the selected partition,
 header and hardware evidence before returning any sector.
 
 This costs 33 extra sectors per request. It detects inconsistent evidence.

@@ -5,8 +5,8 @@
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 
-#include "memory.h"
-#include "../boot/map.h"
+#include <md/microkernel/memory.h>
+#include <md/hal/map.h>
 
 #define COUNT(a) (sizeof(a) / sizeof *(a))
 

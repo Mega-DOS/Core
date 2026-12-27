@@ -12,16 +12,16 @@ from typing import NamedTuple
 import re
 import time
 
-from check_guest import (HELP, banner, boot_record, check_status, pci_function, physical,
+from tools.check_guest import (HELP, banner, boot_record, check_status, pci_function, physical,
                          region_range, require)
-from screen import capture, save_screen
-from engine import MACHINES
+from tools.screen import capture, save_screen
+from tools.engine import MACHINES
 
 
 def font_rows():
     # Each named initializer starts with a printable ASCII literal. The C
     # compiler supplies zeroes for the remaining rows, as we do here.
-    source = (Path(__file__).resolve().parents[1] / "display/font.h").read_text()
+    source = (Path(__file__).resolve().parents[1] / "executive/lib/display/font.c").read_text()
     font = {}
     for char, values in re.findall(r"\[('(?:\\.|.)')\] = \{([^}]+)\}", source):
         mask = bytes(int(n, 16) for n in values.split(", "))

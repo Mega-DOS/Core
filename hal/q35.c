@@ -5,15 +5,20 @@
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 
-#include "dma.h"
-#include "nvme_regs.h"
-#include "board.h"
-#include "cpu.h"
+#include "q35/dma.h"
+#include <md/drivers/nvme_regs.h>
+#include "q35/board.h"
+#include "cpu/x86_64/cpu.h"
 #include "q35/discovery.h"
-#include "q35/route.h"
+#include <md/hal/q35_route.h>
 #include "q35/bar.h"
 #include "q35/dmar.h"
 #include "q35/apic.h"
+
+struct machine *boot_machine(void) {
+    static struct machine state;
+    return &state;
+}
 
 // The LPC bridge is function 0 of PCI slot 31 on bus zero. Dword
 // zero places Intel's vendor ID 8086 below the ICH9 device ID 2918.

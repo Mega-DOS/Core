@@ -8,22 +8,25 @@
 CLANG ?= clang
 ARCH ?= x86_64
 PLATFORM ?= q35
-export ARCH PLATFORM
+export ARCH PLATFORM CLANG
+HOST_CC = python3 -B tools/build/host.py
+export PYTHONPATH := .
 
 .PHONY: build arm portable programs run display keyboard recovery artifacts dma native billy test regression test-host test-display test-keys test-buffers test-transfer test-process test-target test-memory test-virt test-discovery test-apic test-cpu test-console test-route test-windows test-remapping
 
 build:
-	python3 -B tools/build.py
+	python3 -B tools/build/build.py
 
 portable:
-	python3 -B tools/test_portable.py
-	python3 -B tools/portable.py
+	python3 -B test/host/test_headers.py
+	python3 -B test/host/test_portable.py
+	python3 -B tools/build/portable.py
 
 programs:
-	python3 -B tools/build_programs.py
+	python3 -B tools/build/build_programs.py
 
 arm:
-	ARCH=aarch64 PLATFORM=virt python3 -B tools/build.py --negative
+	ARCH=aarch64 PLATFORM=virt python3 -B tools/build/build.py --negative
 	ARCH=aarch64 PLATFORM=virt python3 -Bu tools/virt.py --negative $(VIRT_ARGS)
 
 run: build
@@ -54,136 +57,131 @@ native: build programs
 dma: build
 	python3 -Bu tools/q35.py --dma $(Q35_ARGS)
 
+MONITOR_SOURCES = executive/lib/display/text.c executive/lib/display/font.c \
+	boot/map.c boot/route.c monitor/monitor.c monitor/hex.c monitor/disk.c \
+	drivers/gpt/gpt.c monitor/program.c monitor/buffers.c monitor/stream.c monitor/transfer.c
+
 test-display:
-	mkdir -p .build
-	$(CLANG) -std=c23 -Wall -Wextra -Werror -DMD_STACK_BYTES=16384 \
-		hal/x86_64/presentation.c hal/q35/evidence.c display/tests/test_display.c display/text.c hal/video.c \
-		boot/map.c boot/route.c monitor/monitor.c monitor/hex.c monitor/disk.c driver/gpt.c monitor/program.c monitor/buffers.c monitor/stream.c monitor/transfer.c -o .build/test-display
+	$(HOST_CC) executive/test/test_display.c executive/lib/display/text.c -o .build/test-display
 	.build/test-display
+	$(HOST_CC) hal/test/test_video.c hal/video.c -o .build/test-video
+	.build/test-video
+	$(HOST_CC) monitor/test/test_screen.c $(MONITOR_SOURCES) -o .build/test-screen
+	.build/test-screen
 
 test-target:
-	python3 -B tools/program.py .build/fixtures
-	$(CLANG) -std=c23 -Wall -Wextra -Werror -DMD_STACK_BYTES=16384 \
-		monitor/tests/test_target.c display/text.c boot/map.c boot/route.c monitor/monitor.c monitor/hex.c monitor/disk.c driver/gpt.c \
-		monitor/program.c monitor/buffers.c monitor/stream.c monitor/transfer.c -o .build/test-target
+	python3 -B tools/build/program.py .build/fixtures
+	$(HOST_CC) monitor/test/test_target.c $(MONITOR_SOURCES) -o .build/test-target
 	.build/test-target .build/fixtures/EXIT.EXE
 	for enabled in 0 1; do \
-		$(CLANG) -std=c23 -Wall -Wextra -Werror -DMD_STACK_BYTES=16384 -DENABLE_ENTRY=$$enabled \
-		monitor/tests/test_program.c monitor/program.c monitor/buffers.c -o .build/test-program && \
+		$(HOST_CC) -DENABLE_ENTRY=$$enabled \
+		monitor/test/test_program.c monitor/program.c monitor/buffers.c -o .build/test-program && \
 		.build/test-program .build/fixtures/EXIT.EXE || exit 1; \
 	done
 
 test-virt:
-	mkdir -p .build
-	$(CLANG) -std=c23 -Wall -Wextra -Werror -DMD_STACK_BYTES=16384 \
-		hal/tests/test_virt.c hal/virt/binding.c boot/map.c -o .build/test-virt
+	$(HOST_CC) \
+		hal/test/test_virt.c hal/virt/binding.c boot/map.c -o .build/test-virt
 	.build/test-virt
-	$(CLANG) -std=c23 -Wall -Wextra -Werror -DMD_STACK_BYTES=16384 \
-		hal/tests/test_tree.c hal/virt/tree.c -o .build/test-tree
+	$(HOST_CC) \
+		hal/test/test_tree.c hal/virt/tree.c -o .build/test-tree
 	.build/test-tree
 
 test-memory:
-	mkdir -p .build
-	$(CLANG) -std=c23 -Wall -Wextra -Werror -DMD_STACK_BYTES=16384 \
-		microkernel/tests/test_memory.c microkernel/memory.c boot/map.c -o .build/test-memory
+	$(HOST_CC) \
+		microkernel/test/test_memory.c microkernel/memory.c boot/map.c -o .build/test-memory
 	.build/test-memory
 
 test-windows:
-	mkdir -p .build
-	$(CLANG) -std=c23 -Wall -Wextra -Werror -DMD_STACK_BYTES=16384 \
-		hal/tests/test_bar.c hal/q35/bar.c -o .build/test-bar
+	$(HOST_CC) \
+		hal/test/test_bar.c hal/q35/bar.c -o .build/test-bar
 	.build/test-bar
-	$(CLANG) -std=c23 -Wall -Wextra -Werror -DMD_STACK_BYTES=16384 \
-		hal/tests/test_msix.c hal/q35/msix.c -o .build/test-msix
+	$(HOST_CC) \
+		hal/test/test_msix.c hal/q35/msix.c -o .build/test-msix
 	.build/test-msix
-	$(CLANG) -std=c23 -Wall -Wextra -Werror -DMD_STACK_BYTES=16384 \
-		hal/tests/test_window.c hal/x86_64/window.c -o .build/test-window
+	$(HOST_CC) \
+		hal/test/test_window.c hal/x86_64/window.c -o .build/test-window
 	.build/test-window
 
 test-remapping:
-	mkdir -p .build
-	$(CLANG) -std=c23 -Wall -Wextra -Werror -DMD_STACK_BYTES=16384 \
-		hal/tests/test_dmar.c hal/q35/dmar.c hal/q35/bar.c -o .build/test-dmar
+	$(HOST_CC) \
+		hal/test/test_dmar.c hal/q35/dmar.c hal/q35/bar.c -o .build/test-dmar
 	.build/test-dmar
-	$(CLANG) -std=c23 -Wall -Wextra -Werror -DMD_STACK_BYTES=16384 \
-		hal/tests/test_vtd.c hal/q35/vtd_layout.c -o .build/test-vtd
+	$(HOST_CC) \
+		hal/test/test_vtd.c hal/q35/vtd_layout.c -o .build/test-vtd
 	.build/test-vtd
 
 test-route:
-	mkdir -p .build
-	$(CLANG) -std=c23 -Wall -Wextra -Werror hal/tests/test_identity.c -o .build/test-identity
+	$(HOST_CC) hal/test/test_identity.c -o .build/test-identity
 	.build/test-identity
-	$(CLANG) -std=c23 -Wall -Wextra -Werror hal/tests/test_namespace.c -o .build/test-namespace
+	$(HOST_CC) drivers/test/test_namespace.c -o .build/test-namespace
 	.build/test-namespace
-	$(CLANG) -std=c23 -Wall -Wextra -Werror -DMD_STACK_BYTES=16384 \
-		boot/tests/test_route.c boot/route.c monitor/disk.c driver/gpt.c -o .build/test-route
+	$(HOST_CC) \
+		hal/test/test_route.c boot/route.c -o .build/test-route
 	.build/test-route
+	$(HOST_CC) monitor/test/test_disk.c monitor/disk.c drivers/gpt/gpt.c -o .build/test-disk
+	.build/test-disk
+	$(HOST_CC) test/host/test_boot_disk.c boot/route.c monitor/disk.c drivers/gpt/gpt.c -o .build/test-boot-disk
+	.build/test-boot-disk
 
 test-console:
-	mkdir -p .build
-	$(CLANG) -std=c23 -Wall -Wextra -Werror hal/tests/test_resources.c hal/q35/resources.c -o .build/test-resources
+	$(HOST_CC) hal/test/test_resources.c hal/q35/resources.c -o .build/test-resources
 	.build/test-resources
-	$(CLANG) -std=c23 -Wall -Wextra -Werror -DMD_STACK_BYTES=16384 hal/tests/test_uart_io.c -o .build/test-uart-io
+	$(HOST_CC) hal/test/test_uart_io.c -o .build/test-uart-io
 	.build/test-uart-io
 
 test-cpu:
-	mkdir -p .build
-	$(CLANG) -std=c23 -Wall -Wextra -Werror hal/tests/test_capabilities.c -o .build/test-capabilities
+	$(HOST_CC) hal/test/test_capabilities.c -o .build/test-capabilities
 	.build/test-capabilities
 
 test-apic:
-	mkdir -p .build
-	$(CLANG) -std=c23 -Wall -Wextra -Werror -DMD_STACK_BYTES=16384 \
-		hal/tests/test_apic.c hal/q35/bar.c -o .build/test-apic
+	$(HOST_CC) \
+		hal/test/test_apic.c hal/q35/bar.c -o .build/test-apic
 	.build/test-apic
-	$(CLANG) -std=c23 -Wall -Wextra -Werror -DMD_STACK_BYTES=16384 \
-		hal/tests/test_madt.c hal/q35/madt.c hal/q35/bar.c -o .build/test-madt
+	$(HOST_CC) \
+		hal/test/test_madt.c hal/q35/madt.c hal/q35/bar.c -o .build/test-madt
 	.build/test-madt
 
 test-discovery:
-	mkdir -p .build
-	$(CLANG) -std=c23 -Wall -Wextra -Werror -DMD_STACK_BYTES=16384 \
-		hal/tests/test_discovery.c hal/q35/discovery.c microkernel/memory.c boot/map.c -o .build/test-discovery
+	$(HOST_CC) \
+		hal/test/test_discovery.c hal/q35/discovery.c microkernel/memory.c boot/map.c -o .build/test-discovery
 	.build/test-discovery
 
 test-keys:
-	mkdir -p .build
-	$(CLANG) -std=c23 -Wall -Wextra -Werror hal/tests/test_keys.c hal/keys.c -o .build/test-keys
+	$(HOST_CC) hal/test/test_keys.c hal/keys.c -o .build/test-keys
 	.build/test-keys
 
 test-buffers:
-	mkdir -p .build
-	$(CLANG) -std=c23 -Wall -Wextra -Werror -DMD_STACK_BYTES=16384 \
-		monitor/tests/test_buffers.c monitor/hex.c monitor/buffers.c -o .build/test-buffers
+	$(HOST_CC) \
+		monitor/test/test_buffers.c monitor/hex.c monitor/buffers.c -o .build/test-buffers
 	.build/test-buffers
 
 test-process:
-	mkdir -p .build
-	$(CLANG) -std=c23 -Wall -Wextra -Werror -DMD_STACK_BYTES=16384 \
-		microkernel/tests/test_process.c microkernel/process.c monitor/buffers.c -o .build/test-process
+	$(HOST_CC) \
+		microkernel/test/test_process.c microkernel/process.c -o .build/test-process
 	.build/test-process
 
 test-transfer:
-	mkdir -p .build
-	$(CLANG) -std=c23 -Wall -Wextra -Werror -DMD_STACK_BYTES=16384 \
-		monitor/tests/test_transfer.c monitor/transfer.c monitor/buffers.c -o .build/test-transfer
+	$(HOST_CC) \
+		monitor/test/test_transfer.c monitor/transfer.c monitor/buffers.c -o .build/test-transfer
 	.build/test-transfer
-	python3 -B tools/test_artifacts.py
+	python3 -B monitor/test/test_artifacts.py
 
 test-host: portable test-display test-keys test-buffers test-transfer test-process test-target test-memory test-virt test-discovery test-apic test-cpu test-console test-route test-windows test-remapping
 ifeq ($(shell uname -s),Darwin)
 	$(CLANG) -fobjc-arc -Wall -Wextra -Werror -fsyntax-only tools/mac_view.m
 endif
-	python3 -B tools/test_docs.py
-	python3 -B tools/test_manual.py
-	python3 -B tools/test_switch.py
-	python3 -B tools/test_build.py
-	python3 -B tools/test_ports.py
-	python3 -B tools/test_arm_stack.py
-	python3 -B tools/test_virt.py
-	python3 -B tools/test_engine.py
-	python3 -B tools/test_regression.py
-	python3 -B monitor/tests/test_serial_protocol.py
+	python3 -B test/host/test_docs.py
+	python3 -B test/host/test_manual.py
+	python3 -B hal/test/test_switch.py
+	python3 -B test/host/test_build.py
+	python3 -B test/host/test_linkage.py
+	python3 -B test/host/test_ports.py
+	python3 -B hal/test/test_arm_stack.py
+	python3 -B test/host/test_virt.py
+	python3 -B test/host/test_engine.py
+	python3 -B test/host/test_regression.py
+	python3 -B monitor/test/test_serial_protocol.py
 
 regression:
 	python3 -Bu tools/regression.py $(REGRESSION_ARGS)

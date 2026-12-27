@@ -53,10 +53,10 @@ slot before restoring them. On the pinned Nehalem CPU a user cannot set
 a separate FS or GS base. [The uploaded loop test](../../tools/check_program_image.py)
 marks all four selectors once, then reads them through QMP across ticks
 and a BREAK followed by `cont`.
-[The build](../../tools/build.py) checks the pushes and pops in both directions.
+[The build](../../tools/build/build.py) checks the pushes and pops in both directions.
 
 On return, [the x64 port](../x86_64/execution.c) translates the saved
-vector into a [CPU event](../execution.h). An exit carries the full RAX.
+vector into a [CPU event](../include/public/md/hal/execution.h). An exit carries the full RAX.
 A stream call carries the operation, handle, packed bytes and count.
 Process checks the request. The port writes the answer into RAX, the
 count into R8 for counted calls and read bytes into RDX for reads. The
@@ -86,7 +86,7 @@ asks the port to change just the compared byte. The program reaches UD2,
 which deliberately raises fault 6. This fault carries no address.
 
 The next launch gets a clean stack. Only the HAL can restore the live
-frame. The Monitor [decodes a copy](../x86_64/diagnostics.h) for `regs`.
+frame. The Monitor [decodes a copy](../include/private/cpu/x86_64/diagnostics.h) for `regs`.
 Try the [unsafe stack check](../../tools/check_program_image.py) in
 `make native`. It checks that a refused `cont` leaves the same registers
 visible before `abort`.

@@ -8,7 +8,11 @@ Run `make display` at the repository root. Open `.build/live.png`, type
 `help` at the serial prompt and look again. QEMU captured those pixels
 from the guest's video memory. The host supplies no font.
 
-The Executive will group services in [one job with separate processes](https://github.com/Mega-DOS/MD-Design/blob/f95f8f6f67480f793eb14a4ecf22a69bf688efb8/research/executive-boundaries.md). The first reusable component is a freestanding renderer. Each caller supplies its own memory and authority. Stage 0 starts no Executive service.
+The Executive will group services in [one job with separate processes](https://github.com/Mega-DOS/MD-Design/blob/f95f8f6f67480f793eb14a4ecf22a69bf688efb8/research/executive-boundaries.md).
+Its first reusable component is the freestanding renderer and font in
+`executive/lib/display/`. The build checks privileged copies as part
+of their EFI link. Each caller supplies its own memory and authority.
+Stage 0 links this code directly and runs it in the caller's context.
 
 ## Who owns the screen?
 
@@ -17,11 +21,11 @@ The Executive will group services in [one job with separate processes](https://g
    the firmware's tables still exist.
 2. The [HAL](../../hal/docs/README.md#which-video-pages-are-safe) checks the
    device and maps the [linear framebuffer](../../hal/docs/GLOSSARY.md#linear-framebuffer). It
-   supplies a [surface](../../display/surface.h) with a pixel pointer and geometry.
-3. The [monitor](../../monitor/monitor.c) uses the [Stage 0 font](../../display/font.h)
-   with its own colors and [terminal](../../display/text.h).
+   supplies a [surface](../../hal/include/public/md/hal/surface.h) with a pixel pointer and geometry.
+3. The [monitor](../../monitor/monitor.c) uses the [Stage 0 font](../lib/display/font.c)
+   with its own colors and [terminal](../include/public/md/executive/display.h).
    A future console service can supply its own under a separate grant.
-   The [renderer](../../display/text.c) has no firmware, PCI or serial calls.
+   The [renderer](../lib/display/text.c) has no firmware, PCI or serial calls.
 
 If COM1 is absent, [firmware draws the error](../../hal/docs/uefi.md#when-the-serial-console-is-missing)
 before the monitor exists. Its ink and background differ so the stop
@@ -52,7 +56,7 @@ counting from zero. Its cell begins at (24, 88). The top lit dot sits
 three units across and two down, including the one-unit border. Doubling
 both distances puts its upper-left pixel at **(30, 92)**.
 
-In [`draw`](../../display/text.c), the index is `y * stride + x`. With 1280 pixels
+In [`draw`](../lib/display/text.c), the index is `y * stride + x`. With 1280 pixels
 per scan line that gives 117,790. A pointer to a 32-bit pixel advances
 four bytes per step. The CPU therefore writes 471,160 bytes past the
 framebuffer base. The `volatile` qualifier tells the compiler that each
@@ -100,10 +104,12 @@ reliable point to capture the display.
 
 ## Try the boundary cases
 
-- `make test-display` runs the [host checks](../../display/tests/test_display.c).
-  An array stands in for video memory. Extra pixels after every row
-  must survive clearing, drawing and scrolling. A simulated UART carries
-  every byte value while the monitor is active.
+- `make test-display` runs three host checks. The [renderer test](../test/test_display.c)
+  uses an array for video memory. Extra pixels after every row must
+  survive clearing, drawing and scrolling. The [HAL test](../../hal/test/test_video.c)
+  checks surface and aperture bounds. The [monitor test](../../monitor/test/test_screen.c)
+  sends every byte value through the simulated UART while the real monitor
+  loop is active.
 - `make test` also checks the [running guest](../../docs/test/regression.md#how-to-check-the-display).
   Open `.build/first-prompt.png` to see the star. Compare `.build/monitor.png`,
   `.build/scroll.png` and `.build/after-scroll.png` to see a command before

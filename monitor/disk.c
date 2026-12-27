@@ -6,9 +6,9 @@
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 
-#include "disk.h"
-#include "../driver/gpt.h"
-#include "../hal/q35/route.h"
+#include <md/monitor/disk.h>
+#include <md/drivers/gpt.h>
+#include <md/hal/q35_route.h>
 
 static bool same(struct disk_conflict *why, const char *field,
                  const void *left, const void *right, unsigned count) {

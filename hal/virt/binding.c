@@ -5,8 +5,8 @@
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 
-#include "firmware.h"
-#include "../../boot/map.h"
+#include "virt/firmware.h"
+#include "uefi/map_validation.h"
 
 // Owned by the same retained image as the bootstrap stack. The native
 // refusal path can use the validated console even for a bad record version.

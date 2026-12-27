@@ -5,10 +5,10 @@
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 
-#include "apic.h"
-#include "board.h"
-#include "../hal.h"
-#include "cpu.h"
+#include "q35/apic.h"
+#include "q35/board.h"
+#include "q35/machine.h"
+#include "cpu/x86_64/cpu.h"
 
 // These identity addresses stay mapped across user entry. switch.S can
 // acknowledge a stale tick without borrowing another kernel register.

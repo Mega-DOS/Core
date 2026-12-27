@@ -5,8 +5,8 @@
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 
-#include "board.h"
-#include "../hal.h"
+#include "q35/board.h"
+#include "q35/machine.h"
 
 void arm_slice_timer(void) {
     // APIC offsets count bytes. Each register access here spans four.

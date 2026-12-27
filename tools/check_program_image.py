@@ -7,8 +7,8 @@ See ../monitor/docs/program.md.
 Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """
 
-from artifacts import upload
-from check_buffers import check_bytes, examination
+from tools.artifacts import upload
+from tools.check_buffers import check_bytes, examination
 
 
 def check_program_image(port):
@@ -19,8 +19,8 @@ def check_program_image(port):
     if not result.startswith("RUN refused "):
         raise RuntimeError(f"Malformed image was not refused by the loader: {result!r}")
     print(result.rstrip())
-    from program import EXIT, executable
-    from check_guest import require
+    from tools.build.program import EXIT, executable
+    from tools.check_guest import require
     for offset, value in ((0x84, 0), (0x98+80, 1), (0x98+108, 1),
                           (0x98+16, len(EXIT)), (0x188+39, 0xe0)):
         # Wrong CPU, unaligned stack, import directories, padding entry,
@@ -63,8 +63,8 @@ def check_program_image(port):
 
 
 def check_exit(port):
-    from program import EXIT, executable
-    from check_guest import require
+    from tools.build.program import EXIT, executable
+    from tools.check_guest import require
     port.line(b"create DONE 4K")
     require(port.line(b"run DONE").startswith(b"RUN refused "), "Ran empty slot")
     upload(port, "DONE", executable(EXIT))
@@ -90,8 +90,8 @@ def check_exit(port):
 
 
 def check_output(port):
-    from check_guest import require
-    from program import executable, hello
+    from tools.check_guest import require
+    from tools.build.program import executable, hello
 
     for name in ("HELLO", "DEST"):
         require(port.line(f"create {name} 4K".encode()) == b"OK\r\n*", "Create " + name)
@@ -120,9 +120,9 @@ def check_output(port):
 
 def check_diagnostics(port, directory):
     """Use the same uploaded producer for complete, short and absent streams."""
-    from check_guest import require
-    from check_screen import compare
-    from program import executable, mix
+    from tools.check_guest import require
+    from tools.check_screen import compare
+    from tools.build.program import executable, mix
 
     def command(line, expected="OK"):
         reply = port.line(line.encode()).decode()
@@ -211,8 +211,8 @@ def check_diagnostics(port, directory):
 def check_control(port):
     import re
     import time
-    from program import SPIN, executable
-    from check_guest import physical, require
+    from tools.build.program import SPIN, executable
+    from tools.check_guest import physical, require
 
     def interrupt(line, roles=()):
         port.write(line + b"\r\n")
@@ -311,8 +311,8 @@ def check_control(port):
 
 
 def check_unsafe(port):
-    from check_guest import require
-    from program import executable
+    from tools.check_guest import require
+    from tools.build.program import executable
     port.line(b"create UNSAFE 4K")
     # Clear ESP, then loop without touching the stack. A saved stack
     # pointer outside the private allocation must prevent `cont`.

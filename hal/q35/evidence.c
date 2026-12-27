@@ -5,8 +5,8 @@
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 
-#include "../../monitor/target.h"
-#include "../hal.h"
+#include <md/monitor/target.h>
+#include "q35/machine.h"
 
 const struct surface *board_screen(const struct machine *state) { return &state->screen; }
 uint64_t board_free_pages(const struct machine *state) { return state->memory.free; }

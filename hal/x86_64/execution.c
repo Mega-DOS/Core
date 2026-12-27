@@ -5,8 +5,8 @@
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 
-#include "../user.h"
-#include "diagnostics.h"
+#include "cpu/x86_64/user.h"
+#include "cpu/x86_64/diagnostics.h"
 #include "driver_image.h"
 
 void cpu_clear(void) {

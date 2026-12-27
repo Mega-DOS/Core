@@ -16,9 +16,9 @@ import subprocess
 import sys
 import time
 
-from artifacts import FILE_COMMANDS
-from keyboard import type_keys
-from screen import capture
+from tools.artifacts import FILE_COMMANDS
+from tools.keyboard import type_keys
+from tools.screen import capture
 
 
 class MacView:
