@@ -16,7 +16,7 @@ from urllib.parse import unquote, urlsplit
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def prose(text):
+def prose(text, *, keep_code=False):
     """Only rendered text can introduce a link or heading."""
     fence = None
     for line in re.sub(r"<!--.*?-->", "", text, flags=re.S).splitlines():
@@ -26,11 +26,11 @@ def prose(text):
         elif marker := re.match(r"^ {0,3}(\x60{3,}|~{3,})", line):
             fence = marker[1]
         else:
-            yield re.sub(r"(\x60+).*?\1", "", line)
+            yield line if keep_code else re.sub(r"(\x60+).*?\1", "", line)
 
 
 def headings(page):
-    text = page.read_text()
+    text = '\n'.join(prose(page.read_text(), keep_code=True))
     for title in re.findall(r"^#{1,6} (.+)$", text, re.MULTILINE):
         yield re.sub(r"[^\w -]", "", title.lower()).replace(" ", "-")
 
@@ -45,8 +45,10 @@ def files_under(root):
 
 def local_links(page, text, *, ownership=False):
     # Preserve the ordinary check for image targets as well.
-    pattern = r"(?<!!)\[[^\]\n]*\]\(([^)\s]+)\)" if ownership else r"\]\(([^)\s]+)\)"
-    for link in re.findall(pattern, text):
+    label = r"(?<!!)\[[^\]\n]*\]" if ownership else r"\]"
+    inline = re.findall(label + r"\(\s*<?([^)\s>]+)>?(?:\s+[^)]*)?\)", text)
+    references = [] if ownership else re.findall(r"(?m)^ {0,3}\[[^\]]+\]:\s*<?([^\s>]+)", text)
+    for link in inline + references:
         url = urlsplit(link)
         if not url.scheme and not url.netloc:
             target = (page.resolve().parent / unquote(url.path)).resolve() if url.path else page.resolve()
@@ -95,7 +97,10 @@ def check_guides(root, required=GUIDES):
         for target, _ in local_links(page, text, ownership=True):
             if target.suffix == ".md" and target.is_relative_to(root):
                 pending.append(target)
-    missing = [path for path in required if root / path not in reached]
+    guides = {page for page in files_under(root) if page.suffix.lower() in (".md", ".markdown")
+              and "docs" in page.relative_to(root).parts[:-1]}
+    guides.update(root / path for path in required)
+    missing = sorted(str(page.relative_to(root)) for page in guides - reached)
     if missing:
         raise AssertionError("Unreachable from docs/README.md: " + ", ".join(missing))
 
@@ -111,7 +116,10 @@ def check_links(root):
         if "docs" not in page.relative_to(root).parts[:-1]:
             failures.append(f"{page.relative_to(root)} is outside docs/")
             continue
-        for target, fragment in local_links(page, page.read_text()):
+        if (page.name.lower() == "readme.md" and page != root / "docs/README.md"
+                and str(page.relative_to(root)) not in GUIDES):
+            failures.append(f"Duplicate index {page.relative_to(root)}")
+        for target, fragment in local_links(page, "\n".join(prose(page.read_text()))):
             if (not target.is_relative_to(root) or not target.is_file()
                     or (fragment and fragment not in headings(target))):
                 failures.append(f"{page.relative_to(root)} links to {target}#{fragment}")
@@ -130,6 +138,33 @@ class Documentation(unittest.TestCase):
             check_links(root)
             page.write_text('<a name="start"></a>\n')
             with self.assertRaisesRegex(AssertionError, "monitor.md#start"):
+                check_links(root)
+
+    def test_example_headings_and_links_are_not_live(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            (root / "docs").mkdir()
+            page = root / "docs/README.md"
+            sample = "~~~md\n# Ghost\n[bad](absent.md)\n~~~\n"
+            page.write_text(sample)
+            check_links(root)
+            for link in ('[see](#ghost "example")', '[see][id]\n\n[id]: #ghost'):
+                page.write_text(sample + link)
+                with self.assertRaisesRegex(AssertionError, "#ghost"):
+                    check_links(root)
+
+    def test_new_guides_need_links_and_cannot_shadow_an_index(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            guide = root / "monitor/docs/extra/guide.md"
+            guide.parent.mkdir(parents=True)
+            (root / "docs").mkdir()
+            (root / "docs/README.md").write_text("# Intro\n")
+            guide.touch()
+            with self.assertRaisesRegex(AssertionError, "extra/guide"):
+                check_guides(root, ())
+            guide.rename(guide.with_name("README.md"))
+            with self.assertRaisesRegex(AssertionError, "extra/README"):
                 check_links(root)
 
     def test_only_agent_discovery_can_live_outside_docs(self):

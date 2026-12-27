@@ -69,4 +69,5 @@ Start with the [host setup](tools/qemu.md#check-both-uefi-guests),
 
 Link each new source owner under **Where code belongs**. Keep all guides,
 maps and decisions under a `docs/` hierarchy. Add terms to the
-[owning glossary](GLOSSARY-MAP.md).
+[owning glossary](GLOSSARY-MAP.md). See [ArmVirt board ranges](adr/0003-arm-tree.md)
+for the handoff from firmware to the Arm port.

@@ -98,6 +98,6 @@ Hardware enforcement of the **DMA mappings** that limit which memory each **DMA 
 
 A serial line condition distinct from all byte values. On an armed [developer console](../../monitor/docs/GLOSSARY.md), it requests entry to the machine monitor.
 
-**Linear framebuffer**
+## Linear framebuffer
 
 A region of display memory where software can draw pixels directly. Its stride is the distance between the starts of consecutive rows.

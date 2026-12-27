@@ -16,7 +16,7 @@ The Executive will group services in [one job with separate processes](https://g
    asks firmware about the current graphics mode. It copies numbers while
    the firmware's tables still exist.
 2. The [HAL](../../hal/docs/README.md#which-video-pages-are-safe) checks the
-   device and maps the [linear framebuffer](../../hal/docs/GLOSSARY.md). It
+   device and maps the [linear framebuffer](../../hal/docs/GLOSSARY.md#linear-framebuffer). It
    supplies a [surface](../../display/surface.h) with a pixel pointer and geometry.
 3. The [monitor](../../monitor/monitor.c) uses the [Stage 0 font](../../display/font.h)
    with its own colors and [terminal](../../display/text.h).
