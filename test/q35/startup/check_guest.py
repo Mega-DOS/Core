@@ -17,6 +17,7 @@ HELP = ("help  test fail  test user  test fault  test timer  status  regs  map\r
         "go address (hex scratch) | go takeover (DMA)  privileged, no return or BREAK\r\n"
         "create name size  buffers  drop name  (decimal bytes, K or M)\r\n"
         "put name 48 31 C0  (or 4831C0, - for zero bytes)  peek name offset\r\n"
+        "test conventional  test frames  test release  (physical RAM pressure)\r\n"
         "test nvme  test driverfault  read block  (decimal, 512 bytes)\r\n"
         "run name [input [output [log]]]  (- omits a stream)  regs  cont  abort  BREAK suspends\r\n"
         "load / save / dump name [frames]  (binary COM1)\r\n*")

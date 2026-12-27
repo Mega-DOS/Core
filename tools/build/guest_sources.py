@@ -13,7 +13,7 @@ UNLINKED_PORTABLE = ("microkernel/handoff.c", "microkernel/placement.c")
 
 PORTABLE = (
     "hal/firmware/uefi/map.c", "hal/firmware/uefi/route.c",
-    "microkernel/memory.c", *UNLINKED_PORTABLE,
+    "microkernel/memory.c", "microkernel/frame_pool.c", "microkernel/frames.c", *UNLINKED_PORTABLE,
     "executive/lib/display/text.c", "executive/lib/display/font.c",
     "drivers/nvme/nvme.c", "drivers/gpt/gpt.c",
     "microkernel/process.c",

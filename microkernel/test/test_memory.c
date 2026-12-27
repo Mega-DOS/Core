@@ -67,8 +67,7 @@ static void accept(void) {
 
 static void inventory_reclaims_only_verified_pages(void) {
     fixture(0, 0);
-    // Keep the original fixture's ordinary ledger, but make the retained
-    // range boot services data and expose two boot-services descriptors.
+    // Make three previously retained frames boot services data.
     describe(3, (struct region){.type = 4, .base = 22 * PAGE, .pages = 3, .attributes = 0xF});
     describe(4, (struct region){.type = 7, .base = 25 * PAGE, .pages = HALF - 25, .attributes = 0xF});
     struct frame_inventory inventory;
@@ -106,6 +105,24 @@ static void inventory_withholds_runtime_holds_and_reservations(void) {
     assert(frame_present(&inventory.eligible, 22));
     assert(inventory.conventional_held == 0);
 
+    // Removing one of two overlapping claims must keep the frame held.
+    struct span readers[] = {{22 * PAGE, 3 * PAGE}, {24 * PAGE, 2 * PAGE}};
+    assert(frame_inventory(&boot, record, &profile, 0, readers, 2, &inventory));
+    assert(inventory.held == 3 && inventory.conventional_held == 1);
+    assert(frame_inventory(&boot, record, &profile, 0, readers + 1, 1, &inventory));
+    assert(inventory.held == 2 && !frame_present(&inventory.eligible, 24));
+    assert(!frame_present(&inventory.conventional, 25));
+    assert(frame_inventory(&boot, record, &profile, 0, NULL, 0, &inventory));
+    assert(inventory.held == 1 && frame_present(&inventory.eligible, 24));
+    assert(frame_present(&inventory.conventional, 25));
+
+    // An unfamiliar bit on ordinary or boot memory prevents reuse.
+    describe(3, (struct region){.type = 4, .base = 22 * PAGE, .pages = 3, .attributes = 0x1000f});
+    describe(4, (struct region){.type = 7, .base = 25 * PAGE, .pages = HALF - 25, .attributes = 0x1000f});
+    assert(frame_inventory(&boot, record, &profile, 0, NULL, 0, &inventory));
+    assert(inventory.unsafe == 3 && inventory.conventional_held == HALF - 25);
+    assert(!frame_present(&inventory.eligible, 22) && !frame_present(&inventory.conventional, 25));
+
     struct frame_inventory untouched;
     memset(&untouched, 0xA5, sizeof untouched);
     struct frame_inventory before = untouched;
@@ -142,6 +159,9 @@ static void reject_and_reset(void) {
     struct ledger counts = {1, 2, 3, 4};
     assert(!memory_account(&boot, record, &profile, &counts));
     assert(counts.total == 1 && counts.free == 2 && counts.image == 3 && counts.retained == 4);
+    struct frame_inventory output = {.candidates = 123};
+    assert(!frame_inventory(&boot, record, &profile, 0, NULL, 0, &output));
+    assert(output.candidates == 123);
     fixture(0, 0);
 }
 

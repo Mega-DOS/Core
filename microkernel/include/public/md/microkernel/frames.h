@@ -26,3 +26,11 @@ bool frame_inventory(const struct handoff *boot, uint64_t record_address,
                      const struct memory_profile *profile, uint64_t floor,
                      const struct span *holds, size_t hold_count,
                      struct frame_inventory *out);
+
+struct frame_counts {
+    unsigned before, released, free, owned, peak;
+    uintptr_t stack;
+};
+enum pressure_action { HOLD_CONVENTIONAL, HOLD_REMAINING, RETURN_HELD };
+struct frame_counts frame_status(void);
+unsigned frame_pressure(enum pressure_action action);

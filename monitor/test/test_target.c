@@ -12,6 +12,7 @@
 #include <md/hal/console.h>
 #include "buffers.h"
 #include <md/monitor/monitor.h>
+#include <md/microkernel/frames.h>
 #include <md/monitor/target.h>
 
 struct machine { const char *model; };
@@ -28,6 +29,8 @@ const struct surface *board_screen(const struct machine *state) {
     return &blank;
 }
 uint64_t board_free_pages(const struct machine *state) { (void)state; return 17; }
+struct frame_counts frame_status(void) { return (struct frame_counts){}; }
+unsigned frame_pressure(enum pressure_action action) { (void)action; abort(); }
 void board_status(const struct machine *state) { text(state->model); text("\r\n"); }
 void cpu_banner(void) { text("TinyCPU"); }
 

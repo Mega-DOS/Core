@@ -8,6 +8,7 @@
 #include <md/hal/startup.h>
 #include <md/hal/console.h>
 #include <md/monitor/monitor.h>
+#include "frame_pool.h"
 
 [[noreturn]] void kernel_entry(const struct handoff *boot, size_t bytes) {
     // The selected CPU entry has switched stacks. The HAL keeps this
@@ -35,7 +36,7 @@
     prove_dma(state);
     if (retired_frames(state)) stop("inherited CPU root");
     protect_image(boot, state);
-    if (!retired_frames(state)) stop("firmware retirement");
+    if (!frames_start(retired_frames(state))) stop("firmware retirement");
 
     // Only the new map and IDT together make console interrupts safe.
     // Accept local commands only where the operator can see the prompt.

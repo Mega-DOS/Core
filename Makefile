@@ -92,6 +92,8 @@ test-memory:
 	$(HOST_CC) \
 		microkernel/test/test_memory.c microkernel/memory.c hal/firmware/uefi/map.c -o .build/test-memory
 	.build/test-memory
+	$(HOST_CC) microkernel/test/test_frame_pool.c microkernel/frame_pool.c -o .build/test-frame-pool
+	.build/test-frame-pool
 
 test-placement:
 	$(HOST_CC) microkernel/test/test_placement.c microkernel/placement.c -o .build/test-placement

@@ -392,22 +392,45 @@ static void enter_device_window(const struct machine *state) {
     cpu_halt();
 }
 
-[[noreturn]] void raw_handoff(const struct machine *state, uintptr_t page, uintptr_t entry) {
-    if ((page & (PAGE - 1)) || entry - page >= PAGE) stop("GO entry");
-    enter_device_window(state);
-    quiesce_devices(state);
-    close_device_window(state);
-
+static volatile uint64_t *writable_leaf(uintptr_t page) {
     // map() creates only supervisor identity mappings. Walk the existing
     // path without allocating. Only accessed/dirty bits may have changed.
     uint64_t *table = tables[0];
     for (int shift = 39; shift >= 21; shift -= 9) {
         uint64_t link = table[(page >> shift) & 511];
-        if ((link & (NX | USER | 0x80 | PRESENT)) != PRESENT) stop("GO page table");
+        if ((link & (NX | USER | 0x80 | PRESENT)) != PRESENT) stop("supervisor page table");
         table = (uint64_t *)(link & ~(uint64_t)(PAGE - 1));
     }
     volatile uint64_t *leaf = table + ((page >> 12) & 511);
-    if ((*leaf & ~0x60ULL) != (page | NX | WRITE | PRESENT)) stop("GO scratch");
+    if ((*leaf & ~0x60ULL) != (page | NX | WRITE | PRESENT)) stop("supervisor page");
+    return leaf;
+}
+
+// The image pays for one page. No interrupt handler or process touches
+// this window. Always restore the identity mapping under the same root.
+alignas(PAGE) static volatile uint64_t window[PAGE / sizeof(uint64_t)];
+
+void cpu_clear_frame(uintptr_t address, bool stamp) {
+    if (address < 0x100000 || address >= RAM_BYTES || address % PAGE
+        || !cpu_root_active((uintptr_t)tables)) stop("frame window");
+    volatile uint64_t *leaf = writable_leaf((uintptr_t)window);
+    uint64_t saved = *leaf;
+    *leaf = address | NX | WRITE | PRESENT;
+    __asm__ volatile("invlpg (%0)" :: "r"(window) : "memory");
+    for (unsigned i = 0; i < PAGE / 8; ++i) window[i] = 0;
+    if (stamp)
+        for (unsigned i = 0; i < PAGE / 8; ++i)
+            window[i] = 0xa5c37e4b00000000ULL | (address + 8 * i);
+    *leaf = saved;
+    __asm__ volatile("invlpg (%0)" :: "r"(window) : "memory");
+}
+
+[[noreturn]] void raw_handoff(const struct machine *state, uintptr_t page, uintptr_t entry) {
+    if ((page & (PAGE - 1)) || entry - page >= PAGE) stop("GO entry");
+    enter_device_window(state);
+    quiesce_devices(state);
+    close_device_window(state);
+    volatile uint64_t *leaf = writable_leaf(page);
 
     // First publish read-only, still NX. Reload CR3 to retire every
     // cached writable translation before granting execute permission.

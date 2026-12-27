@@ -9,6 +9,8 @@
 #include <md/hal/stage0.h>
 
 struct machine;
+// Caller owns the physical frame. Restore the supervisor window before returning.
+void cpu_clear_frame(uintptr_t address, bool stamp);
 enum fixture { SIMPLE, DENIED, SPINNER };
 enum cpu_reason { CPU_EXIT, CPU_CALL, CPU_PREEMPT, CPU_FAULT };
 enum stream_operation { WRITE_BYTE = 1, RAW_WRITE = 2, RAW_READ = 3 };

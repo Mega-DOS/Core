@@ -9,6 +9,7 @@
 #include <md/monitor/monitor.h>
 #include <md/hal/map.h>
 #include <md/microkernel/process.h>
+#include <md/microkernel/frames.h>
 #include <md/monitor/target.h>
 #include "buffers.h"
 #include "hex.h"
@@ -83,6 +84,21 @@ static void report(const struct handoff *boot, const struct machine *state) {
     text("-"); number((uintptr_t)scratch + sizeof scratch - 1, 16);
     text("\r\n");
     buffer_pool_status();
+    struct frame_counts counts = frame_status();
+    text("Frames before "); number(counts.before, 10);
+    text("  released "); number(counts.released, 10);
+    text("  free "); number(counts.free, 10);
+    text("  owned "); number(counts.owned, 10);
+    text("  peak "); number(counts.peak, 10);
+    text("  stack "); number(counts.stack, 16);
+    text("\r\n");
+}
+
+static void pressure(enum pressure_action action) {
+    unsigned count = frame_pressure(action);
+    text(action == RETURN_HELD ? "Returned " : "Held ");
+    number(count, 10);
+    text(" frames\r\n");
 }
 
 static void registers(const struct machine *state) {
@@ -215,10 +231,14 @@ static void command(struct line *editor, const struct handoff *boot, const struc
              "go address (hex scratch) | go takeover (DMA)  privileged, no return or BREAK\r\n"
              "create name size  buffers  drop name  (decimal bytes, K or M)\r\n"
              "put name 48 31 C0  (or 4831C0, - for zero bytes)  peek name offset\r\n"
+             "test conventional  test frames  test release  (physical RAM pressure)\r\n"
              "test nvme  test driverfault  read block  (decimal, 512 bytes)\r\n"
              "run name [input [output [log]]]  (- omits a stream)  regs  cont  abort  BREAK suspends\r\n"
              "load / save / dump name [frames]  (binary COM1)\r\n");
     } else if (count == 2 && equal(op, "test") && equal(word[1], "fail")) test_failure();
+    else if (count == 2 && equal(op, "test") && equal(word[1], "conventional")) pressure(HOLD_CONVENTIONAL);
+    else if (count == 2 && equal(op, "test") && equal(word[1], "frames")) pressure(HOLD_REMAINING);
+    else if (count == 2 && equal(op, "test") && equal(word[1], "release")) pressure(RETURN_HELD);
     else if (count == 2 && equal(op, "test") && equal(word[1], "user"))
         result(process_test(state, SIMPLE, (uintptr_t)scratch));
     else if (count == 2 && equal(op, "test") && equal(word[1], "fault"))

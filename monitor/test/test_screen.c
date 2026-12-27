@@ -11,6 +11,7 @@
 #include <string.h>
 #include <md/executive/display.h>
 #include <md/monitor/monitor.h>
+#include <md/microkernel/frames.h>
 #include <md/monitor/target.h>
 #include "stream.h"
 
@@ -31,6 +32,8 @@ const struct surface *board_screen(const struct machine *state) {
 }
 uint64_t board_free_pages(const struct machine *state) { (void)state; return 17; }
 void cpu_banner(void) { text("x86-64"); }
+struct frame_counts frame_status(void) { return (struct frame_counts){}; }
+unsigned frame_pressure(enum pressure_action action) { (void)action; abort(); }
 void board_status(const struct machine *state) { (void)state; abort(); }
 uint16_t board_disk_requester(const struct machine *state) { (void)state; abort(); }
 const struct nvme_identity *board_disk_controller(const struct machine *state) { (void)state; abort(); }
