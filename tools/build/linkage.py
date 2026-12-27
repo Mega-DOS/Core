@@ -73,7 +73,7 @@ HAL_IMPORTS = {
 # direct access to Monitor buffer naming, lifetime or export operations.
 EFI_IMPORTS = {
     ("hal/firmware/uefi/loader.c", "executive/lib/display/font.c"): "stage0_font",
-    ("hal/board/q35/discovery.c", "microkernel/memory.c"): "memory_account",
+    ("hal/board/q35/discovery.c", "microkernel/memory.c"): "memory_account frame_inventory",
     ("hal/board/q35/evidence.c", "monitor/monitor.c"): "text",
     ("hal/board/q35/evidence.c", "monitor/io/format.c"): "number",
     ("hal/board/virt/start.c", "microkernel/memory.c"): "memory_account",
@@ -88,7 +88,7 @@ EFI_IMPORTS = {
                                                          "cpu_safe cpu_snapshot cpu_stage_driver cpu_step cpu_timer_progress",
     ("microkernel/process.c", "monitor/buffers/buffers.c"): "stage0_stream_append stage0_stream_read",
     ("microkernel/start.c", "hal/board/q35/dma/nvme_probe.c"): "prove_dma",
-    ("microkernel/start.c", "hal/cpu/x86_64/protection.c"): "install_exceptions protect_image",
+    ("microkernel/start.c", "hal/cpu/x86_64/protection.c"): "install_exceptions protect_image retired_frames",
     ("microkernel/start.c", "hal/board/q35/devices.c"): "account_board boot_machine contain_devices",
     ("microkernel/start.c", "hal/board/q35/console/serial.c"): "route_console serial_init stop",
     ("microkernel/start.c", "monitor/monitor.c"): "monitor",

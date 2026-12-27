@@ -25,9 +25,15 @@ void map_entry(const struct handoff *boot, size_t index, struct region *out) {
 static enum backing ownership(const struct region *out) {
     if (out->type == 11 || out->type == 12) return DEVICE;
     if (out->type == 0) return RESERVED; // May also describe a PCI aperture.
+    // Preserve boot-services identity while exposing the HAL's exact
+    // attribute policy. The microkernel later intersects these extents with
+    // validated installed RAM and its live holds.
+    if (out->type == 3 || out->type == 4)
+        return out->attributes == 0xFULL ? BOOT_SERVICES : BOOT_SERVICES_UNSAFE;
     // EFI_MEMORY_RUNTIME overrides a nominally available type.
     if (out->attributes >> 63) return RETAINED;
-    if (out->type == 7) return CONVENTIONAL;
+    if (out->type == 7)
+        return out->attributes == 0xFULL ? CONVENTIONAL : CONVENTIONAL_UNSAFE;
     if (out->type == 1 || out->type == 2) return LOADER;
     return RETAINED;
 }

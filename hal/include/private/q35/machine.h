@@ -13,7 +13,7 @@
 #include "q35/madt.h"
 #include "q35/resources.h"
 #include "q35/vtd_layout.h"
-#include <md/microkernel/memory.h>
+#include <md/microkernel/frames.h>
 #include <md/hal/surface.h>
 
 // One record per denied device write. Save both halves of the VT-d
@@ -43,6 +43,8 @@ struct machine {
     uint64_t cr3, nvme_bar, nvme_bytes, nvme_cap;
     struct msix_layout msix;
     struct ledger memory;
+    struct frame_inventory inventory;
+    bool boot_dma_retired;
     struct madt apics;
     struct acpi_tables acpi;
     struct span ecam; // Numeric PCI configuration extent, never a live pointer.

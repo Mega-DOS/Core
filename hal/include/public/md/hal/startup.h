@@ -16,4 +16,6 @@ void account_board(const struct handoff *boot, struct machine *state);
 void contain_devices(const struct handoff *boot, struct machine *state);
 void prove_dma(struct machine *state);
 void protect_image(const struct handoff *boot, struct machine *state);
+struct frame_inventory;
+const struct frame_inventory *retired_frames(const struct machine *state);
 void route_console(const struct machine *state);

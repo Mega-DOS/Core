@@ -257,6 +257,13 @@ bool user_ready(const struct machine *state) {
         && state->dma.answer && !(state->pci_after & BUS_MASTER);
 }
 
+// Only publish the cold-boot inventory after the VT-d tests and the
+// untagged switch to our root. The CPU is already on the image stack,
+// with its own GDT, IDT and exception stacks. No firmware callbacks.
+const struct frame_inventory *retired_frames(const struct machine *state) {
+    return state->boot_dma_retired && user_ready(state) ? &state->inventory : NULL;
+}
+
 static void switch_root(uintptr_t root) {
     // Every root lives in the checked kernel image. No global pages
     // or PCID tags may retain an old grant across this serializing load.

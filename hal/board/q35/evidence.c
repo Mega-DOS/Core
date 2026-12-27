@@ -58,6 +58,14 @@ void board_status(const struct machine *state) {
     text("  allowed write "); number(dma->answer, 16); text("\r\n");
     denied("Outside buffer ", &dma->outside);
     denied("After revoke   ", &dma->revoked);
+    const struct frame_inventory *frames = &state->inventory;
+    text("Boot candidates "); number(frames->candidates, 10);
+    text("  low "); number(frames->low, 10);
+    text("  unsafe "); number(frames->unsafe, 10);
+    text("  held "); number(frames->held, 10);
+    text("  eligible "); number(frames->candidates - frames->low - frames->unsafe - frames->held, 10);
+    text("  conventional held "); number(frames->conventional_held, 10);
+    text("\r\n");
 }
 
 void report_takeover(const struct machine *state) {

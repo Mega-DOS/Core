@@ -1,0 +1,28 @@
+// microkernel/include/public/md/microkernel/frames.h  |  Describe candidate physical frames.
+//
+// This Stage 0 inventory is indexed by physical frame number on one
+// zero-based bank. See microkernel/docs/frames.md for its lifetime.
+//
+// Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
+
+#pragma once
+#include <md/microkernel/memory.h>
+
+enum { FRAME_COUNT = RAM_BYTES / PAGE, FRAME_WORDS = FRAME_COUNT / 64 };
+struct frame_set { uint64_t words[FRAME_WORDS]; };
+
+static inline bool frame_present(const struct frame_set *set, unsigned frame) {
+    return frame < FRAME_COUNT && (set->words[frame / 64] & (1ULL << (frame % 64)));
+}
+
+// These sets are disjoint and immutable once startup succeeds. Each
+// withheld boot frame is counted under just one reason.
+struct frame_inventory {
+    struct frame_set conventional, eligible;
+    uint32_t candidates, low, unsafe, held, conventional_held;
+};
+
+bool frame_inventory(const struct handoff *boot, uint64_t record_address,
+                     const struct memory_profile *profile, uint64_t floor,
+                     const struct span *holds, size_t hold_count,
+                     struct frame_inventory *out);

@@ -115,6 +115,11 @@ const char *q35_memory(const struct handoff *boot, uint64_t record, uint64_t ins
         || !map_confirms(boot, flash.base, flash.bytes, MMIO_WINDOW)) return "Q35 reservations";
     struct acpi_tables tables = {0};
     if (!acpi_agrees(boot, bias, base, &tables)) return "Q35 ACPI/MCFG";
+    // Keep the first MiB out of both sources. All live bootstrap RAM
+    // on this single-image path is inside the image or retained ACPI
+    // descriptors. Firmware queues and tables still await takeover.
+    if (!frame_inventory(boot, record, &profile, 0x100000, NULL, 0, &state->inventory))
+        return "Q35 frame inventory";
     state->acpi = tables;
     state->memory = sum;
     state->ecam = profile.devices[0];

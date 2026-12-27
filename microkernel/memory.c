@@ -7,6 +7,7 @@
 
 #include <md/microkernel/memory.h>
 #include <md/hal/map.h>
+#include <md/microkernel/frames.h>
 
 #define COUNT(a) (sizeof(a) / sizeof *(a))
 
@@ -108,7 +109,7 @@ bool memory_account(const struct handoff *boot, uint64_t record_address,
         for (unsigned j = 0; j < COUNT(p->reserved) && p->reserved[j].bytes; ++j)
             pages -= overlap(s, p->reserved[j]) / PAGE;
         covered += pages;
-        if (owner == CONVENTIONAL) sum.free += pages;
+        if (owner == CONVENTIONAL || owner == CONVENTIONAL_UNSAFE) sum.free += pages;
         if (owner == LOADER) sum.image += overlap(s, image) / PAGE;
     }
     // All counted extents are disjoint subsets of the declared banks.
@@ -116,5 +117,91 @@ bool memory_account(const struct handoff *boot, uint64_t record_address,
     if (covered != sum.total || sum.image != image.bytes / PAGE) return false;
     sum.retained = sum.total - sum.free - sum.image;
     *result = sum;
+    return true;
+}
+
+static bool held_page(const struct span *holds, size_t count, uint64_t address) {
+    for (size_t i = 0; i < count; ++i)
+        if (address >= holds[i].base && address - holds[i].base < holds[i].bytes) return true;
+    return false;
+}
+
+static bool reserved_page(const struct memory_profile *p, uint64_t address) {
+    for (size_t i = 0; i < COUNT(p->reserved); ++i)
+        if (p->reserved[i].bytes && address >= p->reserved[i].base
+            && address - p->reserved[i].base < p->reserved[i].bytes) return true;
+    return false;
+}
+
+bool frame_inventory(const struct handoff *boot, uint64_t record_address,
+                     const struct memory_profile *p, uint64_t floor,
+                     const struct span *holds, size_t hold_count,
+                     struct frame_inventory *out) {
+    if (!boot || !p || !out || (hold_count && !holds) || hold_count > FRAME_COUNT) return false;
+    struct ledger checked;
+    if (!memory_account(boot, record_address, p, &checked)) return false;
+    if (!p->banks[0].bytes || p->banks[0].base != 0) return false;
+    for (size_t i = 1; i < COUNT(p->banks); ++i)
+        if (p->banks[i].base || p->banks[i].bytes) return false;
+    for (size_t i = 0; i < hold_count; ++i)
+        if (!valid(holds[i]) || !inside(p->banks, COUNT(p->banks), holds[i])) return false;
+    uint64_t candidates = 0;
+    for (size_t i = 0, n = map_count(boot); i < n; ++i) {
+        struct span extent;
+        enum backing owner;
+        if (!map_extent(boot, i, &extent, &owner)) return false;
+        if (owner == BOOT_SERVICES || owner == BOOT_SERVICES_UNSAFE)
+            candidates += extent.bytes / PAGE;
+    }
+    if (candidates > FRAME_COUNT) return false;
+
+    // Clear caller-owned storage only after every rejecting validation has
+    // completed. A bank is bounded by FRAME_COUNT, so the walks below cannot
+    // fail or publish a partial inventory.
+    volatile uint64_t *conventional_words = out->conventional.words;
+    volatile uint64_t *eligible_words = out->eligible.words;
+    for (size_t i = 0; i < FRAME_WORDS; ++i) {
+        conventional_words[i] = 0;
+        eligible_words[i] = 0;
+    }
+    out->low = 0;
+    out->unsafe = 0;
+    out->held = 0;
+    out->conventional_held = 0;
+    out->candidates = (uint32_t)candidates;
+    for (size_t i = 0, n = map_count(boot); i < n; ++i) {
+        struct span extent;
+        enum backing owner;
+        if (!map_extent(boot, i, &extent, &owner)) continue; // Validated above.
+        if (!inside(p->banks, COUNT(p->banks), extent)) continue;
+        uint64_t first = extent.base / PAGE;
+        uint64_t pages = extent.bytes / PAGE;
+        bool candidate = owner == BOOT_SERVICES || owner == BOOT_SERVICES_UNSAFE;
+        bool unsafe = owner == BOOT_SERVICES_UNSAFE || owner == CONVENTIONAL_UNSAFE;
+        bool conventional = owner == CONVENTIONAL || owner == CONVENTIONAL_UNSAFE;
+        for (uint64_t offset = 0; offset < pages; ++offset) {
+            uint64_t frame = first + offset;
+            uint64_t address = frame * PAGE;
+            bool low = address < floor;
+            bool board = reserved_page(p, address);
+            bool active = held_page(holds, hold_count, address);
+            if (conventional && !board && (unsafe || low || active))
+                ++out->conventional_held;
+            if (!candidate && !conventional) continue;
+            if (candidate && unsafe) { ++out->unsafe; continue; }
+            if (candidate && low) { ++out->low; continue; }
+            if (board) {
+                if (candidate) ++out->held;
+                continue;
+            }
+            if (candidate) {
+                if (active) { ++out->held; continue; }
+                out->eligible.words[frame / 64] |= 1ULL << (frame % 64);
+            } else {
+                if (unsafe || low || active) continue;
+                out->conventional.words[frame / 64] |= 1ULL << (frame % 64);
+            }
+        }
+    }
     return true;
 }

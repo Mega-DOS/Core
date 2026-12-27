@@ -8,7 +8,12 @@
 #pragma once
 #include <md/hal/stage0.h>
 
-enum backing { CONVENTIONAL, LOADER, RETAINED, RESERVED, DEVICE };
+// Firmware type and attribute interpretation stays in the HAL. Unsafe
+// labels preserve the descriptor class while denying frame eligibility.
+enum backing {
+    CONVENTIONAL, LOADER, RETAINED, RESERVED, DEVICE,
+    BOOT_SERVICES, BOOT_SERVICES_UNSAFE, CONVENTIONAL_UNSAFE
+};
 size_t map_count(const struct handoff *boot);
 struct span;
 void map_entry(const struct handoff *boot, size_t index, struct region *out);

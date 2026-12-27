@@ -116,6 +116,9 @@ static void probe(struct machine *state) {
 void prove_dma(struct machine *state) {
     vtd_start(&state->dma, &pages);
     probe(state);
+    // probe returns only after the final drain, revocation and late
+    // write checks. The CPU still has to retire its firmware mappings.
+    state->boot_dma_retired = true;
 }
 
 void prove_takeover(struct machine *state) {

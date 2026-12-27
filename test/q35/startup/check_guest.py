@@ -226,6 +226,8 @@ def banner(port):
 
 
 def boot_record(port, ready, status, help_reply, memory_map):
+    from test.q35.startup.check_frames import inventory
+    inventory(memory_map, status)
     # Preserve the observed command replies and hardware ranges while
     # the guest is still running. The serial test deliberately resets it.
     return dict(prompt=ready, status=status, help=help_reply, map=memory_map,

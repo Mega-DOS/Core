@@ -23,6 +23,7 @@
     if (!boot->device_bytes || boot->device_bytes > sizeof boot->device
         || !boot->file_bytes || boot->file_bytes > sizeof boot->file) stop("boot source");
     account_board(boot, state);
+    if (retired_frames(state)) stop("early firmware retirement");
 
     // The controller registers are reachable through the inherited map.
     // Stop the device before we replace that map and lose those addresses.
@@ -32,7 +33,9 @@
     // both a permitted write and the loss of that permission. The HAL
     // resets on failure, keeping all possibly reachable pages reserved.
     prove_dma(state);
+    if (retired_frames(state)) stop("inherited CPU root");
     protect_image(boot, state);
+    if (!retired_frames(state)) stop("firmware retirement");
 
     // Only the new map and IDT together make console interrupts safe.
     // Accept local commands only where the operator can see the prompt.

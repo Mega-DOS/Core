@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <md/microkernel/memory.h>
+#include <md/microkernel/frames.h>
 
 enum { PAGES = RAM_BYTES / PAGE, HALF = PAGES / 2 };
 static const uint64_t high = 1ull << 32, device = 2ull << 32;
@@ -38,8 +39,8 @@ static void fixture(uint64_t base, uint64_t second) {
         {.type = 1, .base = base + 3 * PAGE, .pages = 6},
         {.type = 2, .base = base + 9 * PAGE, .pages = 13},
         {.type = 7, .base = base + 22 * PAGE, .pages = 3, .attributes = 1ull << 63},
-        {.type = 7, .base = base + 25 * PAGE, .pages = HALF - 25},
-        {.type = 7, .base = base + RAM_BYTES / 2, .pages = HALF},
+        {.type = 7, .base = base + 25 * PAGE, .pages = HALF - 25, .attributes = 0xF},
+        {.type = 7, .base = base + RAM_BYTES / 2, .pages = HALF, .attributes = 0xF},
         {.type = 11, .base = device, .pages = 2},
     };
     if (second) {
@@ -62,6 +63,71 @@ static void accept(void) {
     // Reserved + hole + loader surplus + runtime. The handoff and its
     // map are already in the image and consume no additional frames.
     accept_counts(PAGES - 25, 9);
+}
+
+static void inventory_reclaims_only_verified_pages(void) {
+    fixture(0, 0);
+    // Keep the original fixture's ordinary ledger, but make the retained
+    // range boot services data and expose two boot-services descriptors.
+    describe(3, (struct region){.type = 4, .base = 22 * PAGE, .pages = 3, .attributes = 0xF});
+    describe(4, (struct region){.type = 7, .base = 25 * PAGE, .pages = HALF - 25, .attributes = 0xF});
+    struct frame_inventory inventory;
+    assert(frame_inventory(&boot, record, &profile, 23 * PAGE, NULL, 0, &inventory));
+    assert(inventory.candidates == 3);
+    assert(inventory.low == 1);
+    assert(inventory.unsafe == 0);
+    assert(inventory.held == 0);
+    assert(inventory.conventional_held == 0);
+    assert(!frame_present(&inventory.eligible, 22));
+    assert(frame_present(&inventory.eligible, 23));
+    assert(frame_present(&inventory.eligible, 24));
+    assert(frame_present(&inventory.conventional, 26));
+}
+
+static void inventory_withholds_runtime_holds_and_reservations(void) {
+    fixture(0, 0);
+    describe(3, (struct region){.type = 3, .base = 22 * PAGE, .pages = 3,
+                               .attributes = 0x800000000000000FULL});
+    describe(4, (struct region){.type = 7, .base = 25 * PAGE, .pages = HALF - 25, .attributes = 0xF});
+    profile.reserved[0] = (struct span){23 * PAGE, PAGE};
+    struct span holds[] = {{24 * PAGE, PAGE}};
+    struct frame_inventory inventory;
+    assert(frame_inventory(&boot, record, &profile, 22 * PAGE, holds, 1, &inventory));
+    assert(inventory.candidates == 3);
+    assert(inventory.unsafe == 3);
+    assert(inventory.held == 0);
+    assert(inventory.eligible.words[0] == 0);
+
+    // Type 3 remains a candidate. A board reservation and an arbitrary
+    // active hold each withhold one otherwise eligible frame.
+    describe(3, (struct region){.type = 3, .base = 22 * PAGE, .pages = 3, .attributes = 0xF});
+    assert(frame_inventory(&boot, record, &profile, 22 * PAGE, holds, 1, &inventory));
+    assert(inventory.candidates == 3 && inventory.unsafe == 0 && inventory.held == 2);
+    assert(frame_present(&inventory.eligible, 22));
+    assert(inventory.conventional_held == 0);
+
+    struct frame_inventory untouched;
+    memset(&untouched, 0xA5, sizeof untouched);
+    struct frame_inventory before = untouched;
+    holds[0] = (struct span){UINT64_MAX - PAGE + 1, PAGE};
+    assert(!frame_inventory(&boot, record, &profile, 22 * PAGE, holds, 1, &untouched));
+    assert(memcmp(&untouched, &before, sizeof untouched) == 0);
+    holds[0] = (struct span){24 * PAGE, PAGE};
+    profile.banks[1] = (struct span){high, PAGE};
+    assert(!frame_inventory(&boot, record, &profile, 22 * PAGE, holds, 1, &untouched));
+    assert(memcmp(&untouched, &before, sizeof untouched) == 0);
+}
+
+static void inventory_excludes_the_q35_low_megabyte(void) {
+    fixture(0, 0);
+    describe(3, (struct region){.type = 4, .base = 22 * PAGE, .pages = 3, .attributes = 0xF});
+    describe(4, (struct region){.type = 7, .base = 25 * PAGE, .pages = HALF - 25, .attributes = 0xF});
+    struct frame_inventory inventory;
+    assert(frame_inventory(&boot, record, &profile, 1024 * 1024, NULL, 0, &inventory));
+    assert(inventory.low == 3);
+    assert(inventory.held == 0 && inventory.unsafe == 0);
+    assert(inventory.conventional_held == 231);
+    assert(frame_present(&inventory.conventional, 256));
 }
 
 static void withhold_conventional_reservations(void) {
@@ -125,6 +191,9 @@ static void reject_invalid_reservations(void) {
 }
 
 int main(void) {
+    inventory_reclaims_only_verified_pages();
+    inventory_withholds_runtime_holds_and_reservations();
+    inventory_excludes_the_q35_low_megabyte();
     withhold_conventional_reservations();
     account_reservations_across_map_gaps();
     reject_invalid_reservations();
