@@ -120,13 +120,17 @@ class PortSelection(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "EFI entry"):
             check_efi(image, CPUS["aarch64"], "fixture")
 
-    def test_all_common_kernel_sources_reach_the_selected_image(self):
-        from tools.build.guest_sources import PORTABLE
+    def test_common_kernel_sources_have_declared_image_membership(self):
+        from tools.build.guest_sources import PORTABLE, UNLINKED_PORTABLE
         sources = Port(CPUS["x86_64"], "q35").sources()
         # Compiling on two CPUs never gives an upload or driver permission
         # to join the privileged link. Require explicit membership there.
+        arm_sources = Port(CPUS["aarch64"], "virt").sources()
         for unit in PORTABLE:
-            if Path(unit).parts[0] in ("executive", "hal", "microkernel", "monitor"):
+            if unit in UNLINKED_PORTABLE:
+                self.assertNotIn(Path(unit), sources)
+                self.assertNotIn(Path(unit), arm_sources)
+            elif Path(unit).parts[0] in ("executive", "hal", "microkernel", "monitor"):
                 self.assertIn(Path(unit), sources)
         # The monitor needs only the pure parser after retirement. No
         # driver entry point, queue operations or uploads may be linked.

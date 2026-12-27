@@ -7,9 +7,13 @@ dependencies count too. See ../../docs/tools/README.md for the build checks.
 Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """
 
+# Compile both guest objects and exercise the host interface before any
+# live startup path consumes the experimental A4 directory.
+UNLINKED_PORTABLE = ("microkernel/handoff.c",)
+
 PORTABLE = (
     "hal/firmware/uefi/map.c", "hal/firmware/uefi/route.c",
-    "microkernel/memory.c", "microkernel/handoff.c",
+    "microkernel/memory.c", *UNLINKED_PORTABLE,
     "executive/lib/display/text.c", "executive/lib/display/font.c",
     "drivers/nvme/nvme.c", "drivers/gpt/gpt.c",
     "microkernel/process.c",

@@ -13,18 +13,19 @@ from stat import S_ISREG
 from struct import unpack_from
 
 
-from tools.build.guest_sources import EXCEPTIONS, PORTABLE
+from tools.build.guest_sources import EXCEPTIONS, PORTABLE, UNLINKED_PORTABLE
 from tools.build.ports import CPUS, PLATFORMS
 
 # Check the link against ownership independently of the port's build list.
 # ArmVirt stops in firmware handoff and startup accounting. Q35 has all
-# classified privileged units except the Arm-specific stubs and board.
+# classified privileged units except unlinked checks and the Arm-specific
+# stubs and board.
 SHARED_EFI = {"hal/firmware/uefi/loader.c", "hal/firmware/uefi/map.c", "microkernel/memory.c", "executive/lib/display/font.c"}
 ARM_ONLY = {"hal/firmware/uefi/aarch64/efi.S", "hal/cpu/aarch64/takeover.S",
             "hal/board/virt/start.c", "hal/board/virt/binding.c", "hal/board/virt/tree.c"}
 EFI_SOURCES = {
     "virt": SHARED_EFI | ARM_ONLY,
-    "q35": (set(PORTABLE) | set(EXCEPTIONS)) - ARM_ONLY,
+    "q35": (set(PORTABLE) | set(EXCEPTIONS)) - ARM_ONLY - set(UNLINKED_PORTABLE),
 }
 NVME_START = Path("drivers/nvme/cpu/x86_64/driver_start.S")
 NVME = Path("drivers/nvme/nvme.c")

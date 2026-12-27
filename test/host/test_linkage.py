@@ -59,6 +59,12 @@ class LinkageTests(unittest.TestCase):
         return [(Path("hal/firmware/uefi/loader.c"), loader), (Path("microkernel/process.c"), process),
                 (Path("monitor/buffers/buffers.c"), buffers)]
 
+    def test_experimental_handoff_decoder_cannot_enter_a_live_image(self):
+        for arch, platform in (("x86_64", "q35"), ("aarch64", "virt")):
+            port = self.port([Path("microkernel/handoff.c")], arch=arch, platform=platform)
+            with self.assertRaisesRegex(ValueError, "invalid privileged source inventory"):
+                check_link(port, "efi", [])
+
     def test_decoder_cannot_link_against_board_internals(self):
         inputs = [
             (Path("hal/firmware/uefi/loader.c"), self.object("loader", "void efi_main(void) {}")),

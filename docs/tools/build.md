@@ -181,8 +181,9 @@ also checks calls between firmware, CPU, board and input code against
 explicit caller, provider and symbol lists. The microkernel's boot directory
 decoder exports its own [public header](../../microkernel/include/public/md/microkernel/handoff.h).
 The loader and monitor already have access to microkernel public headers.
-Host checks link the decoder directly. A live caller requires an explicit
-link edge and startup stack evidence.
+Host checks link the decoder directly. The portability inventory lists it
+among units built for both targets outside the live images. A live caller
+requires an explicit link edge and startup stack evidence.
 
 `make portable` compiles each public header by itself for both supported
 targets with its advertised public dependencies. The compiler reports
