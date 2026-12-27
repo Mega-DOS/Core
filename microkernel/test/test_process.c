@@ -56,6 +56,10 @@ uintptr_t stack_acquire(void) {
     return frame_address;
 }
 
+uintptr_t stack_frame(void) {
+    return frame_owned ? frame_address : 0;
+}
+
 void stack_release(uintptr_t address) {
     assert(frame_owned && !mapped && address == frame_address);
     frame_owned = false;

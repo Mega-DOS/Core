@@ -11,6 +11,7 @@ from test.q35.execution.check_program_image import (check_control, check_diagnos
                                                    check_output, check_program_image, check_unsafe)
 from test.q35.execution.check_streams import check_streams
 from test.q35.execution.check_stack import check_stack
+from test.q35.monitor.check_buffers import ram
 from test.q35.startup.check_frames import check_frames
 from test.q35.startup.check_guest import require
 from test.q35.storage.check_storage import check_driver, check_mismatch, check_read
@@ -20,10 +21,11 @@ from tools.console.screen import capture, save_screen
 def check_native(guest, base, vga, scenario, *, build_output, program_hashes):
     for name, extra in (("frames-serial", ()), ("frames-vga", vga)):
         with scenario(name) as output, guest(*base, extra=extra) as port:
-            memory_map = check_frames(port, base[-1], bool(extra))
-            check_stack(port, memory_map)
+            memory_map, rows, address, record = check_frames(port, base[-1], bool(extra), output)
+            check_stack(port, memory_map, rows)
             check_read(port, base[-1])
             require(port.line(b"map").decode() == memory_map, "Map changed after stack reuse")
+            require(ram(port, address, len(record)) == record, "Retained handoff changed")
             (output / "frames.txt").write_bytes(port.line(b"status") + b"\r\n" + memory_map.encode())
     with scenario("native-abi") as output:
         check_abi(guest, base, output, build_output)

@@ -27,3 +27,4 @@ bool frames_start(const struct frame_inventory *retired);
 // One uploaded process slot. Zero means no frame was available.
 uintptr_t stack_acquire(void);
 void stack_release(uintptr_t address);
+uintptr_t stack_frame(void);

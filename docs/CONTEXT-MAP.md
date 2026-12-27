@@ -83,10 +83,12 @@ Start with the [host setup](tools/qemu.md#check-both-uefi-guests),
 [operator guide](../monitor/docs/operator.md) when the star appears. The
 [boot directory guide](../microkernel/docs/handoff.md) shows the host checks for the proposed
 A4 contract between loader, monitor and kernel. Live startup still uses QMD0.
-Follow [physical allocation](../microkernel/docs/frames.md) from the
+Read the [ownership decision](adr/0004-cold-frame-release.md), then follow
+[physical allocation](../microkernel/docs/frames.md) from the
 [boot inventory](../microkernel/memory.c) to the [live pool](../microkernel/frames.c).
 Compare the [pressure test](../test/q35/startup/check_frames.py) with
-the [uploaded stack](../test/q35/execution/check_stack.py).
+the [uploaded stack](../test/q35/execution/check_stack.py) and its
+[x64 guest probes](../test/guest/x86_64/stack.py).
 Use the [placement walkthrough](../microkernel/docs/placement.md) to follow
 the reference frame budget through a proposed replacement.
 

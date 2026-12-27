@@ -30,13 +30,17 @@ static uintptr_t acquire(enum frame_owner owner) {
     unsigned frame;
     if (!pool_take(&pool, owner, &frame)) return 0;
     uintptr_t address = frame * PAGE;
-    cpu_clear_frame(address, owner != UPLOAD_STACK);
+    cpu_prepare_frame(address, owner != UPLOAD_STACK);
     return address;
 }
 
 uintptr_t stack_acquire(void) {
     if (uploaded) return 0;
     uploaded = acquire(UPLOAD_STACK);
+    return uploaded;
+}
+
+uintptr_t stack_frame(void) {
     return uploaded;
 }
 

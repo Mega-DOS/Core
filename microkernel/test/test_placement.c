@@ -21,11 +21,14 @@ struct fixture {
     const char *path;
     uint64_t ecam, acpi, warm;
     unsigned descriptors, available, retained;
+    uint64_t warm_physical[5];
 };
 
 static const struct fixture fixtures[] = {
-    {"microkernel/test/fixtures/q35.map", 0xe0000000, 0x7e54000, 0x383000, 90, 19688, 13080},
-    {"microkernel/test/fixtures/q35-utm.map", 0xb0000000, 0x7b6f000, 0x783000, 110, 22754, 10014},
+    {"microkernel/test/fixtures/q35.map", 0xe0000000, 0x7e54000, 0x383000, 90, 19688, 13080,
+     {0x398000, 0x382000, 0x38e000, 0x38f000, 0x39c000}},
+    {"microkernel/test/fixtures/q35-utm.map", 0xb0000000, 0x7b6f000, 0x783000, 110, 22754, 10014,
+     {0x382000, 0x386000, 0x387000, 0x388000, 0x389000}},
 };
 
 static void expect_refusal(const struct placement_problem *problem) {
@@ -134,15 +137,8 @@ static void warm_map(const struct fixture *fixture, struct placement_map map,
     assert(placement_plan(&problem, &workspace, &result));
     assert(result.physical[0] == 0x390000);
     assert(result.physical[1] == base + 0x1000 && result.physical[2] == base + 0x8000);
-    if (fixture->warm == 0x383000) {
-        assert(result.physical[3] == 0x398000 && result.physical[4] == 0x382000);
-        assert(result.physical[5] == 0x38e000 && result.physical[6] == 0x38f000);
-        assert(result.physical[7] == 0x39c000);
-    } else {
-        assert(result.physical[3] == 0x382000 && result.physical[4] == 0x386000);
-        assert(result.physical[5] == 0x387000 && result.physical[6] == 0x388000);
-        assert(result.physical[7] == 0x389000);
-    }
+    for (unsigned i = 0; i < sizeof fixture->warm_physical / sizeof *fixture->warm_physical; ++i)
+        assert(result.physical[i + 3] == fixture->warm_physical[i]);
     assert(result.installed == 32768 && result.retained == fixture->retained);
     assert(result.physical[7] != live[OLD_HANDOFF].range.base);
     assert(result.used[copy] == fixture->retained + 22);

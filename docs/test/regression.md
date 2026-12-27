@@ -28,11 +28,15 @@ The invalid handoff has a separate terminal marker.
 
 `frames-serial` and `frames-vga` run the same test on fresh disks.
 The [host](../../test/q35/startup/check_frames.py) derives two disjoint
-sets from the raw firmware rows. It holds the conventional set, then the
-remaining set, asks once more at zero free and compares every stamped
+sets from the raw firmware rows and compares them to the retained
+QMD0 v3 record read from physical memory. It checks the native descriptor
+tables and four guarded privilege and exception stacks. It holds and
+checks every conventional frame before taking the remaining set. It
+then asks once more at zero free and compares every stamped
 word over QMP after four native sector reads. A second release must
 return zero. The [stack check](../../test/q35/execution/check_stack.py)
-walks the live process translation, reads the whole physical page before
+walks the live process translation, identifies the original descriptor
+from QMP and reads the whole physical page before
 the first store and checks the marker after BREAK. Pressure leaves only
 the parked frame for reuse after teardown. An exhausted launch must
 preserve reservations and a retry must publish its output. Four more
@@ -41,6 +45,8 @@ sector reads check the driver and DMA path after stack reuse.
 Compare `POOL`, `QMP`, `STACK` and `READ` in the run log with
 `scenarios/frames-serial/frames.txt` and `scenarios/frames-vga/frames.txt`.
 These capture the final COM1 status and unchanged firmware rows.
+Each adjacent `qmd0.bin` holds the physical record. After the last read
+the test compares every byte, including descriptor padding.
 See [the accounting guide](../../microkernel/docs/frames.md).
 
 ## Trace native entry

@@ -159,7 +159,9 @@ for the [board memory profile and page ledger](../../microkernel/docs/GLOSSARY.m
 On Q35, the microkernel's [frame inventory](../../microkernel/docs/frames.md)
 also walks this final map. UEFI boot-services code and data (types 3 and 4)
 begin as reserved candidates. The HAL marks a candidate safe only when
-its attributes equal `0xF`. Runtime-marked or otherwise unknown attributes
+its attributes equal `0xF`. These [UEFI capability bits](https://uefi.org/specs/UEFI/2.11/07_Services_Boot_Services.html#efi-boot-services-getmemorymap)
+allow uncached, write-combining, write-through and write-back access.
+Runtime-marked or otherwise unknown attributes
 remain unsafe. The inventory intersects those descriptors with installed
 RAM and removes the first MiB, board reservations and active holds. This
 also leaves the loader image and handoff, ACPI/NVS, holes, MMIO, and unresolved

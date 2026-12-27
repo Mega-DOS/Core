@@ -13,21 +13,15 @@ from typing import NamedTuple
 from monitor.tools.artifacts import upload
 from test.q35.monitor.check_buffers import check_bytes, ram
 from test.q35.startup.check_guest import physical, require
-from tools.build.program import EXIT, SPIN, executable, mix
+from test.guest.x86_64.stack import GUARDED, MARKER, NORMAL, PREFIX, SPINNER, UNSAFE
+from test.q35.startup.check_frames import pressure
+from tools.build.program import executable, mix
 
 PAGE = 4096
 TEXT = 0x40001000
 STACK = 0x40005000
 FRAME_MASK = 0x000ffffffffff000
 NX = 1 << 63
-
-# RDTSC / MOV R8D,EAX; loop RDTSC / SUB EAX,R8D until 2 billion
-# guest ticks have elapsed. This gives QMP a bounded read-only window
-# before the first store, including when timer interrupts preempt it.
-WAIT = bytes.fromhex("0f31 4189c0 0f31 4429c0 3d00943577 72f4")
-MARKER = b"StackTag"
-# LEA RDI,[RSP-4096]; MOVABS RAX,marker; MOV ECX,512; CLD; REP STOSQ
-STAMP = bytes.fromhex("488dbc2400f0ffff 48b8") + MARKER + bytes.fromhex("b900020000 fc f348ab")
 
 
 class Frames(NamedTuple):
@@ -87,10 +81,7 @@ def user_stack(port, registers):
     return Stack(root, leaf, frame)
 
 
-def original_descriptor(memory_map, frame):
-    entries = [tuple(int(field, 16) for field in row)
-               for row in re.findall(r"^([0-9A-F]+)  ([0-9A-F]+)  ([0-9A-F]+)  ([0-9A-F]+)\r?$",
-                                     memory_map, re.M)]
+def original_descriptor(entries, frame):
     matches = [entry for entry in entries
                if entry[1] <= frame and frame + PAGE <= entry[1] + entry[2] * PAGE]
     require(len(matches) == 1, f"No unique original UEFI descriptor for {frame:#x}: {matches}")
@@ -116,19 +107,6 @@ def start(port, command):
 def upload_program(port, name, code):
     reply(port, f"create {name} 4K".encode(), b"OK\r\n*")
     upload(port, name, executable(code))
-
-
-def hold_frames(port, count):
-    port.write(b"test frames\r\n")
-    response = port.until(b"*", timeout=20)
-    require(response == f"Held {count} frames\r\n*".encode(), f"Frame pressure replied {response!r}")
-
-
-def release_frames(port, count):
-    port.write(b"test release\r\n")
-    response = port.until(b"*", timeout=20)
-    require(response == f"Returned {count} frames\r\n*".encode(),
-            f"Release pressure replied {response!r}")
 
 
 def unmapped(port, stack, monitor_root):
@@ -161,7 +139,7 @@ def spin_progress(port):
 
 def check_break(port, stack, monitor_root, initial):
     # The first probe waits before STAMP, then uses RAX as a counter.
-    live_process(port, TEXT + len(WAIT) + len(STAMP))
+    live_process(port, TEXT + len(PREFIX))
     marked(port, stack)
     require(port.send_break() == b"BREAK  suspended\r\n*", "BREAK did not park the marked process")
     first = spin_progress(port)
@@ -173,7 +151,7 @@ def check_break(port, stack, monitor_root, initial):
         reply(port, command, b"Launch refused\r\n*")
 
     held = report.free
-    hold_frames(port, held)
+    pressure(port, b"frames", held)
     report = frames(port)
     require((report.free, report.owned, report.stack) == (0, initial.free, stack.frame),
             f"Pressure included the suspended owner: {report}")
@@ -203,12 +181,11 @@ def check_reuse(port, stack, monitor_root, held):
     # Pressure stays in place so each launch can obtain exactly one frame.
     # Each new process waits before writing on the stack. The guard probe
     # first stamps the frame, then stores at the last byte below its base.
-    guard = bytes.fromhex("c68424") + (-PAGE - 1).to_bytes(4, "little", signed=True) + b"\x00"
     for name, code, result in (
-        ("STACKEXIT", WAIT + STAMP + EXIT, b"User CS 33  exit 42\r\n*"),
-        ("STACKGUARD", WAIT + STAMP + guard + EXIT,
+        ("STACKEXIT", NORMAL, b"User CS 33  exit 42\r\n*"),
+        ("STACKGUARD", GUARDED,
          f"User CS 33  fault 14  error 6  address {STACK - 1:X}\r\n*".encode()),
-        ("STACKUNSAFE", WAIT + STAMP + bytes.fromhex("31e4 ebfe"), b"Unsafe context  suspended\r\n*"),
+        ("STACKUNSAFE", UNSAFE, b"Unsafe context  suspended\r\n*"),
     ):
         balance(port, 1, held)
         upload_program(port, name, code)
@@ -242,7 +219,7 @@ def check_pressure_refusal(port, initial):
     reply(port, b"put STACKIN 00FF", b"OK\r\n*")
     reply(port, b"put STACKKEEP 4D44", b"OK\r\n*")
     inventory = port.line(b"buffers")
-    hold_frames(port, initial.free)
+    pressure(port, b"frames", initial.free)
     balance(port, 0, initial.free)
     command = b"run STACKMIX STACKIN STACKOUT STACKLOG"
     reply(port, command, b"Running\r\nLaunch refused\r\n*")
@@ -250,7 +227,7 @@ def check_pressure_refusal(port, initial):
     check_bytes(port, "STACKIN", b"\x00\xff")
     check_bytes(port, "STACKKEEP", b"MD")
     balance(port, 0, initial.free)
-    release_frames(port, initial.free)
+    pressure(port, b"release", initial.free)
     reply(port, command, b"Running\r\nUser CS 33  exit 0\r\n*")
     check_bytes(port, "STACKOUT", b"\x00\x80\xff")
     check_bytes(port, "STACKLOG", b"Run\r\n")
@@ -260,23 +237,23 @@ def check_pressure_refusal(port, initial):
     print("STACK  depleted launch rolled back all grants; retry published both streams")
 
 
-def check_stack(port, memory_map):
+def check_stack(port, memory_map, descriptors):
     inventory = port.line(b"buffers")
     monitor_root = register(port.hmp("info registers"), "CR3")
-    upload_program(port, "STACKPROBE", WAIT + STAMP + SPIN)
+    upload_program(port, "STACKPROBE", SPINNER)
     initial = frames(port)
     require(initial.free > 1 and initial.owned == initial.stack == 0 and initial.released > 0,
             f"Expected a clean frame ledger with released capacity: {initial}")
 
     stack = start(port, b"run STACKPROBE")
-    kind, base, pages, attributes = original_descriptor(memory_map, stack.frame)
+    kind, base, pages, attributes = original_descriptor(descriptors, stack.frame)
     clean(port, stack)
     print(f"STACK  VA {STACK:X}..{STACK + PAGE - 1:X} RW/NX -> PA {stack.frame:X}, "
           f"UEFI type {kind} base {base:X} pages {pages:X} attrs {attributes:X}")
 
     held = check_break(port, stack, monitor_root, initial)
     check_reuse(port, stack, monitor_root, held)
-    release_frames(port, held)
+    pressure(port, b"release", held)
     balance(port, initial.free, 0)
     reply(port, b"drop STACKPROBE", b"OK\r\n*")
     check_pressure_refusal(port, initial)

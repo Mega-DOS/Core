@@ -81,7 +81,7 @@ EFI_IMPORTS = {
     ("hal/cpu/x86_64/presentation.c", "monitor/io/format.c"): "number",
     ("hal/cpu/x86_64/takeover.S", "microkernel/cpu/x86_64/kernel_start.S"): "kernel_start",
     ("microkernel/memory.c", "hal/firmware/uefi/map.c"): "map_count map_extent",
-    ("microkernel/frames.c", "hal/cpu/x86_64/protection.c"): "cpu_clear_frame",
+    ("microkernel/frames.c", "hal/cpu/x86_64/protection.c"): "cpu_prepare_frame",
     ("microkernel/frames.c", "hal/board/q35/console/serial.c"): "stop",
     ("microkernel/process.c", "hal/cpu/x86_64/protection.c"): "driver_bind driver_unbind user_code user_map user_ready user_unmap",
     ("microkernel/process.c", "hal/board/q35/devices.c"): "driver_namespace",

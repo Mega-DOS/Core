@@ -126,13 +126,6 @@ static bool held_page(const struct span *holds, size_t count, uint64_t address) 
     return false;
 }
 
-static bool reserved_page(const struct memory_profile *p, uint64_t address) {
-    for (size_t i = 0; i < COUNT(p->reserved); ++i)
-        if (p->reserved[i].bytes && address >= p->reserved[i].base
-            && address - p->reserved[i].base < p->reserved[i].bytes) return true;
-    return false;
-}
-
 bool frame_inventory(const struct handoff *boot, uint64_t record_address,
                      const struct memory_profile *p, uint64_t floor,
                      const struct span *holds, size_t hold_count,
@@ -183,7 +176,7 @@ bool frame_inventory(const struct handoff *boot, uint64_t record_address,
             uint64_t frame = first + offset;
             uint64_t address = frame * PAGE;
             bool low = address < floor;
-            bool board = reserved_page(p, address);
+            bool board = held_page(p->reserved, COUNT(p->reserved), address);
             bool active = held_page(holds, hold_count, address);
             if (conventional && !board && (unsafe || low || active))
                 ++out->conventional_held;

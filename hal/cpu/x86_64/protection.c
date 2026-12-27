@@ -410,8 +410,10 @@ static volatile uint64_t *writable_leaf(uintptr_t page) {
 // this window. Always restore the identity mapping under the same root.
 alignas(PAGE) static volatile uint64_t window[PAGE / sizeof(uint64_t)];
 
-void cpu_clear_frame(uintptr_t address, bool stamp) {
-    if (address < 0x100000 || address >= RAM_BYTES || address % PAGE
+void cpu_prepare_frame(uintptr_t address, bool stamp) {
+    // Discovery and the pool establish ownership. Here we need one
+    // aligned frame encodable by this CPU and the active kernel root.
+    if (address % PAGE || !cpu_addressable(address, PAGE)
         || !cpu_root_active((uintptr_t)tables)) stop("frame window");
     volatile uint64_t *leaf = writable_leaf((uintptr_t)window);
     uint64_t saved = *leaf;
