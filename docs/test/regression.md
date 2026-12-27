@@ -223,7 +223,7 @@ the text from the serial replies plus the submitted commands. It uses
 the same glyph definitions and independently computes positions, colors,
 scrolling and the cursor. Every RGB pixel must match at the initial prompt,
 before `map`, after it scrolls and after another `help`. The test saves all
-four captures in `.build/` and checks the [first lit dot](../../executive/docs/README.md#how-do-you-draw-a-star)
+four captures in `scenarios/vga-startup/` and checks the [first lit dot](../../executive/docs/README.md#how-do-you-draw-a-star)
 directly in video memory. Both 1280 × 800 and 800 × 600 have independent
 [worked layouts](../../executive/docs/README.md#how-do-you-draw-a-star).
 The test reads depth, stride and dimensions from the Bochs VGA interface
@@ -342,7 +342,8 @@ Run `make recovery` for just the connection recovery scenario. The [test](../../
 cuts an upload after five bytes, damages a frame delimiter, sends a wrong
 checksum and attempts ten bytes into nine. It also submits a bad first
 byte on a replacement link. Every failed upload must remain incomplete.
-Compare `scenarios/com1-recovery/interrupted.png` with `scenarios/com1-recovery/recovery.png`. The host
+Compare `.build/interrupted.png` with `.build/recovery.png`. In a full
+suite, find those files under `scenarios/com1-recovery/`. The host
 checks scratch memory before and after the same `poke` on either side of
 recovery. It also checks a payload containing all 256 values in RAM.
 
@@ -377,7 +378,8 @@ loads the same EFI file the disk builder received, then compares its bytes
 with a fresh export. It also checks literal control bytes, zero length,
 excess capacity requests, a skipped index and a swap of two blocks whose
 individual checksums still match. Two [pixel checks](../../test/q35/monitor/check_screen.py)
-save `scenarios/com1-artifacts/round-trip.png` and `scenarios/com1-artifacts/artifacts.png`.
+save `.build/round-trip.png` and `.build/artifacts.png`. In a full suite,
+open those files under `scenarios/com1-artifacts/`.
 
 Follow [`file_command`](../../monitor/tools/artifacts.py) from the [operator example](../../monitor/docs/operator.md#transfer-host-files).
 The host checks the name and handles paths itself. Its largest input is

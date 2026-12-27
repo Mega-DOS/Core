@@ -292,7 +292,7 @@ def demonstrate(port, directory, *, patch):
     print(f"{name}  {len(line)} columns, no disk I/O, separate host, guest and payload captures")
 
 
-def check_billy(guest, base, vga, directory, scenario):
+def check_billy(guest, base, vga, scenario):
     with scenario("billy-place"), guest(*base, extra=vga) as port:
         check_placement(port)
     with scenario("billy-patch") as output, guest(*base, extra=vga) as port:

@@ -26,8 +26,9 @@ def command(port, line, expected="OK"):
 def install(port, path, name, program_hashes):
     image = path.read_bytes()
     command(port, f"create {name} {len(image)}")
-    upload(port, name, image)
     program_hashes[path.name] = sha256(image).hexdigest()
+    print("Upload SHA-256", path.name, program_hashes[path.name], flush=True)
+    upload(port, name, image)
     return image
 
 

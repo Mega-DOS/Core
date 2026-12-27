@@ -1,7 +1,7 @@
 """test/host/test_suite.py  |  Require Q35 coverage earned on the current run.
 
-Check an incomplete suite, isolated group omissions and the removal of
-preservation of prior trace bytes before launch. See docs/test/regression.md.
+Reject an incomplete suite and isolated group omissions. Require prior
+trace bytes to survive a new launch. See docs/test/regression.md.
 
 Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """
@@ -18,11 +18,20 @@ import unittest
 from unittest.mock import patch
 
 from test.q35 import suite
+from test.q35.monitor import check_screen
 from test.q35.coverage import BILLY, DMA, NATIVE, REQUIRED, validate_completed
 from test.q35.storage.check_dma import trace_options
 
 
 class Coverage(unittest.TestCase):
+    def test_unexpected_display_keeps_the_captured_frame(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "monitor.png"
+            with patch.object(check_screen, "capture", return_value=(640, 480, bytes(640 * 480 * 3))):
+                with self.assertRaisesRegex(ValueError, "Unexpected OVMF mode"):
+                    check_screen.compare(None, path, "*")
+            self.assertEqual(path.read_bytes()[16:24], bytes.fromhex("00000280000001e0"))
+
     def test_every_required_name_must_complete(self):
         validate_completed(REQUIRED)
         for name in REQUIRED:
@@ -35,7 +44,7 @@ class Coverage(unittest.TestCase):
         for group, checker, required in (("billy", "check_billy", BILLY),
                                          ("native", "check_native", NATIVE),
                                          ("dma", "check_dma", DMA)):
-            def fake(guest, base, vga, directory, scenario, **options):
+            def fake(guest, base, vga, scenario, **options):
                 for name in required[1:]:
                     with scenario(name):
                         pass
@@ -45,7 +54,7 @@ class Coverage(unittest.TestCase):
                     suite.run(None, (), None, (), None, {}, group, None)
 
     def test_interrupted_scenario_preserves_its_own_partial_evidence(self):
-        def stop(guest, base, vga, directory, scenario):
+        def stop(guest, base, vga, scenario):
             for name in ("billy-place", "billy-patch"):
                 with scenario(name) as output:
                     (output / "capture.txt").write_text(name)

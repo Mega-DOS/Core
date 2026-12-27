@@ -13,10 +13,10 @@ from test.q35.storage.check_storage import check_driver, check_mismatch, check_r
 from tools.console.screen import capture, save_screen
 
 
-def check_native(guest, base, vga, directory, scenario, *, build_output, program_hashes):
+def check_native(guest, base, vga, scenario, *, build_output, program_hashes):
     with scenario("program-streams") as output, guest(*base, extra=vga) as port:
         check_streams(port, output, build_output, program_hashes)
-    check_cpus(guest, base, vga, directory, scenario)
+    check_cpus(guest, base, vga, scenario)
     with scenario("native-execution") as output, guest(*base, extra=vga) as port:
         check_process(port)
         check_timer(port)

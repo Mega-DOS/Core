@@ -45,7 +45,7 @@ def check_alternate_storage(guest, engine, image, directory):
     return digest
 
 
-def check_moved(guest, base, directory, scenario):
+def check_moved(guest, base, scenario):
     # On the last launch OVMF receives a different 64-bit allocation
     # budget and QEMU needs enough private MSI-X state for 513 vectors.
     # Confirm both changes independently before counting the launch.

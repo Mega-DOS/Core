@@ -136,7 +136,7 @@ def trace_options(trace, events):
     return ("-D", str(trace), *(arg for event in events for arg in ("-trace", event)))
 
 
-def check_dma(guest, base, vga, directory, scenario):
+def check_dma(guest, base, vga, scenario):
     with scenario("dma-isolation") as output:
         trace = output / "dma.trace"
         options = (*vga, *trace_options(trace, EVENTS))

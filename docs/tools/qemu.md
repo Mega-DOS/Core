@@ -63,7 +63,8 @@ python3 -Bum test.regression \
 
 ### Read the results
 
-The [combined runner](../../test/regression.py) starts with `make test-host`.
+The [combined runner](../../test/regression.py) verifies both OVMF pairs
+before running `make test-host`.
 That includes the [two-CPU object checks](build.md#check-guest-portability),
 synthetic Process and monitor targets, memory fixtures, ownership checks
 and stack tests. Each real build also checks its own assembly, stack and
@@ -98,6 +99,8 @@ each Q35 directory, open `scenarios/vga-startup/monitor.png` and compare
 it with the other pair. Each scenario keeps its own `launch.json`,
 `com1.bin` and `qmp.jsonl`. Inspect `scenarios/dma-isolation/dma.trace`
 for the remapper and `scenarios/com1-artifacts/exports/` for transfers.
+Search the console log for `Upload SHA-256` and `Replacement SHA-256`
+to identify the input even when a transfer or disk swap fails.
 A start record without a result marks an interrupted observation.
 Arm keeps separate serial transcripts for its two checkpoints and
 invalid handoff.

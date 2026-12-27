@@ -6,6 +6,7 @@ checks. See drivers/docs/README.md.
 Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """
 
+from hashlib import sha256
 from pathlib import Path
 from struct import pack_into, unpack_from
 import tempfile
@@ -122,6 +123,7 @@ def check_mismatch(port, disk, replacement):
             other[esp + 56] ^= 1
         path = Path(work) / f"{replacement}.raw"
         path.write_bytes(other)
+        print("Replacement SHA-256", path.name, sha256(other).hexdigest(), flush=True)
         port.execute("blockdev-add", **{"node-name": replacement, "driver": "raw",
                      "read-only": True, "file": {"driver": "file", "filename": str(path)}})
         port.execute("blockdev-reopen", options=[{"node-name": "switch", "driver": "qcow2",

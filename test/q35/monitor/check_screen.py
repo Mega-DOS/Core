@@ -77,6 +77,7 @@ def video_bytes(port):
 
 def compare(port, path, transcript, draft=""):
     width, height, actual = capture(port)
+    save_screen(path, width, height, actual)
     scale, origin_x, origin_y = layout(width, height)
     expected = bytearray(width * height * 3)
     font = font_rows()
@@ -117,8 +118,8 @@ def compare(port, path, transcript, draft=""):
     while expected != actual and draft and time.monotonic() < deadline:
         time.sleep(0.01)
         w, h, actual = capture(port)
+        save_screen(path, w, h, actual)
         require((w, h) == (width, height), f"Unexpected OVMF mode {w} x {h}")
-    save_screen(path, width, height, actual)
     if expected != actual:
         first = next(i for i, pair in enumerate(zip(expected, actual)) if pair[0] != pair[1])
         y, x = divmod(first // 3, width)

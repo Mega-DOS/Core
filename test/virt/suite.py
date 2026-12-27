@@ -48,12 +48,15 @@ def run(port, args, boot):
                 folder.mkdir()
             serial, mtree = boot(*engine, disk, args.timeout, terminals=(SUCCESS, REFUSAL),
                                  evidence_dir=folder)
+            if folder:
+                observation = dict(scenario=name, machine_map=mtree, efi_sha256=sha256(data).hexdigest(),
+                                   disk_sha256=sha256(disk).hexdigest())
+                (folder / "observation.json").write_text(json.dumps(observation, indent=2) + "\n")
             serial = report(serial, negative, mtree=mtree)
             print(f"Arm scenario {name} passed", flush=True)
             boots.append((serial.decode("ascii"), mtree))
             if folder:
-                observation = dict(scenario=name, marker=serial.decode("ascii"), machine_map=mtree,
-                                   efi_sha256=sha256(data).hexdigest(), disk_sha256=sha256(disk).hexdigest())
+                observation["marker"] = serial.decode("ascii")
                 (folder / "checkpoint.json").write_text(json.dumps(observation, indent=2) + "\n")
     # Keep evidence paired until serialization. All runner reports expose
     # ordered markers, but only successful Arm boots have a matching map.

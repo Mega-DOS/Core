@@ -6,6 +6,8 @@ and COUNT must already be built in this checkout. See docs/test/regression.md fo
 Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """
 
+from hashlib import sha256
+
 from test.q35.monitor.check_buffers import examination, inventory
 from test.q35.startup.check_guest import HELP, require
 from tools.console.keyboard import type_keys
@@ -78,6 +80,7 @@ def check_manual(port, build_output):
                 # command a reader types from the checkout root.
                 require((BUILD / built.name).samefile(built), f"Wrong program at {filename}")
                 expected = f"Loaded {built.stat().st_size} bytes into {name}"
+                print("Upload SHA-256", built.name, sha256(built.read_bytes()).hexdigest(), flush=True)
                 reply = port.operator(line)
             elif keyboard:
                 type_keys(port, line + "\r")

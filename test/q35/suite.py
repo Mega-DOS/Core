@@ -80,7 +80,7 @@ def run(guest, base, image, vga, directory, inputs, group, record, *,
         return guest(*arguments, **options)
 
     if group == "native":
-        check_native(launch, base, vga, directory, scenario,
+        check_native(launch, base, vga, scenario,
                      build_output=build_output, program_hashes={})
         validate_completed(completed, NATIVE)
         return
@@ -88,17 +88,17 @@ def run(guest, base, image, vga, directory, inputs, group, record, *,
     groups = {"billy": (check_billy, BILLY), "dma": (check_dma, DMA)}
     if group in groups:
         check_group, required = groups[group]
-        check_group(launch, base, vga, directory, scenario)
+        check_group(launch, base, vga, scenario)
         validate_completed(completed, required)
         return
 
     program_hashes = {}
-    check_billy(launch, base, vga, directory, scenario)
+    check_billy(launch, base, vga, scenario)
     with scenario("serial-startup") as output, launch(*base) as port:
         serial = check(port, output / "handoff.txt")
-    check_pci_refusals(launch, base, directory, scenario)
+    check_pci_refusals(launch, base, scenario)
     check_serial_firmware(launch, base, scenario)
-    check_missing_console(launch, base, image, vga, directory, scenario)
+    check_missing_console(launch, base, image, vga, scenario)
     with scenario("vga-startup") as output, launch(*base, extra=vga) as port:
         display = check_screen(port, output, supported=True)
     small_vga = ("-device", "VGA,bus=pcie.0,addr=0x2,vgamem_mb=8")
@@ -118,10 +118,10 @@ def run(guest, base, image, vga, directory, inputs, group, record, *,
         check_recovery(port, output)
     with scenario("com1-artifacts") as output, launch(*base, extra=vga) as port:
         check_artifacts(port, output, build_output=build_output, retain_exports=evidence_dir is not None)
-    check_dma(launch, base, vga, directory, scenario)
-    check_native(launch, base, vga, directory, scenario,
+    check_dma(launch, base, vga, scenario)
+    check_native(launch, base, vga, scenario,
                  build_output=build_output, program_hashes=program_hashes)
-    check_moved(launch, base, directory, scenario)
+    check_moved(launch, base, scenario)
     with scenario("alternate-storage") as output:
         inputs["alternate_disk_sha256"] = check_alternate_storage(launch, base[:-1], image, output)
     validate_completed(completed)

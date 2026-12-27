@@ -48,7 +48,7 @@ def check_timer(port):
     print("Timer  four preemptions, preserved progress, fault after resume, relaunch")
 
 
-def check_cpus(guest, base, vga, directory, scenario):
+def check_cpus(guest, base, vga, scenario):
     """Check CPU refusals before VT-d use and run the same monitor on Westmere."""
     profiles = (("nx", "NX unavailable"), ("clflush", "CLFLUSH unavailable"),
                 ("sep", "CPU features unavailable"), ("syscall", "CPU features unavailable"),

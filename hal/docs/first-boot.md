@@ -24,7 +24,8 @@ hashes. The EFI file was 11,776 bytes with SHA-256
 | Static cross-build estimates | 184 bytes EFI adapter, 831 bytes bootstrap including IRQ, 151 bytes IRQ alone, 183 bytes emergency entry |
 | NVMe takeover | CC 0x460001 to 0, PCI command 7 to 3, CSTS 0 after reset |
 
-`make test` writes the boot paths and physical map to `.build/handoff.txt`.
+`make test` writes the boot paths and physical map to
+`scenarios/serial-startup/handoff.txt` under the printed evidence directory.
 The [guest checks](../../test/q35/startup/check_guest.py) walk the actual page tables
 through QMP, inspect NVMe and PCI registers, and read back both ends of
 the scratch page. They distinguish BREAK from NUL, verify the prompt

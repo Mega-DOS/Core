@@ -313,7 +313,7 @@ class Console:
 
 
 @contextmanager
-def running_process(args, **kwargs):
+def running_process(args, *, com1_log=None, **kwargs):
     """Reap only the child that belongs to this session."""
     with subprocess.Popen(args, **kwargs) as proc:
         try:
@@ -326,6 +326,10 @@ def running_process(args, **kwargs):
                 except subprocess.TimeoutExpired:
                     proc.kill()
                     proc.wait()
+            # A guest can write a diagnostic before the QMP handshake.
+            # Drain the original pipe after exit, even if Console failed.
+            if com1_log is not None and not proc.stdout.closed:
+                com1_log.write(proc.stdout.read())
 
 
 @contextmanager
@@ -381,7 +385,7 @@ def guest(qemu, resources, code, variables, disk, extra=(), *, iommu="intel-iomm
                 com1_log = logs.enter_context((evidence_dir / "com1.bin").open("xb", buffering=0))
                 qmp_log = logs.enter_context((evidence_dir / "qmp.jsonl").open("xb", buffering=0))
             started = time.monotonic()
-            with running_process(args, cwd=work, pass_fds=(child.fileno(),), bufsize=0,
+            with running_process(args, com1_log=com1_log, cwd=work, pass_fds=(child.fileno(),), bufsize=0,
                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
                 child.close()
                 with host.makefile("rwb", buffering=0) as control:

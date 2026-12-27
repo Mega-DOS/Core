@@ -271,6 +271,30 @@ exec sleep 10
         self.assertFalse(Path(work).exists())
         self.assertEqual((self.root / "pcvars").read_bytes(), b"pcvars")
 
+    def test_early_com1_survives_missing_qmp_greeting(self):
+        self.boot(*self.pc_inputs())
+        self.assertEqual(self.outcome("q35"), "failed")
+        first = self.reports / "q35/scenarios/billy-place"
+        self.assertEqual((first / "com1.bin").read_bytes(), b"fixture\n")
+
+    def test_second_pair_exits_after_writing_a_report(self):
+        args = self.pc_inputs()
+        self.write_boot_report()
+        runner = self.root / "tools/qemu/q35.py"
+        with runner.open("a") as script:
+            script.write("""
+if name == "q35-utm":
+    out = Path(sys.argv[sys.argv.index("--evidence-dir") + 1])
+    (out / "partial.trace").write_bytes(b"second")
+    sys.exit(17)
+""")
+        self.boot(*args)
+        self.assertEqual(self.outcome("q35"), "passed")
+        self.assertEqual(self.outcome("q35-utm"), "failed")
+        self.assertEqual(self.outcome("virt"), "pending")
+        self.assertEqual((self.reports / "q35-utm/partial.trace").read_bytes(), b"second")
+        self.assertIn("17", (self.reports / "q35-utm/report.json").read_text())
+
     def test_different_disks_fail_the_second_pair(self):
         args = self.pc_inputs()
         self.write_boot_report()

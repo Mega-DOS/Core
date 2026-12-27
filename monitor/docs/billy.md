@@ -190,8 +190,9 @@ It rejects trailing bytes or guest exit. The host then terminates QEMU.
 
 The captures above separate host input, guest replies and payload.
 Line endings are normalized here. The monitor sends no command echo,
-so each `*` is followed directly by the next reply. Under `.build/`,
-each of `billy-auto` and `billy-patched` has three files. The suffix
+so each `*` is followed directly by the next reply. Open `scenarios/billy-auto/`
+and `scenarios/billy-patched/` in the printed Q35 evidence directory.
+Each has three files named for its scenario. The suffix
 `.host.txt` holds the bytes sent, including CR LF and the final single CR.
 `.guest.txt` holds the native banner and replies through the last prompt.
 `.payload.bin` holds only the five raw bytes received after `go`.

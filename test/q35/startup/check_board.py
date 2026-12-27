@@ -16,7 +16,7 @@ from test.q35.storage.check_dma import EVENTS, check_before_takeover, trace_opti
 from tools.qemu.q35 import COM1_BASE
 
 
-def check_pci_refusals(guest, base, directory, scenario):
+def check_pci_refusals(guest, base, scenario):
     for name, arguments, options, fixture, count, reason in (
         ("pci-extra-xhci", ("-device", "qemu-xhci,addr=0x3"), {},
          "dev: qemu-xhci,", 1, "unsupported PCI device"),
@@ -70,7 +70,7 @@ def check_serial_firmware(guest, base, scenario):
                         check_refusal(port, "Q35 console resources")
 
 
-def check_missing_console(guest, base, image, vga, directory, scenario):
+def check_missing_console(guest, base, image, vga, scenario):
     for name, options in (("no-com1-vga", vga), ("no-com1-headless", ())):
         with scenario(name) as output, guest(*base, extra=options, serial_present=False) as port:
             check_no_serial(port, image, output / "no-serial.png" if options else None)
