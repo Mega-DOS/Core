@@ -24,7 +24,10 @@ An overlong line or an invalid byte invalidates the entire command.
 | `test timer` | [Preempt and resume](../../hal/docs/user.md#take-the-cpu-back) a loop four times, then contain its deliberate fault. |
 | `test fault` | Try a user write to monitor scratch and report the protection fault. |
 | `test fail` | Write two bytes into a one-byte stream, report the expected failure and return to the prompt. |
-| `status` | Show frame counts, [PCIe window](../../hal/docs/README.md#where-the-pcie-window-came-from), optional [display mode](../../hal/docs/README.md#which-video-pages-are-safe), stack budget, COM1 interrupts, NVMe state, [DMA results](../../hal/docs/dma.md), boot source, physical scratch range and free buffer RAM. |
+| `test conventional` | Hold and stamp every free conventional frame. |
+| `test frames` | Hold and stamp all remaining free frames. A new upload can still be staged but cannot run until a frame is available. |
+| `test release` | Return all pressure-test frames. A [suspended stack](../../microkernel/docs/frames.md) stays owned. |
+| `status` | Show boot and live frame counts, peak ownership, suspended stack address, [PCIe window](../../hal/docs/README.md#where-the-pcie-window-came-from), optional [display mode](../../hal/docs/README.md#which-video-pages-are-safe), stack budget, COM1 interrupts, NVMe state, [DMA results](../../hal/docs/dma.md), boot source, physical scratch range and free buffer RAM. |
 | `regs` | Inspect a [read-only target snapshot](program.md#how-the-target-participates) or sample the running monitor. |
 | `run name input [output [log]]` | Read a complete buffer, optionally producing [two independent results](program.md#which-result-can-another-tool-use). Use `-` to omit any stream. |
 | `run name - - log` | Supply diagnostics alone. No stream defaults to the console. |

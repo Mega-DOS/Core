@@ -49,7 +49,10 @@ page. Process supplies `RDI = MDLP` and
 the record length in RSI (48 bytes plus 16 per supplied stream, up to 96).
 The initial stack top is `0x40006000`. The image base page is reserved
 for the image layout and the stack occupies the next usable page
-after its lower guard. The validator does not perform relocations, map pages,
+after its lower guard. Each uploaded program receives a cleared
+[physical frame](../../microkernel/docs/frames.md) for that stack. A shortage
+returns `Launch refused` and rolls back the provisional stream pins.
+The validator does not perform relocations, map pages,
 create a process or interpret imports, resources, TLS, exception metadata,
 additional sections or general Windows PE behavior. Those requirements are
 refused.

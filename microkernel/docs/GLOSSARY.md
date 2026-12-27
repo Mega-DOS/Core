@@ -32,7 +32,17 @@ A range inside installed RAM that cannot become free. Firmware may omit it, own 
 
 **Page ledger**
 
-A count of physical frames in the image, in conventional memory and retained by other owners or reserved holes. The conventional count excludes board reservations. It has yet to be released for allocation.
+A count of physical frames in the image, in conventional memory and retained by other owners or reserved holes. The conventional count excludes board reservations. This immutable snapshot describes the final firmware map.
+
+**Frame inventory**
+
+The disjoint sets of conventional and eligible boot frames remaining after
+validation, reservations and live claims. See [the Q35 release rule](frames.md).
+
+**Frame pool**
+
+The live owner of each installed frame after takeover. The pool can issue
+a free frame once, then accept its return only from the recorded owner.
 
 **Handoff directory**
 

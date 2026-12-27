@@ -19,7 +19,7 @@ describes responsibilities. Follow these links to the current implementation.
 | Hardware | Physical devices, interrupts, and time exposed by a machine. | Stage 0 runs on the emulated [Q35 machine](../tools/qemu/q35.py). |
 | Boot adapter | Calls UEFI, collects the evidence needed after firmware exits, and enters Stage 0. | [`hal/firmware/uefi/loader.c`](../hal/firmware/uefi/loader.c) · [UEFI and first boot](../hal/docs/uefi.md) · [first-run observations](../hal/docs/first-boot.md) |
 | HAL | Owns translations, protection, interrupts, timers, device bindings, and reset. | [`hal/cpu/x86_64/cpu.c`](../hal/cpu/x86_64/cpu.c) · [HAL guide](../hal/docs/README.md) |
-| Microkernel | Owns thread and Process execution, isolation, authority, communication, synchronization, preemption, and placement policy. | [Process](../microkernel/process.c) · [placement planner](../microkernel/placement.c) · [boot directory decoder](../microkernel/handoff.c) · [microkernel guide](../microkernel/docs/README.md) |
+| Microkernel | Owns thread and Process execution, isolation, authority, communication, synchronization, preemption, and placement policy. | [Process](../microkernel/process.c) · [frame ownership](../microkernel/docs/frames.md) · [pool](../microkernel/frame_pool.c) · [placement planner](../microkernel/placement.c) · [boot directory decoder](../microkernel/handoff.c) · [microkernel guide](../microkernel/docs/README.md) |
 | Executive | Groups future services for objects, streams and namespaces in one job. Its first reusable library renders text into a surface checked and mapped by HAL. | [Display library](../executive/lib/display/text.c) · [Executive guide](../executive/docs/README.md) |
 | Drivers | Own device protocols and device-specific request handling in isolated programs. | [`drivers/nvme/nvme.c`](../drivers/nvme/nvme.c) · [driver guide](../drivers/docs/README.md) |
 | Monitor | Stage 0's privileged developer and recovery interface. It can inspect and operate the current machine before user-space services exist. | [`monitor/monitor.c`](../monitor/monitor.c) · [monitor guide](../monitor/docs/README.md) · [serial protocol](../monitor/docs/serial-protocol.md) |
@@ -83,6 +83,10 @@ Start with the [host setup](tools/qemu.md#check-both-uefi-guests),
 [operator guide](../monitor/docs/operator.md) when the star appears. The
 [boot directory guide](../microkernel/docs/handoff.md) shows the host checks for the proposed
 A4 contract between loader, monitor and kernel. Live startup still uses QMD0.
+Follow [physical allocation](../microkernel/docs/frames.md) from the
+[boot inventory](../microkernel/memory.c) to the [live pool](../microkernel/frames.c).
+Compare the [pressure test](../test/q35/startup/check_frames.py) with
+the [uploaded stack](../test/q35/execution/check_stack.py).
 Use the [placement walkthrough](../microkernel/docs/placement.md) to follow
 the reference frame budget through a proposed replacement.
 

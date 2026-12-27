@@ -1,16 +1,18 @@
 // microkernel/process.c  |  Give one unprivileged program a private lifetime.
 //
-// The image owns the pages before and after the launch. There is no
-// allocator, shared heap or implicit device access. Process acts on CPU
-// events without decoding a saved frame. See docs/README.md.
+// The image retains the code and launch pages. Uploaded programs
+// borrow one physical stack frame through their last use. Process acts
+// on CPU events without decoding a saved frame. See docs/frames.md.
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 
 #include <md/microkernel/process.h>
 #include <md/monitor/stage0_streams.h>
+#include "frame_pool.h"
 
 static unsigned process_ticks;
 static bool stopped;
+static uintptr_t uploaded_stack;
 alignas(PAGE) static uint8_t stack[PAGE];
 // The driver report is consumed immediately after a successful return.
 // A new Process launch clears it before any new data can be published.
@@ -182,8 +184,11 @@ static void reclaim(void) {
     record.grants = 0;
     record.length = record.header;
     clear(user_code, PAGE);
-    clear(stack, PAGE);
+    if (!uploaded_stack) clear(stack, PAGE);
     cpu_clear();
+    uintptr_t released = uploaded_stack;
+    uploaded_stack = 0;
+    if (released) stack_release(released);
     process_ticks = 0;
 }
 
@@ -213,7 +218,8 @@ static struct process_result complete(const struct machine *state, const struct 
 // Built-in tests are bounded and return a terminal result to the prompt.
 enum run_kind { UPLOADED, BUILTIN, TIMER_TEST };
 static struct process_result execute(const struct machine *state, enum run_kind kind) {
-    user_map(state, &record, (uintptr_t)stack);
+    uintptr_t stack_address = kind == UPLOADED ? uploaded_stack : (uintptr_t)stack;
+    user_map(state, &record, stack_address);
     uint64_t last = 0;
     struct cpu_event event;
     for (;;) {
@@ -247,6 +253,9 @@ struct process_result process_run(const struct machine *state, const uint8_t *co
         || (streams.input && (streams.input == streams.output || streams.input == streams.diagnostics))
         || (streams.diagnostics && streams.output == streams.diagnostics))
         return (struct process_result){.outcome = REFUSED};
+    uintptr_t acquired = stack_acquire();
+    if (!acquired) return (struct process_result){.outcome = REFUSED};
+    uploaded_stack = acquired;
     // Only a validated image reaches this point. The Monitor's staging
     // page remains its own, while Process owns the executable copy.
     clear(user_code, PAGE);

@@ -146,12 +146,28 @@ buffer. It stays live for this boot. The Q35 board follows the physical ACPI
 root only during [startup discovery](README.md#where-the-pcie-window-came-from),
 while the inherited map still covers retained tables. It never calls
 through expired firmware handles. No later step reclaims tables, firmware
-stacks or queue storage based on that address.
+stacks or queue storage merely because their addresses appeared in this map.
+Q35 frame release uses the separate [inventory checks](../../microkernel/docs/frames.md)
+and preserves ACPI tables, NVS, runtime ranges and all live claims.
+The kernel must leave the firmware stack and retire device queues first.
 The private record expires at the [bootstrap boundary](https://github.com/Mega-DOS/MD-Design/blob/5451a303d4868f66b2612000a5c56ba2c9e86317/docs/specs/04-execution-abi.md#bootstrap-handoff)
 when we load a startup process or try a separately built kernel.
 
 See [physical accounting](../../microkernel/docs/README.md#read-a-line-of-map)
 for the [board memory profile and page ledger](../../microkernel/docs/GLOSSARY.md), coverage checks and host fixtures.
+
+On Q35, the microkernel's [frame inventory](../../microkernel/docs/frames.md)
+also walks this final map. UEFI boot-services code and data (types 3 and 4)
+begin as reserved candidates. The HAL marks a candidate safe only when
+its attributes equal `0xF`. Runtime-marked or otherwise unknown attributes
+remain unsafe. The inventory intersects those descriptors with installed
+RAM and removes the first MiB, board reservations and active holds. This
+also leaves the loader image and handoff, ACPI/NVS, holes, MMIO, and unresolved
+or device-reachable claims ineligible. Overlapping claims withhold a page
+once. It does not change the immutable ledger or release a page during map
+parsing.
+The ArmVirt checkpoint does not enable release. Its FDT
+and all other pages remain reserved after the checkpoint.
 
 ## Private boundary for the first prompt
 

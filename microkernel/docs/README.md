@@ -29,6 +29,7 @@ operations. A failure such as an unknown device prevents the later calls.
 | `contain_devices` | Stop the inherited disk controller and check the optional VGA window while the firmware map is active. |
 | `prove_dma` | [Check device permissions](../../hal/docs/dma.md) on a fresh admin queue and stop the controller again. |
 | `protect_image` | Map the image, interrupt controllers and any [validated framebuffer](../../hal/docs/README.md#which-video-pages-are-safe). |
+| `frames_start` | [Admit ordinary and released frames](frames.md) after the HAL verifies retirement of both inherited CPU and device access. |
 | `route_console` | Route COM1 and, with firmware support, a mapped display and a responding keyboard, [PS/2 input](../../hal/docs/README.md#how-the-keyboard-wakes-the-cpu) to the waiting CPU. |
 | `monitor` | Hand the developer the console. The static `state` object holds the evidence for `status`. |
 
@@ -113,7 +114,8 @@ Use `make test-memory` to repeat the [host cases](../test/test_memory.c)
 at zero, at 4 GiB and across separated banks, including reservations that
 cross firmware descriptor boundaries. Compare `map` and `status` on the
 same guest. The ledger's free, image and retained page counts must sum to
-32,768. Boot-services exit alone releases no page for reuse here.
+32,768. Boot-services exit alone releases no page. The [live ledger](frames.md)
+starts after Q35 takeover and tracks each subsequent allocation.
 
 For example, the first run included this line in `map`.
 

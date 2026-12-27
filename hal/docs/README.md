@@ -60,6 +60,14 @@ load checks the active root and protection bits. With global pages and
 tags off, the load retires the previous translations, including old
 writable aliases. The process window remains at 1–2 GiB.
 
+On the Q35 cold path, release is gated until startup discovery, device
+containment, the [DMA proof](dma.md), and the native root switch have all
+succeeded, before the first process. The microkernel's
+[frame inventory](../../microkernel/docs/frames.md) keeps candidate pages
+reserved until then. ArmVirt ends at a serial checkpoint. It keeps its FDT,
+firmware allocations and inherited mappings reserved and does not enable
+frame release.
+
 The CPU supplies a physical width of 32 to 52 bits. All RAM, firmware
 tables and Q35 device ranges apart from BAR0 fit below 4 GiB on this
 profile. The complete BAR and its temporary mappings must fit both the
@@ -167,6 +175,14 @@ permissions, enforce write protection in kernel mode, discard global
 translations and install the new root in register CR3. The next instruction,
 current stack, tables and fault handlers must all remain reachable.
 `make test` reads CR3 and walks these tables independently from the host.
+
+After the Q35 release gate, the HAL provides the microkernel a single
+supervisor-only read/write, non-executable image window under the kernel root
+to clear a frame before allocation. For each frame, the HAL maps its physical
+page in the window and invalidates that virtual address with `invlpg` before
+access. It then removes the mapping and invalidates the same address again
+before the next frame. This privileged window does not alter the existing
+user address layout or its unmapped guard.
 
 ## What go leaves running
 

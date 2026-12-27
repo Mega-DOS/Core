@@ -101,6 +101,10 @@ A translation from a device address to physical memory with read or write permis
 
 Hardware enforcement of the **DMA mappings** that limit which memory each **DMA requester** may read or write.
 
+**Frame clearing window**
+
+The supervisor-only, read/write, non-executable mapping the HAL uses under the kernel root to clear one physical frame. The HAL removes the mapping and invalidates its virtual address before reuse.
+
 **BREAK**
 
 A serial line condition distinct from all byte values. On an armed [developer console](../../monitor/docs/GLOSSARY.md), it requests entry to the machine monitor.

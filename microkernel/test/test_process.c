@@ -18,6 +18,11 @@ static bool live, mapped, pending, safe = true;
 static struct nvme_report *bound;
 static bool retired;
 static uint8_t *stack;
+static alignas(PAGE) uint8_t frame_stack[PAGE];
+static const uintptr_t frame_address = 0x12345000;
+static bool frame_available = true, frame_owned;
+static unsigned acquisitions, releases;
+static uintptr_t mapped_address, released_address;
 static struct cpu_event script[8];
 static unsigned turns, next;
 static bool awaiting_answer;
@@ -38,8 +43,24 @@ void cpu_prepare(unsigned entry, uint32_t record_bytes) {
 
 void user_map(const struct machine *state, const void *record, uintptr_t address) {
     assert(user_ready(state) && live && !mapped && record && address);
-    stack = (uint8_t *)address;
+    mapped_address = address;
+    stack = address == frame_address ? frame_stack : (uint8_t *)address;
     mapped = true;
+}
+
+uintptr_t stack_acquire(void) {
+    ++acquisitions;
+    if (!frame_available || frame_owned) return 0;
+    frame_owned = true;
+    memset(frame_stack, 0, sizeof frame_stack);
+    return frame_address;
+}
+
+void stack_release(uintptr_t address) {
+    assert(frame_owned && !mapped && address == frame_address);
+    frame_owned = false;
+    released_address = address;
+    ++releases;
 }
 
 struct cpu_event cpu_step(void) {
@@ -133,11 +154,46 @@ static struct process_result run(struct program_streams streams) {
 static void released(void) {
     static const uint8_t blank[PAGE];
     struct process_result snapshot;
-    assert(!live && !mapped && next == turns && !pending && !awaiting_answer);
-    assert(!memcmp(stack, blank, PAGE) && !memcmp(user_code, blank, PAGE));
+    assert(!live && !mapped && !frame_owned && next == turns && !pending && !awaiting_answer);
+    if (mapped_address != frame_address) assert(!memcmp(stack, blank, PAGE));
+    assert(!memcmp(user_code, blank, PAGE));
     assert(!process_snapshot(&host, &snapshot) && !process_abort());
     assert(process_continue(&host).outcome == REFUSED);
     next = turns = 0;
+}
+
+static void uploaded_frame_is_retained_until_terminal_unmap(void) {
+    unsigned acquisitions_before = acquisitions, releases_before = releases;
+    queue((struct cpu_event){.reason = CPU_PREEMPT});
+    queue((struct cpu_event){.reason = CPU_EXIT});
+    pending = true;
+    struct process_result result = run((struct program_streams){});
+    assert(result.outcome == SUSPENDED && result.resumable);
+    assert(mapped_address == frame_address && frame_owned);
+    assert(acquisitions == acquisitions_before + 1 && releases == releases_before);
+
+    host.ready = false;
+    assert(process_continue(&host).outcome == REFUSED);
+    assert(frame_owned && releases == releases_before);
+    host.ready = true;
+    result = process_continue(&host);
+    assert(result.outcome == EXITED && mapped_address == frame_address);
+    assert(!frame_owned && releases == releases_before + 1 && released_address == frame_address);
+    released();
+}
+
+static void depletion_refuses_before_staging_or_mapping(void) {
+    unsigned acquisitions_before = acquisitions, releases_before = releases;
+    frame_available = false;
+    user_code[0] = 0x7c;
+    queue((struct cpu_event){.reason = CPU_EXIT});
+    assert(run((struct program_streams){}).outcome == REFUSED);
+    assert(!live && !mapped && !frame_owned && acquisitions == acquisitions_before + 1);
+    assert(releases == releases_before);
+    assert(user_code[0] == 0x7c);
+    user_code[0] = 0;
+    frame_available = true;
+    turns = next = 0;
 }
 
 static void exits_and_faults(void) {
@@ -261,6 +317,8 @@ static void driver_return(struct cpu_event event, enum outcome expected) {
 }
 
 int main(void) {
+    uploaded_frame_is_retained_until_terminal_unmap();
+    depletion_refuses_before_staging_or_mapping();
     timer_probe();
     unsafe_stop();
     interrupted_write(true);

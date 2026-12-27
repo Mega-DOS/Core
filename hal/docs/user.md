@@ -23,6 +23,13 @@ at 1 GiB. The following pages belong to the test. All are 4 KiB.
 | `40004000` | None | Unmapped guard |
 | `40005000` | Read and write | Stack growing down from `40006000` |
 
+These virtual addresses and the guard stay fixed. For an uploaded program,
+the physical frame behind the stack page comes from the reclaimed Q35 frame
+pool described in the [inventory guide](../../microkernel/docs/frames.md).
+The driver and built-in fixtures keep their statically backed stacks. The HAL
+installs the mapping with the existing user read/write permission. The stack
+page is non-executable.
+
 The kernel also reserves four translation pages. The CPU's privilege
 transition stack lives in the image with its own guard. The TSS holds
 its top at byte offset 4. The kernel refuses to proceed without NX, write

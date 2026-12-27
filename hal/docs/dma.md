@@ -172,6 +172,14 @@ The [ring 3 driver](driver-dma.md) gets a fresh binding after this check.
 Interrupt remapping, concurrent requests, physical hardware and real-device
 drain behavior require separate evidence.
 
+For Q35 frame reuse, this device stop and the verified empty-root transition
+are part of the release gate. The [inventory](../../microkernel/docs/frames.md)
+does not authorize ownership changes until startup discovery, device
+containment, this DMA proof and the native CPU root switch have all succeeded,
+before the first process. A failed or missing check leaves frames reserved
+and takes the existing terminal stop path. ArmVirt retains its checkpoint
+path and never releases FDT-backed or other firmware pages.
+
 ## Change roots after a read
 
 On a disposable Q35 guest, issue `read 1` and then `go takeover`.
