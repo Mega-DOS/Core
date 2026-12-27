@@ -19,6 +19,13 @@ TAKEOVER_EVENTS = ("vtd_dmar_enable", "vtd_dmar_fault", "vtd_iotlb_page_update",
 EVENTS = (*TAKEOVER_EVENTS, "pci_nvme_identify_ctrl", "pci_nvme_enqueue_req_completion")
 
 
+def check_before_takeover(trace):
+    events = trace.read_text()
+    require("pci_nvme_identify_ctrl" in events, "Missing firmware NVMe Identify before refusal")
+    require(not any(event in events for event in TAKEOVER_EVENTS),
+            "Refusal reached native NVMe stop or VT-d setup")
+
+
 def check_memory(port, status, *, serial="MD0001"):
     unit = vtd_aperture(port)
     require(f"VT-d unit {unit.base:X}  IOTLB {unit.iotlb:X}  fault {unit.fault:X}\r\nVT-d root "

@@ -15,7 +15,8 @@ Use the scenario name to find its launch and transcript in the log.
 The [shared refusal check](../../test/q35/startup/refusal.py) requires
 the expected STOP and reset without reaching a monitor prompt. CPU,
 PCI and remapper scenarios also check their own device or execution
-evidence. Without COM1 the test inspects the display and reset instead.
+evidence. Without COM1 both fixtures require a persistent in-image halt.
+The VGA fixture also verifies the pixels. A reset fails the check.
 [ArmVirt](../../test/virt/checkpoint.py) ends at a PL011 marker, where
 the host verifies the accounting and halts its own QEMU process.
 The invalid handoff has a separate terminal marker.

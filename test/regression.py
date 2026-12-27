@@ -237,6 +237,10 @@ def main():
         if launches:
             record["last_launch"] = launches[-1]
             tail = "Last launch " + launches[-1] + "\n" + tail
+        scenarios = re.findall(r"^(?:Q35|Arm) scenario (\S+) starting$", output, re.M)
+        if scenarios:
+            record["last_scenario"] = scenarios[-1]
+            tail = f"Last scenario {scenarios[-1]}\n{tail}"
         if report_name != "host":
             save(report_name, dict(record, error=f"{error}\n{tail}".rstrip()), "failed")
         raise SystemExit(f"{tail}\n{report_name} failed: {error} (see .build/regression/{report_name}.log)")

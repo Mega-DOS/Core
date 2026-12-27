@@ -15,7 +15,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from tools.qemu import virt
-from test.virt.checkpoint import report
+from test.virt.checkpoint import SUCCESS, report
 
 SUCCESS = b"MD-CORE ARM POST-UEFI OK\r\n"
 REFUSAL = b"MD-CORE ARM HANDOFF REFUSED\r\n"
@@ -78,7 +78,7 @@ with socket.socket(fileno=fd) as qmp, qmp.makefile('rb') as requests:
                 script.chmod(0o700)
                 for _ in range(2):
                     with redirect_stdout(StringIO()):
-                        result = virt.boot(script, None, code, variables, b"disk", timeout=2)
+                        result = virt.boot(script, None, code, variables, b"disk", timeout=2, terminals=(SUCCESS, REFUSAL))
                     self.assertEqual(result, (REPORT, MACHINE_MAP))
                     self.assertEqual(variables.read_bytes(), template)
 
@@ -90,7 +90,7 @@ with socket.socket(fileno=fd) as qmp, qmp.makefile('rb') as requests:
                 header[field] = 4
                 template.write_bytes(header)
                 with self.subTest(field=field), self.assertRaisesRegex(ValueError, "self-contained"):
-                    virt.boot("false", None, template, template, b"disk", timeout=2)
+                    virt.boot("false", None, template, template, b"disk", timeout=2, terminals=(SUCCESS, REFUSAL))
 
     def test_checkpoint_must_stay_halted_until_the_host_stops_qemu(self):
         with TemporaryDirectory() as folder:
@@ -99,7 +99,7 @@ with socket.socket(fileno=fd) as qmp, qmp.makefile('rb') as requests:
             script.write_text(f"#!/bin/sh\nprintf '{REPORT.decode()}' > serial.log\nsleep 0.08\n")
             script.chmod(0o700)
             with self.assertRaisesRegex(RuntimeError, "QEMU exited"):
-                virt.observe([script], Path(folder), timeout=1)
+                virt.observe([script], Path(folder), timeout=1, terminals=(SUCCESS, REFUSAL))
 
     def test_firmware_only_times_out(self):
         with TemporaryDirectory() as folder:
@@ -107,7 +107,7 @@ with socket.socket(fileno=fd) as qmp, qmp.makefile('rb') as requests:
             script.write_text("#!/bin/sh\necho ArmVirt > serial.log\nexec sleep 5\n")
             script.chmod(0o700)
             with self.assertRaisesRegex(TimeoutError, "PL011"):
-                virt.observe([script], Path(folder), timeout=0.1)
+                virt.observe([script], Path(folder), timeout=0.1, terminals=(SUCCESS, REFUSAL))
 
     def test_serial_and_stdout_cannot_replace_a_live_qemu_map(self):
         with TemporaryDirectory() as folder:
@@ -116,7 +116,7 @@ with socket.socket(fileno=fd) as qmp, qmp.makefile('rb') as requests:
                               f"printf '{MACHINE_MAP}'\nexec sleep 5\n")
             script.chmod(0o700)
             with self.assertRaisesRegex(TimeoutError, "QEMU memory map"):
-                virt.observe([script], Path(folder), timeout=0.5)
+                virt.observe([script], Path(folder), timeout=0.5, terminals=(SUCCESS, REFUSAL))
 
     def test_invalid_handoff_must_refuse_unambiguously(self):
         self.assertEqual(report(REFUSAL, negative=True), REFUSAL)

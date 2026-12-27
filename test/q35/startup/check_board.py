@@ -12,7 +12,7 @@ import tempfile
 from test.q35.monitor.check_screen import check_no_serial
 from test.q35.startup.check_guest import require
 from test.q35.startup.refusal import check_refusal
-from test.q35.storage.check_dma import EVENTS, TAKEOVER_EVENTS, trace_options
+from test.q35.storage.check_dma import EVENTS, check_before_takeover, trace_options
 from tools.qemu.q35 import COM1_BASE
 
 
@@ -34,10 +34,7 @@ def check_pci_refusals(guest, base, directory, scenario):
                 tree = port.hmp("info qtree")
                 require(tree.count(fixture) == count, f"Expected QEMU device evidence for {fixture!r}")
                 check_refusal(port, reason)
-            events = trace.read_text()
-            require("pci_nvme_identify_ctrl" in events, "Missing firmware NVMe Identify before refusal")
-            require(not any(event in events for event in TAKEOVER_EVENTS),
-                    "Board refusal reached native NVMe stop or VT-d setup")
+            check_before_takeover(trace)
 
 
 def check_serial_firmware(guest, base, scenario):
@@ -63,6 +60,13 @@ def check_serial_firmware(guest, base, scenario):
                                 "Matching SPCR did not arm COM1")
                         print("ACPI   matching SPCR, COM1 armed")
                     else:
+                        # Verify the real UART differs from the advertised
+                        # port before asking why startup refused the table.
+                        serial = port.io_regions().get("serial")
+                        require(serial == [(COM1_BASE, COM1_BASE + 7)]
+                                and int.from_bytes(path.read_bytes()[8:16], "little") == 0x2f8,
+                                "Expected a COM1 machine with a COM2 SPCR")
+                        print("QMP    COM1 present, SPCR advertises COM2")
                         check_refusal(port, "Q35 console resources")
 
 

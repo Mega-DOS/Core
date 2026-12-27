@@ -141,6 +141,7 @@ class Console:
             output, _ = self.proc.communicate(timeout=timeout)
         except subprocess.TimeoutExpired as error:
             pending = bytes(self.buffer) + (error.output or b"")
+            print(f"COM1 before timeout {pending!r}", flush=True)
             raise RuntimeError(f"Timed out waiting for QEMU exit, COM1 tail {pending[-512:]!r}") from error
         return self.proc.returncode, bytes(self.buffer) + output
 

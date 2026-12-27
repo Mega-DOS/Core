@@ -57,6 +57,13 @@ class Refusal(unittest.TestCase):
         for checker in (check_process, check_board, check_dma):
             self.assertIs(checker.check_refusal, check_refusal, checker.__name__)
 
+    def test_failed_refusal_keeps_the_early_prompt_in_the_log(self):
+        output = b"\r\n*" + b"x" * 600 + STOP
+        log = StringIO()
+        with child(output) as port, redirect_stdout(log), self.assertRaises(RuntimeError):
+            check_refusal(port, REASON)
+        self.assertIn(repr(output), log.getvalue())
+
     def test_transcripts(self):
         samples = (
             ("clean-stop", b"Firmware boot * entry\r\n" + STOP, 0, True),

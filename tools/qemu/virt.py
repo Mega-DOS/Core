@@ -8,7 +8,6 @@ MIT, see LICENSE.
 """
 
 import argparse
-from hashlib import sha256
 import json
 import math
 from pathlib import Path
@@ -18,11 +17,9 @@ import subprocess
 import tempfile
 import time
 
-from tools.build.disk import disk_image
-from tools.qemu.engine import MACHINES, describe, evidence, flash, resolve
-from tools.build.ports import check_efi, selected
+from tools.qemu.engine import MACHINES, flash
+from tools.build.ports import selected
 
-from test.virt.checkpoint import SUCCESS, REFUSAL, report
 
 
 def qemu_memory_map(control, deadline):
@@ -61,7 +58,7 @@ def qemu_memory_map(control, deadline):
             raise TimeoutError("Timed out waiting for QEMU memory map") from error
 
 
-def observe(command, work, timeout, negative=False):
+def observe(command, work, timeout, *, terminals):
     # Capture only PL011. A message from QEMU on stdout or stderr is
     # never guest evidence. Each invocation has a fresh working directory.
     log = work / "serial.log"
@@ -88,7 +85,7 @@ def observe(command, work, timeout, negative=False):
                     serial = read()
                     if proc.poll() is not None:
                         raise RuntimeError(f"QEMU exited ({proc.returncode}), PL011: {serial[-512:]!r}")
-                    if SUCCESS in serial or REFUSAL in serial:
+                    if any(marker in serial for marker in terminals):
                         # The checkpoint halts in place. Give a reset right
                         # after the last byte time to reach -no-reboot.
                         try:
@@ -99,7 +96,7 @@ def observe(command, work, timeout, negative=False):
                     if time.monotonic() >= deadline:
                         raise TimeoutError(f"Timed out waiting for PL011 checkpoint: {serial[-512:]!r}")
                     time.sleep(0.05)
-                if not negative and SUCCESS in serial:
+                if terminals[0] in serial:
                     mtree = qemu_memory_map(host, min(deadline, time.monotonic() + 5))
                     if proc.poll() is not None:
                         raise RuntimeError(f"QEMU exited ({proc.returncode}) after PL011 checkpoint")
@@ -111,10 +108,10 @@ def observe(command, work, timeout, negative=False):
                     except subprocess.TimeoutExpired:
                         proc.kill()
     # Include anything emitted between spotting the marker and stopping.
-    return report(read(), negative, mtree=mtree), mtree
+    return read(), mtree
 
 
-def boot(qemu, resources, code, variables, disk, timeout, negative=False):
+def boot(qemu, resources, code, variables, disk, timeout, *, terminals):
     with tempfile.TemporaryDirectory() as folder:
         work = Path(folder)
         (work / "disk.raw").write_bytes(disk)
@@ -127,7 +124,7 @@ def boot(qemu, resources, code, variables, disk, timeout, negative=False):
                    "-device", "nvme,serial=MD0001,bus=pcie.0,addr=0x1,drive=d,bootindex=1"]
         if resources:
             command.extend(["-L", str(resources.resolve())])
-        return observe(command, work, timeout, negative)
+        return observe(command, work, timeout, terminals=terminals)
 
 
 def main():
@@ -146,39 +143,8 @@ def main():
     if (port.cpu.arch, port.platform) != ("aarch64", "virt"):
         parser.error("Arm checkpoint requires ARCH=aarch64 PLATFORM=virt")
 
-    images = [port.output / "checkpoint.efi"]
-    if args.negative:
-        images.append(port.output / "invalid.efi")
-    images_to_boot = []
-    for path in images:
-        data = path.read_bytes()
-        check_efi(data, port.cpu, path.name)
-        images_to_boot.append((path, data))
-
-    engine = resolve(port.cpu.arch, port.output, args.qemu,
-                     args.resources, args.code, args.vars)
-    boots = []
-    for path, data in images_to_boot:
-        negative = path.name == "invalid.efi"
-        disk = disk_image(data, port.cpu.arch)
-        if negative:
-            inputs.update(invalid_efi_sha256=sha256(data).hexdigest(),
-                          invalid_disk_sha256=sha256(disk).hexdigest())
-            print("Invalid handoff EFI", inputs["invalid_efi_sha256"], "disk", inputs["invalid_disk_sha256"])
-        else:
-            inputs = describe(engine, data, disk)
-        evidence(args.record, inputs, [])
-        for attempt in range(1 if negative else 2):
-            print(f"Boot {attempt + 1} of {path.name}")
-            serial, mtree = boot(*engine, disk, args.timeout, negative)
-            boots.append((serial.decode("ascii"), mtree))
-    # Keep evidence paired until serialization. All runner reports expose
-    # ordered markers, but only successful Arm boots have a matching map.
-    markers = [serial for serial, _ in boots]
-    machine_maps = [mtree for _, mtree in boots if mtree is not None]
-    evidence(args.record, dict(inputs, machine_maps=machine_maps), markers)
-    for marker in markers:
-        print(marker, end="")
+    from test.virt.suite import run
+    run(port, args, boot)
 
 
 if __name__ == "__main__":

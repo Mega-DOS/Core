@@ -9,7 +9,7 @@ Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 import re
 
 from test.q35.startup.refusal import check_refusal
-from test.q35.storage.check_dma import EVENTS, TAKEOVER_EVENTS, trace_options
+from test.q35.storage.check_dma import EVENTS, check_before_takeover, trace_options
 
 from test.q35.monitor.check_screen import video_bytes
 from test.q35.startup.check_guest import HELP, banner, check_status, physical, require
@@ -60,10 +60,7 @@ def check_cpus(guest, base, vga, directory, scenario):
             extra = ("-cpu", cpu, *trace_options(trace, EVENTS))
             with guest(*base, extra=extra) as port:
                 check_refusal(port, reason)
-            events = trace.read_text()
-            require("pci_nvme_identify_ctrl" in events, "Missing firmware trace before CPU refusal")
-            require(not any(event in events for event in TAKEOVER_EVENTS),
-                    f"{cpu} refusal reached native NVMe stop or VT-d translation")
+            check_before_takeover(trace)
             print(f"Trace  {cpu} refusal precedes native VT-d root and requester grants")
 
     with scenario("cpu-westmere"), guest(*base, extra=("-cpu", "Westmere", *vga)) as port:

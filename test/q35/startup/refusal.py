@@ -20,6 +20,7 @@ def check_refusal(port, reason, *, timeout=30):
                 or re.search(rb"(?:^|[\r\n])\*", transcript))
     if (status != 0 or progress or not transcript.endswith(stop)
             or len(re.findall(rb"(?:^|[\r\n])STOP  ", transcript)) != 1):
+        print(f"COM1 refusal transcript {transcript!r}", flush=True)
         raise RuntimeError(f"Expected safe refusal {reason!r}, exit {status}, "
                            f"COM1 tail {transcript[-512:]!r}")
     print(f"STOP   {reason}, guest reset before prompt")
