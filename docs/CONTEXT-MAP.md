@@ -81,8 +81,8 @@ Start with the [host setup](tools/qemu.md#check-both-uefi-guests),
 [loader](../hal/docs/uefi.md) through its last firmware call to the
 [startup checklist](../microkernel/docs/README.md). See the
 [operator guide](../monitor/docs/operator.md) when the star appears. The
-[boot directory guide](../microkernel/docs/handoff.md) follows the A4
-checks shared by the loader, monitor and kernel.
+[boot directory guide](../microkernel/docs/handoff.md) shows the host checks for the proposed
+A4 contract between loader, monitor and kernel. Live startup still uses QMD0.
 
 - `run copy source dest log` starts with [image validation](../monitor/docs/program.md).
   [Process](../microkernel/docs/README.md#follow-a-process-result) owns grants and

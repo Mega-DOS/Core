@@ -76,7 +76,11 @@ static bool validate_path(const struct md_boot_directory *directory) {
     return (path == MD_BOOT_TRIAL) == (directory->attempt != 0);
 }
 
-static bool validate_inventory(const struct md_boot_directory *directory) {
+static bool validate_inventory(const struct md_boot_directory *directory,
+                               const struct md_boot_requirements *required) {
+    if (!required->modules || required->path != directory->path ||
+        required->module_count != directory->module_count)
+        return false;
     size_t kernels = 0, initial = 0;
     for (size_t index = 0; index < directory->module_count; ++index) {
         struct md_boot_module module;
@@ -89,6 +93,14 @@ static bool validate_inventory(const struct md_boot_directory *directory) {
             if (earlier.id == module.id)
                 return false;
         }
+        // Match an unordered set. Equality of counts and unique decoded
+        // IDs also exclude duplicate or missing selections in the caller.
+        bool selected = false;
+        for (size_t i = 0; i < required->module_count; ++i)
+            if (required->modules[i].id == module.id && required->modules[i].role == module.role)
+                selected = true;
+        if (!selected)
+            return false;
         kernels += module.role == MD_BOOT_KERNEL;
         initial += module.role == MD_BOOT_INITIAL_PROCESS;
     }
@@ -102,7 +114,7 @@ static bool page_range(uint64_t base, uint64_t bytes, uint64_t page_mask) {
     return bytes && !((base | bytes) & page_mask) && bytes <= UINT64_MAX - base;
 }
 
-static bool validate_ram(const struct md_boot_memory *memory, const struct md_boot_directory *directory) {
+static bool validate_ram(const struct md_boot_requirements *memory, const struct md_boot_directory *directory) {
     uint64_t page = memory->page_bytes;
     if (!page || (page & (page - 1)) || !memory->banks || !memory->bank_count)
         return false;
@@ -145,6 +157,11 @@ static bool validate_ram(const struct md_boot_memory *memory, const struct md_bo
     return bank == memory->bank_count;
 }
 
+// Both ranges have already passed the wraparound check.
+static bool overlap(struct md_boot_span a, struct md_boot_span b) {
+    return a.base < b.base + b.bytes && b.base < a.base + a.bytes;
+}
+
 static bool validate_regions(const struct md_boot_directory *directory, uint64_t page_mask) {
     size_t stacks = 0, segments = 0;
     for (size_t index = 0; index < directory->region_count; ++index) {
@@ -164,6 +181,16 @@ static bool validate_regions(const struct md_boot_directory *directory, uint64_t
         if (!region.owner || !page_range(region.virtual_address, region.bytes, page_mask) ||
             (region.rights & ~known_rights) || (region.rights & write_execute) == write_execute)
             return false;
+        // The same virtual page can appear in separate user address
+        // spaces. Within one module each page needs one backing.
+        for (size_t prior = 0; prior < index; ++prior) {
+            struct md_boot_region other;
+            md_boot_region_at(directory, prior, &other);
+            if (other.owner == region.owner &&
+                overlap((struct md_boot_span){region.virtual_address, region.bytes},
+                        (struct md_boot_span){other.virtual_address, other.bytes}))
+                return false;
+        }
         ++segments;
     }
 
@@ -193,7 +220,7 @@ static bool validate_regions(const struct md_boot_directory *directory, uint64_t
 }
 
 static bool handoff_span(const struct md_boot_directory *directory, struct md_boot_span span) {
-    if (!span.bytes || (span.base & 7) || span.bytes > UINT64_MAX - span.base)
+    if (!span.bytes || span.bytes > UINT64_MAX - span.base)
         return false;
     uint64_t start = span.base, end = span.base + span.bytes;
     for (size_t index = 0; index < directory->region_count; ++index) {
@@ -209,11 +236,6 @@ static bool handoff_span(const struct md_boot_directory *directory, struct md_bo
         start = limit;
     }
     return false;
-}
-
-// Both nonempty spans have already passed handoff_span.
-static bool overlap(struct md_boot_span a, struct md_boot_span b) {
-    return a.base < b.base + b.bytes && b.base < a.base + a.bytes;
 }
 
 static bool validate_payloads(const struct md_boot_directory *directory, struct md_boot_span record) {
@@ -252,7 +274,7 @@ static void read_boot_header(const uint8_t *record, struct md_boot_directory *di
 }
 
 bool md_boot_decode(const void *bytes, size_t length, uint64_t physical,
-                    const struct md_boot_memory *memory, struct md_boot_directory *directory) {
+                    const struct md_boot_requirements *memory, struct md_boot_directory *directory) {
     const uint8_t *record = bytes;
     if (!directory || !memory || (physical & 7) ||
         !header_valid(record, length, UINT32_C(0x4842444d), HEADER_BYTES)) // MDBH
@@ -268,7 +290,7 @@ bool md_boot_decode(const void *bytes, size_t length, uint64_t physical,
     if (decoded.module_count != remaining / ENTRY_BYTES || remaining % ENTRY_BYTES)
         return false;
 
-    if (!validate_path(&decoded) || !validate_inventory(&decoded) || !validate_ram(memory, &decoded) ||
+    if (!validate_path(&decoded) || !validate_inventory(&decoded, memory) || !validate_ram(memory, &decoded) ||
         !validate_regions(&decoded, memory->page_bytes - 1) ||
         !validate_payloads(&decoded, (struct md_boot_span){physical, length}))
         return false;
@@ -278,7 +300,7 @@ bool md_boot_decode(const void *bytes, size_t length, uint64_t physical,
     return true;
 }
 
-static bool valid_argument(const uint8_t *at, size_t bytes) {
+static bool nul_free_utf8(const uint8_t *at, size_t bytes) {
     while (bytes) {
         unsigned first = *at++;
         --bytes;
@@ -311,6 +333,9 @@ static bool valid_argument(const uint8_t *at, size_t bytes) {
 }
 
 static bool stream_view_valid(uint32_t flags) {
+    // A5 allows delegation in bit 0 and reserves bits 1..7. The next
+    // byte names a descriptor. Its high half-word selects interfaces.
+    // Descriptor 1 offers Readable v1/v2, Seekable v1 and Writable v1.
     uint32_t descriptor = (flags >> 8) & 0xff, optional = flags >> 16;
     if (flags & 0xfe)
         return false;
@@ -337,7 +362,9 @@ bool md_launch_stream_record_valid(const void *bytes, size_t length) {
         uint32_t role = read32(at), handle = read32(at + 4), rights = read32(at + 8);
         if (role < 1 || role > 3 || !handle || (rights & ~3u) || !stream_view_valid(read32(at + 12)))
             return false;
-        unsigned required = role == 1 ? 1 : 2;
+        // Role 1 is input. Roles 2 and 3 are output and diagnostics.
+        enum { INPUT = 1, READ_RIGHT = 1, WRITE_RIGHT = 2 };
+        unsigned required = role == INPUT ? READ_RIGHT : WRITE_RIGHT;
         if ((roles & (1u << role)) || !(rights & required))
             return false;
         roles |= 1u << role;
@@ -352,7 +379,7 @@ bool md_launch_stream_record_valid(const void *bytes, size_t length) {
         size_t argument_bytes = read32(at);
         at += 4;
         remaining -= 4;
-        if (argument_bytes > remaining || !valid_argument(at, argument_bytes))
+        if (argument_bytes > remaining || !nul_free_utf8(at, argument_bytes))
             return false;
         size_t padded = (argument_bytes + 3) & ~(size_t)3;
         if (padded > remaining)

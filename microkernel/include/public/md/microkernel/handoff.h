@@ -40,10 +40,18 @@ struct md_boot_span {
     uint64_t base, bytes;
 };
 
-struct md_boot_memory {
+// Independent selection, never derived from a possibly incomplete record.
+struct md_boot_selection {
+    uint32_t id, role;
+};
+
+struct md_boot_requirements {
     uint64_t page_bytes;
     const struct md_boot_span *banks;
     size_t bank_count;
+    uint16_t path;
+    const struct md_boot_selection *modules;
+    size_t module_count;
 };
 
 struct md_boot_region {
@@ -71,7 +79,7 @@ struct md_boot_directory {
 // On failure leave *directory unchanged. On success it borrows record.
 // Keep the bytes mapped and immutable while using the directory and its tables.
 bool md_boot_decode(const void *record, size_t length, uint64_t physical,
-                    const struct md_boot_memory *memory, struct md_boot_directory *directory);
+                    const struct md_boot_requirements *memory, struct md_boot_directory *directory);
 
 // Use a directory obtained from md_boot_decode. An out-of-range index
 // returns false and leaves the output untouched.

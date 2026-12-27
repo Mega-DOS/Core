@@ -45,3 +45,10 @@ RAM inventory supplied by its caller.
 The description of a startup component's allowed bindings, resources and
 initial connections. The [handoff directory](handoff.md) carries its
 physical extent for later validation.
+
+**Launch record (MDLP)**
+
+A read-only description of the job guarantee, initial grants and arguments
+given to a process at launch. Each grant identifies its handle, rights and
+[interface view](https://github.com/Mega-DOS/MD-Design/blob/5a7abb44a58a19a755c9bf0dc9bc912613f1e160/GLOSSARY.md#L257-L259),
+the set of interface versions available through that grant.
