@@ -4,7 +4,7 @@
 
 [Operator guide](../../monitor/docs/operator.md#run-an-uploaded-program) · [Program calls](../../monitor/docs/program.md#counted-raw-transfers) · [Context map](../CONTEXT-MAP.md)
 
-Run `make programs` in MD-Core, then `make run`. The first command builds
+Run `make programs` in Core, then `make run`. The first command builds
 ordinary PE32+ programs on the host. The second boots a fresh machine.
 Use the host terminal for this session. Only commands beginning with
 a colon ask the host to handle files.

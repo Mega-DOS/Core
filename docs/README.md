@@ -1,6 +1,8 @@
-# MD-Core
+# Core
 
-MD-Core is the implementation monorepo for [Mega-DOS](https://mega-dos.dev/). The [design repository](https://github.com/Mega-DOS/MD-Design) holds the specifications and architecture decisions.
+<a id="md-core"></a>
+
+Core is the implementation monorepo for [Mega-DOS](https://mega-dos.dev/). The [design repository](https://github.com/Mega-DOS/Design) holds the specifications and architecture decisions.
 
 [Boot the monitor](https://mega-dos.dev/docs/quick-start/) on a disposable
 x86-64 Q35 guest. The same EFI image works with the reference OVMF and
@@ -8,6 +10,14 @@ UTM 5.0.9 firmware pairs. The [ArmVirt checkpoint](../hal/docs/uefi.md#armvirt-s
 reports memory after firmware exit and stops there.
 
 **Use QEMU only. Keep this developer image off physical hardware.**
+
+On Q35, the [frame allocator](../microkernel/docs/frames.md) can back an
+uploaded program’s stack with memory recovered from firmware. Try
+[counting the frames](https://mega-dos.dev/docs/reclaimed-ram/) or
+[running two small programs](https://mega-dos.dev/docs/copy-and-count/).
+The [compiler-sized process](https://github.com/Mega-DOS/Core/issues/65)
+is still a milestone. The current [loader](../monitor/docs/program.md)
+accepts a smaller test image.
 
 [Follow the code in execution order](CONTEXT-MAP.md), from the host compiler to a command on COM1.
 The [glossary map](GLOSSARY-MAP.md) lists the terms each component owns.
@@ -25,7 +35,7 @@ Use QEMU with `pc-q35-10.0`, Intel IOMMU and NVMe support. The runner finds
 `qemu-system-x86_64` on PATH or builds a small [CLI adapter](../tools/qemu/utm.c)
 for UTM 5 on macOS. Set `QEMU` to select a particular executable.
 
-Place the two [pinned OVMF files](https://github.com/Mega-DOS/MD-Design/blob/main/research/small-uefi.md#repeat-the-experiment)
+Place the two [pinned OVMF files](https://github.com/Mega-DOS/Design/blob/main/research/small-uefi.md#repeat-the-experiment)
 in `.build/firmware/` as `edk2-x86_64-code.fd` and `edk2-i386-vars.fd`.
 Alternatively supply `Q35_ARGS="--code /path/code.fd --vars /path/vars.fd"`
 to Make. Include `--resources /path/to/qemu` there if the emulator needs

@@ -60,7 +60,7 @@ physical extent for later validation.
 
 A read-only description of the job guarantee, initial grants and arguments
 given to a process at launch. Each grant identifies its handle, rights and
-[interface view](https://github.com/Mega-DOS/MD-Design/blob/5a7abb44a58a19a755c9bf0dc9bc912613f1e160/GLOSSARY.md#L257-L259),
+[interface view](https://github.com/Mega-DOS/Design/blob/5a7abb44a58a19a755c9bf0dc9bc912613f1e160/GLOSSARY.md#L257-L259),
 the set of interface versions available through that grant.
 
 **Transient backing**

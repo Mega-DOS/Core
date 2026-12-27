@@ -9,7 +9,7 @@ objects and check the machine field in each. Keep a [reviewable
 inventory](../../tools/build/guest_sources.py) of the remaining assumptions.
 Fail when a unit is unclassified or a classification goes stale.
 
-Follow the [port contract](https://github.com/Mega-DOS/MD-Design/blob/5451a303d4868f66b2612000a5c56ba2c9e86317/docs/specs/13-kernel-and-ports.md#what-a-port-owns).
+Follow the [port contract](https://github.com/Mega-DOS/Design/blob/5451a303d4868f66b2612000a5c56ba2c9e86317/docs/specs/13-kernel-and-ports.md#what-a-port-owns).
 A CPU owns its ABI, instruction sequences, entry frames, translations
 and ordering. A board owns discovery, ranges, interrupt routing, DMA
 containment and reset. UEFI adaptation owns firmware calls and boot

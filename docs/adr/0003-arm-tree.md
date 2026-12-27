@@ -20,4 +20,4 @@ allow the ledger to recognize external firmware descriptors. They
 grant no right to access those devices.
 
 See the [Arm walkthrough](../../hal/docs/uefi.md#armvirt-serial-checkpoint)
-and the [port contract](https://github.com/Mega-DOS/MD-Design/blob/5451a303d4868f66b2612000a5c56ba2c9e86317/docs/specs/13-kernel-and-ports.md#what-a-port-owns).
+and the [port contract](https://github.com/Mega-DOS/Design/blob/5451a303d4868f66b2612000a5c56ba2c9e86317/docs/specs/13-kernel-and-ports.md#what-a-port-owns).

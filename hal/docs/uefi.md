@@ -150,7 +150,7 @@ stacks or queue storage merely because their addresses appeared in this map.
 Q35 frame release uses the separate [inventory checks](../../microkernel/docs/frames.md)
 and preserves ACPI tables, NVS, runtime ranges and all live claims.
 The kernel must leave the firmware stack and retire device queues first.
-The private record expires at the [bootstrap boundary](https://github.com/Mega-DOS/MD-Design/blob/5451a303d4868f66b2612000a5c56ba2c9e86317/docs/specs/04-execution-abi.md#bootstrap-handoff)
+The private record expires at the [bootstrap boundary](https://github.com/Mega-DOS/Design/blob/5451a303d4868f66b2612000a5c56ba2c9e86317/docs/specs/04-execution-abi.md#bootstrap-handoff)
 when we load a startup process or try a separately built kernel.
 
 See [physical accounting](../../microkernel/docs/README.md#read-a-line-of-map)
@@ -179,8 +179,8 @@ OVMF, a single CPU and a private disk. The loader uses the fallback EFI
 path. There is no installer or native media write path.
 
 The temporary record has its own magic, version, length and explicit armed
-value. This experiment leaves the installed [MDBH contract](https://github.com/Mega-DOS/MD-Design/blob/main/docs/specs/04-execution-abi.md#a4--handoff-directory)
-unchanged. No installed boot flags can select this path. See [boot review #11](https://github.com/Mega-DOS/MD-Design/issues/11).
+value. This experiment leaves the installed [MDBH contract](https://github.com/Mega-DOS/Design/blob/main/docs/specs/04-execution-abi.md#a4--handoff-directory)
+unchanged. No installed boot flags can select this path. See [boot review #11](https://github.com/Mega-DOS/Design/issues/11).
 
 ## The first call on our own stack
 
@@ -204,8 +204,8 @@ The old firmware page tables are still active at this point.
 ## ArmVirt serial checkpoint
 
 Run `make arm` with the [Arm host prerequisites](../../docs/tools/build.md#boot-the-arm-checkpoint).
-This builds MD-Core from source, boots the good disk twice and boots a
-separate invalid handoff once. The [earlier UEFI experiment](https://github.com/Mega-DOS/MD-Design/blob/5451a303d4868f66b2612000a5c56ba2c9e86317/research/small-uefi.md#repeat-the-experiment)
+This builds Core from source, boots the good disk twice and boots a
+separate invalid handoff once. The [earlier UEFI experiment](https://github.com/Mega-DOS/Design/blob/5451a303d4868f66b2612000a5c56ba2c9e86317/research/small-uefi.md#repeat-the-experiment)
 provided the machine settings, disk layout and UART polling example.
 This run uses UTM 5.0.9's ArmVirt firmware. The firmware pair differs
 from the upstream EDK II pair used for the experiment's main table.

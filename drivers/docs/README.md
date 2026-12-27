@@ -78,7 +78,7 @@ the former register window at `40200000` must fault before a fresh Identify.
 uncached device registers and coherent RAM. The separately linked driver
 and its calls share the 4 KiB stack bound. [Arm support](../nvme/cpu/aarch64/support.c)
 emits DMB SY and YIELD. Its SVC 0 with X0 status and X8 zero is a
-compile-only probe of the [earlier call proposal](https://github.com/Mega-DOS/MD-Design/blob/5451a303d4868f66b2612000a5c56ba2c9e86317/docs/specs/04-execution-abi.md#earlier-aarch64-proposal).
+compile-only probe of the [earlier call proposal](https://github.com/Mega-DOS/Design/blob/5451a303d4868f66b2612000a5c56ba2c9e86317/docs/specs/04-execution-abi.md#earlier-aarch64-proposal).
 An Arm user ABI, Device register attributes, coherent Normal memory,
 live ordering, SMMU grants and safe retirement all need real guest tests.
 

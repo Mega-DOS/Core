@@ -79,8 +79,10 @@ host terminal controls and tutorial requests for this revision. Run
 `make test-host` to compare them with the [host operator interface](../../test/host/test_manual.py)
 and the live suite's expected replies. Run `make regression` to check
 those replies over COM1 and the Q35 keyboard with both firmware pairs.
-The [manual check](../../test/q35/monitor/check_manual.py) repeats each guest tutorial
-command on COM1 and the Q35 keyboard. The colon commands are host controls
+The [manual check](../../test/q35/monitor/check_manual.py) repeats the quick start and
+COPY and COUNT on COM1 and the Q35 keyboard. The [reclaimed RAM guide](https://mega-dos.dev/docs/reclaimed-ram/)
+uses the [frame scenarios](#check-reclaimed-ram) over COM1 with and without VGA.
+The colon commands are host controls
 and use the serial file client. The [artifact scenario](../../test/q35/monitor/check_artifacts.py)
 supplies BOOT and CUT.
 
@@ -172,7 +174,7 @@ before changing the supported hardware.
 
 ## How to check DMA isolation
 
-Run `make dma` from MD-Core. `make test` includes cold isolation, a live root change, five capability refusal scenarios, and the alternate-serial storage scenario.
+Run `make dma` from Core. `make test` includes cold isolation, a live root change, five capability refusal scenarios, and the alternate-serial storage scenario.
 Use the [normal firmware and toolchain](../README.md#run-the-monitor).
 The reference run used QEMU 10.0.12 with its text trace backend,
 `pc-q35-10.0`, TCG, one Nehalem CPU, 128 MiB RAM, Intel IOMMU and NVMe

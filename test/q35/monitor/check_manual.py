@@ -10,6 +10,7 @@ from hashlib import sha256
 
 from test.q35.monitor.check_buffers import examination, inventory
 from test.q35.startup.check_guest import HELP, require
+from test.q35.startup.check_frames import FRAME_LESSON
 from tools.console.keyboard import type_keys
 from tools.build.ports import BUILD
 
@@ -62,6 +63,7 @@ def examples():
         "copy-and-count": [line for line, _ in PROGRAMS],
         "inspect-the-boot-image": [BOOT_HEADER, PREFIX, TRUNCATED],
         "display": ["help", "status"],
+        "reclaimed-ram": FRAME_LESSON,
     }
     refused = ["test FAIL", "peek NOTE 5", TRUNCATED]
     accepted = sorted({line for steps in lessons.values() for line in steps} - set(refused))

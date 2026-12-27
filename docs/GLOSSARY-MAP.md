@@ -1,4 +1,6 @@
-# MD-Core glossary map
+# Core glossary map
+
+<a id="md-core-glossary-map"></a>
 
 *Co-authored by Mega-DOS contributors and OpenAI Codex.*
 
@@ -13,4 +15,4 @@ For execution order and source locations, start with the [context map](CONTEXT-M
 
 For example, a serial BREAK spans the HAL, Microkernel and Monitor. The HAL reports the line condition, the microkernel preserves execution state and the monitor lets the operator resume or terminate the test.
 
-See the [domain guide](agents/domain.md) for decision records and the [Mega-DOS glossary](https://github.com/Mega-DOS/MD-Design/blob/main/GLOSSARY.md) for system-wide terms.
+See the [domain guide](agents/domain.md) for decision records and the [Mega-DOS glossary](https://github.com/Mega-DOS/Design/blob/main/GLOSSARY.md) for system-wide terms.

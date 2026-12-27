@@ -13,6 +13,12 @@ import sys
 
 from test.q35.startup.check_guest import banner, check_status, require
 
+# The published lesson omits the independent QMP probes and disk read.
+FRAME_LESSON = [
+    "map", "status", "test conventional", "status", "test frames", "test frames",
+    "status", "test release", "test release", "status", "map",
+]
+
 
 def inventory(memory_map, status):
     # Decode the raw rows, independent of HAL's normalized ownership.
@@ -126,8 +132,18 @@ def handoff(port, status, memory_map):
 def check_frames(port, disk, vga, output):
     from test.q35.monitor.check_screen import video_bytes
     from test.q35.storage.check_storage import check_read
+    steps = []
+
+    def request(command):
+        steps.append(command)
+        return port.line(command.encode()).decode()
+
+    def hold_or_release(command, count):
+        steps.append("test " + command)
+        pressure(port, command.encode(), count)
+
     ready = banner(port)
-    memory_map = port.line(b"map").decode()
+    memory_map = request("map")
     status = port.line(b"status").decode()
     video = video_bytes(port) if vga else None
     check_status(port, ready, status, video)
@@ -140,24 +156,25 @@ def check_frames(port, disk, vga, output):
     def balance(owned, peak):
         record = (f"Frames before {len(ordinary)}  released {len(eligible)}  free {total - owned}"
                   f"  owned {owned}  peak {peak}  stack 0\r\n")
-        status = port.line(b"status").decode()
+        status = request("status")
         require(record in status, f"Missing {record!r} in {status}")
         print(f"POOL   {record.strip()}  withheld {retained}")
         return status
 
     balance(0, 0)
-    pressure(port, b"conventional", len(ordinary))
+    hold_or_release("conventional", len(ordinary))
     balance(len(ordinary), len(ordinary))
     check_words(port, ordinary)
     print(f"QMP    {len(ordinary)} conventional frames held before drawing on released RAM")
-    pressure(port, b"frames", len(eligible))
-    pressure(port, b"frames", 0)
+    hold_or_release("frames", len(eligible))
+    hold_or_release("frames", 0)
     check_status(port, ready, balance(total, total), video)
     check_read(port, disk)
     check_words(port, ordinary | eligible)
     print(f"QMP    {total} distinct frames verified after native reads")
-    pressure(port, b"release", total)
-    pressure(port, b"release", 0)
+    hold_or_release("release", total)
+    hold_or_release("release", 0)
     balance(0, total)
-    require(port.line(b"map").decode() == memory_map, "Firmware map changed under pressure")
+    require(request("map") == memory_map, "Firmware map changed under pressure")
+    require(steps == FRAME_LESSON, f"Reclaimed RAM lesson changed: {steps}")
     return memory_map, rows, address, record

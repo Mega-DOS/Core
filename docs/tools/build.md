@@ -55,7 +55,7 @@ adapter, a wrong stack register and an image of the wrong CPU type.
 
 ## Native x64 objects
 
-[ADR 0014](https://github.com/Mega-DOS/MD-Design/blob/5a7abb44a58a19a755c9bf0dc9bc912613f1e160/docs/adr/0014-native-abi.md)
+[ADR 0014](https://github.com/Mega-DOS/Design/blob/5a7abb44a58a19a755c9bf0dc9bc912613f1e160/docs/adr/0014-native-abi.md)
 chooses System V AMD64 with LP64 and no red zone. The [model checks](../../tools/build/x86_model.h)
 require eight-byte pointers and `long`, four-byte `int`, signed plain
 `char` and the specified integer typedefs. All Stage 0 C runs with
@@ -294,11 +294,11 @@ the switch to the kernel stack and one non-nesting interrupt. The 4 KiB
 EFI budget covers our adapter. We assume firmware manages its own stack
 and makes no callback into the image. This check depends on the current
 Clang output and stubs. A general linker proof is still open under
-[Spec 06 C6](https://github.com/Mega-DOS/MD-Design/blob/main/docs/specs/06-base-languages.md#c6--recursion-and-assembly).
+[Spec 06 C6](https://github.com/Mega-DOS/Design/blob/main/docs/specs/06-base-languages.md#c6--recursion-and-assembly).
 
 ### Stage 0 critical programs
 
-[Spec 06 C1 and C6](https://github.com/Mega-DOS/MD-Design/blob/main/docs/specs/06-base-languages.md)
+[Spec 06 C1 and C6](https://github.com/Mega-DOS/Design/blob/main/docs/specs/06-base-languages.md)
 require a decision for every driver. The NVMe program runs in ring 3,
 but access to the controller gives it authority over media. A programming
 error could change persistent data. It therefore requires the same

@@ -1,4 +1,4 @@
-"""test/host/test_docs.py  |  Keep the reading paths through MD-Core usable.
+"""test/host/test_docs.py  |  Keep the reading paths through Core usable.
 
 Check the relative Markdown links and heading fragments used in this
 repository. No network or guest required. See ../../docs/tools/build.md.

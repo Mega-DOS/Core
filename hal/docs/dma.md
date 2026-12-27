@@ -163,7 +163,7 @@ The probe pages stay reserved for inspection. If any check fails, the
 guest stops and resets before the prompt. It never offers suspect pages
 to another owner. `run` still requires process isolation and preemption.
 
-This is a boot-time check of the [reference machine's DMA rule](https://github.com/Mega-DOS/MD-Design/blob/main/docs/specs/02-reference-machine.md#m5--devices-and-dma).
+This is a boot-time check of the [reference machine's DMA rule](https://github.com/Mega-DOS/Design/blob/main/docs/specs/02-reference-machine.md#m5--devices-and-dma).
 The trusted firmware interval precedes it. The HAL assumes the pinned
 chipset layout and a single NVMe function with no downstream bridge,
 hotplug, peer device traffic or endpoint translation cache. Device

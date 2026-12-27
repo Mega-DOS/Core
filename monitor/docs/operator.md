@@ -62,7 +62,7 @@ C tools. `RUN refused Unsupported native ABI` means the [Stage 0 marker](program
 is missing or different. Recompile the source and reload the result.
 Editing the header cannot change a program's registers or C type widths.
 
-From MD-Core, run `python3 -Bm tools.build.program .build` and `make run`
+From Core, run `python3 -Bm tools.build.program .build` and `make run`
 or `make keyboard`. Use the terminal for this example. The host reads
 the file and sends the two BREAK signals over QMP. Everything else
 executes on the guest.
@@ -230,11 +230,15 @@ For a complete program with a visible result, try [Billy Gets the Computer](bill
 
 ## Give up the machine
 
-**Use only the disposable developer guest.** From MD-Core run `make run`.
+**Use only the disposable developer guest.** From Core run `make run`.
 The moment you submit a recognized `go`, even with a bad address, you
 give up the monitor. There is no confirmation. Expect to lose the prompt,
 BREAK, all buffers and any parked program. The destination runs with
 kernel privileges. For a protected program, use [`run`](#run-an-uploaded-program).
+
+If you see `STOP  GO pending interrupt`, the HAL stopped before the jump.
+Save the serial log and the guest configuration for [Core #64](https://github.com/Mega-DOS/Core/issues/64).
+The message alone cannot identify the interrupt. Start a new guest.
 
 To exercise DMA retirement, run `read 1` and then `go takeover`.
 Look for a new root, two fault records and `TAKEOVER OK`. The CPU halts
@@ -305,7 +309,7 @@ before crossing the page.
 
 ## Transfer host files
 
-Run `make run`, `make display` or `make keyboard` in MD-Core. Type these
+Run `make run`, `make display` or `make keyboard` in Core. Type these
 commands **in the host terminal**, waiting for the star after each one.
 
 ```text
@@ -378,7 +382,7 @@ Backspace and Delete both remove the last character. The cursor stays at
 the end. Arrow navigation, history, shortcuts and USB keyboards are outside
 this implementation.
 
-**Independent input, shared output** is a [monitor guarantee](https://github.com/Mega-DOS/MD-Design/blob/main/docs/specs/07-microkernel-and-hal.md#machine-monitor).
+**Independent input, shared output** is a [monitor guarantee](https://github.com/Mega-DOS/Design/blob/main/docs/specs/07-microkernel-and-hal.md#machine-monitor).
 Each device edits and submits its own line. Both see each ordinary reply
 and the next prompt once, in order. The framebuffer shows local edits and
 submitted commands. COM1 receives no typing echo. A reply can scroll the
@@ -398,7 +402,7 @@ The temporary Stage 0 image boots armed. Whoever controls the designated
 developer console has full access. The HAL owns the UART and its interrupt.
 An ordinary console client can only read and write bytes.
 
-The [installed-system design](https://github.com/Mega-DOS/MD-Design/blob/main/docs/specs/07-microkernel-and-hal.md#machine-monitor)
+The [installed-system design](https://github.com/Mega-DOS/Design/blob/main/docs/specs/07-microkernel-and-hal.md#machine-monitor)
 requires an explicit boot choice. An authorized DOS debugger can request
 entry with a live monitor-entry grant. The microkernel checks both the grant
 and that boot choice. A successful request brings control to the developer

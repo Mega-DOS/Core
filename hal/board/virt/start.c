@@ -1,7 +1,7 @@
 // hal/board/virt/start.c  |  Stop at the first native ArmVirt serial checkpoint.
 //
 // The single image keeps the firmware translations and all reservations.
-// PL011 polling follows the MD-Design UEFI probe. See ../../docs/uefi.md.
+// PL011 polling follows the Design UEFI probe. See ../../docs/uefi.md.
 //
 // Copyright (c) 2026 Mega-DOS contributors. Co-authored with OpenAI Codex.
 // MIT, see LICENSE.

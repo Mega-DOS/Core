@@ -4,8 +4,8 @@
 
 [Startup checklist](README.md) · [Glossary](GLOSSARY.md)
 
-[Reference machine M3](https://github.com/Mega-DOS/MD-Design/blob/main/docs/specs/02-reference-machine.md#m3--physical-accounting)
-counts every installed frame. [Execution ABI A3 and A4](https://github.com/Mega-DOS/MD-Design/blob/main/docs/specs/04-execution-abi.md#a3--disk-loader-entry-and-kernel-entry)
+[Reference machine M3](https://github.com/Mega-DOS/Design/blob/main/docs/specs/02-reference-machine.md#m3--physical-accounting)
+counts every installed frame. [Execution ABI A3 and A4](https://github.com/Mega-DOS/Design/blob/main/docs/specs/04-execution-abi.md#a3--disk-loader-entry-and-kernel-entry)
 require keeping the live path and backing safe through its last use. The
 [public placement calculation](../include/public/md/microkernel/placement.h)
 operates on physical ranges. Its output supplies addresses and frame
@@ -108,7 +108,7 @@ RAM. Every refusal checks that the result object is unchanged.
 
 The files contain the four hexadecimal descriptor columns from
 `boots.serial.map` in the two passing reports from regression run
-`run-8tp19idq`. Both ran MD-Core revision
+`run-8tp19idq`. Both ran Core revision
 `0f0e074f61183155b3f4cee71ef580a4c6040c60` on QEMU 10.0.12,
 `pc-q35-10.0`, TCG, one Nehalem CPU and 128 MiB. The shared EFI image
 SHA-256 was `c6318be0e3bea54a6b4699a26e68fb16a584099ac3e0c72716caaf7a3c6c23be`.

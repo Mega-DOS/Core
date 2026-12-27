@@ -8,7 +8,7 @@ Run `make display` at the repository root. Open `.build/live.png`, type
 `help` at the serial prompt and look again. QEMU captured those pixels
 from the guest's video memory. The host supplies no font.
 
-The Executive will group services in [one job with separate processes](https://github.com/Mega-DOS/MD-Design/blob/f95f8f6f67480f793eb14a4ecf22a69bf688efb8/research/executive-boundaries.md).
+The Executive will group services in [one job with separate processes](https://github.com/Mega-DOS/Design/blob/f95f8f6f67480f793eb14a4ecf22a69bf688efb8/research/executive-boundaries.md).
 Its first reusable component is the freestanding renderer and font in
 `executive/lib/display/`. The build checks privileged copies as part
 of their EFI link. Each caller supplies its own memory and authority.

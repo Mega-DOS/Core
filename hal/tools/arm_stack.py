@@ -1,4 +1,4 @@
-"""hal/tools/arm_stack.py  |  Bound MD-Core's Arm loader and native stacks.
+"""hal/tools/arm_stack.py  |  Bound Core's Arm loader and native stacks.
 
 The two checked stubs allocate nothing. Clang reports static frame sizes
 for C, including any saved link register. Firmware internals lie outside

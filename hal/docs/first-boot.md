@@ -33,7 +33,7 @@ survives a short write, and inject an NMI to exercise emergency reset.
 Adding an unexpected xHCI controller to the same disk must produce a
 specific stop and no prompt.
 
-These measurements describe the [first native run](https://github.com/Mega-DOS/MD-Design/blob/main/docs/first-run-review.md#first-native-round-trip).
+These measurements describe the [first native run](https://github.com/Mega-DOS/Design/blob/main/docs/first-run-review.md#first-native-round-trip).
 Today's [DMA check](dma.md) also masks the interrupt pin,
 so the final PCI command is now `403` in hex. It exercises the disposable
 emulator only. [Isolated execution](user.md) now runs on Q35. Storage durability

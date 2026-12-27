@@ -1,7 +1,7 @@
 """tools/build/disk.py  |  Put one EFI application on a disposable GPT/FAT32 disk.
 
 Build in memory. All offsets below are relative to the disk or to a view
-of its EFI partition. Adapted from MD-Design scripts/probe-uefi/build.py.
+of its EFI partition. Adapted from Design scripts/probe-uefi/build.py.
 See ../../docs/tools/README.md for how the guest finds the file.
 
 Copyright (c) 2026 Mega-DOS contributors. Co-authored with OpenAI Codex.

@@ -28,7 +28,7 @@ engines from UTM 5.0.9.
    Standalone engines use their own defaults. `QEMU` selects x86-64
    and `QEMU_AARCH64` selects Arm. Explicit flags override those variables.
    A missing requested executable or resource directory fails that guest.
-2. Prepare the [pinned OVMF pair and check the hashes](https://github.com/Mega-DOS/MD-Design/blob/5451a303d4868f66b2612000a5c56ba2c9e86317/research/small-uefi.md#repeat-the-experiment).
+2. Prepare the [pinned OVMF pair and check the hashes](https://github.com/Mega-DOS/Design/blob/5451a303d4868f66b2612000a5c56ba2c9e86317/research/small-uefi.md#repeat-the-experiment).
    Place `edk2-x86_64-code.fd` and `edk2-i386-vars.fd` in `.build/firmware/`
    or supply their paths. For an independent serial boot with UTM's
    pair, set `fw=/Applications/UTM.app/Contents/Resources/qemu` and run

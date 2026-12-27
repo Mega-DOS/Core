@@ -19,4 +19,4 @@ header and hardware evidence before returning any sector.
 
 This costs 33 extra sectors per request. It detects inconsistent evidence.
 It cannot authenticate a disk that reproduces the same identifiers and
-table. See [the independent read](https://github.com/Mega-DOS/MD-Design/blob/5451a303d4868f66b2612000a5c56ba2c9e86317/docs/specs/07-microkernel-and-hal.md#k2--from-handoff-to-the-first-independent-read).
+table. See [the independent read](https://github.com/Mega-DOS/Design/blob/5451a303d4868f66b2612000a5c56ba2c9e86317/docs/specs/07-microkernel-and-hal.md#k2--from-handoff-to-the-first-independent-read).

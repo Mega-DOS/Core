@@ -76,7 +76,7 @@ has input alone and `run producer - - log` has diagnostics alone. A missing
 role has no grant or implicit fallback. A complete zero-byte input has a
 grant and immediately returns EOF on a positive read.
 
-The read-only [A5 record](https://github.com/Mega-DOS/MD-Design/blob/main/docs/specs/04-execution-abi.md#launch-record)
+The read-only [A5 record](https://github.com/Mega-DOS/Design/blob/main/docs/specs/04-execution-abi.md#launch-record)
 has a 48-byte header. At offset 32, read the grant count. Starting at 48,
 read that many entries of four little-endian 32-bit fields each. Each role
 appears at most once. Look up the local handle by role on every launch.
@@ -212,7 +212,7 @@ contains all three binary bytes. It stays incomplete because MIX exited 1.
 
 ### Which result can another tool use?
 
-Apply [the stream rules](https://github.com/Mega-DOS/MD-Design/blob/main/docs/specs/12-streams-and-pipes.md#independent-results)
+Apply [the stream rules](https://github.com/Mega-DOS/Design/blob/main/docs/specs/12-streams-and-pipes.md#independent-results)
 to each supplied destination separately. A complete result can be empty.
 
 | Observation | Output | Log |

@@ -1,7 +1,7 @@
 // hal/include/private/virt/firmware.h  |  Select the flattened device tree from UEFI.
 //
 // Match the two little-endian halves of the configuration GUID used
-// in the MD-Design UEFI experiment. See hal/docs/uefi.md.
+// in the Design UEFI experiment. See hal/docs/uefi.md.
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 

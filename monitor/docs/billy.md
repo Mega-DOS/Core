@@ -207,7 +207,7 @@ These runs used QEMU 10.0.12, `pc-q35-10.0`, TCG, one Nehalem x86-64
 CPU, 128 MiB RAM, Intel VT-d, OVMF, a disposable NVMe snapshot and
 serial only. QMP reported no disk reads during the exercise and no
 writes or discards. This covers the raw-address part of
-[07-AP](https://github.com/Mega-DOS/MD-Design/blob/5451a303d4868f66b2612000a5c56ba2c9e86317/docs/specs/07-microkernel-and-hal.md#acceptance-cases).
+[07-AP](https://github.com/Mega-DOS/Design/blob/5451a303d4868f66b2612000a5c56ba2c9e86317/docs/specs/07-microkernel-and-hal.md#acceptance-cases).
 A replacement kernel and booting an operator-built disk require separate
 demonstrations.
 

@@ -26,13 +26,17 @@
       "exam LENGTH 0",
       "exam NOTE 0",
       "help",
+      "map",
       "peek NOTE 4",
       "put NOTE 48454C4C4F",
       "put SOURCE 00 0D 0A 1A FF",
       "run COPY SOURCE DEST LOG",
       "run COUNT DEST LENGTH",
       "status",
-      "test fail"
+      "test conventional",
+      "test fail",
+      "test frames",
+      "test release"
     ],
     "refused": [
       "test FAIL",
@@ -76,6 +80,19 @@
       "display": [
         "help",
         "status"
+      ],
+      "reclaimed-ram": [
+        "map",
+        "status",
+        "test conventional",
+        "status",
+        "test frames",
+        "test frames",
+        "status",
+        "test release",
+        "test release",
+        "status",
+        "map"
       ]
     }
   }

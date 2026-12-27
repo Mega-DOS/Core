@@ -2,7 +2,7 @@
 
 *Co-authored by Mega-DOS contributors and OpenAI Codex.*
 
-[A4 of the execution ABI](https://github.com/Mega-DOS/MD-Design/blob/5a7abb44a58a19a755c9bf0dc9bc912613f1e160/docs/specs/04-execution-abi.md#a4--handoff-directory)
+[A4 of the execution ABI](https://github.com/Mega-DOS/Design/blob/5a7abb44a58a19a755c9bf0dc9bc912613f1e160/docs/specs/04-execution-abi.md#a4--handoff-directory)
 defines the proposed `MDBH` bytes shared by the disk loader, machine monitor
 and kernel. [The microkernel interface](../include/public/md/microkernel/handoff.h)
 takes the exact mapped byte span and its physical address separately. Supply
@@ -33,7 +33,7 @@ entries through the bounded accessors.
 
 The decoder checks locations and lengths. Interpretation of the platform
 description, module build identities and user recipes belongs to the
-pending [payload layouts](https://github.com/Mega-DOS/MD-Design/issues/13)
+pending [payload layouts](https://github.com/Mega-DOS/Design/issues/13)
 and their consumers. The boot loader and monitor still have to verify
 the actual loaded images against the stated identities and placement. The kernel must ensure
 that the decoded inventory agrees with live ownership before freeing
@@ -52,7 +52,7 @@ with a hole between two RAM banks. Mutations exercise truncation,
 unknown roles, nonzero reserved fields, table counts, missing startup
 components, map coverage, ownership, entry points and handoff ranges.
 
-The [A5 launch record](https://github.com/Mega-DOS/MD-Design/blob/5a7abb44a58a19a755c9bf0dc9bc912613f1e160/docs/specs/04-execution-abi.md#launch-record)
+The [A5 launch record](https://github.com/Mega-DOS/Design/blob/5a7abb44a58a19a755c9bf0dc9bc912613f1e160/docs/specs/04-execution-abi.md#launch-record)
 example has two grants and zero arguments. The companion validator checks
 the three possible standard stream roles and their proposed [interface
 views](GLOSSARY.md). Separate cases exercise length-prefixed UTF-8 arguments. The launch

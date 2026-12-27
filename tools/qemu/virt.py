@@ -1,7 +1,7 @@
 """tools/qemu/virt.py  |  Check two clean AArch64 boots through ArmVirt.
 
 The guest stops at a native PL011 checkpoint. The host must end QEMU.
-Adapted from MD-Design scripts/probe-uefi/run.py. See ../../docs/tools/README.md.
+Adapted from Design scripts/probe-uefi/run.py. See ../../docs/tools/README.md.
 
 Copyright (c) 2026 Mega-DOS contributors. Co-authored with OpenAI Codex.
 MIT, see LICENSE.

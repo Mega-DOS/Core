@@ -19,7 +19,7 @@ at 1 GiB. The following pages belong to the test. All are 4 KiB.
 | Virtual address | User access | Purpose |
 | --- | --- | --- |
 | `40001000` | Read and execute | Copy of the program, with its kernel alias write-protected |
-| `40003000` | Read | [MDLP record](https://github.com/Mega-DOS/MD-Design/blob/main/docs/specs/04-execution-abi.md#launch-record), 48 to 96 bytes with only explicitly granted streams |
+| `40003000` | Read | [MDLP record](https://github.com/Mega-DOS/Design/blob/main/docs/specs/04-execution-abi.md#launch-record), 48 to 96 bytes with only explicitly granted streams |
 | `40004000` | None | Unmapped guard |
 | `40005000` | Read and write | Stack growing down from `40006000` |
 

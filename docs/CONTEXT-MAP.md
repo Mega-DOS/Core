@@ -1,4 +1,6 @@
-# MD-Core ownership and reading map
+# Core ownership and reading map
+
+<a id="md-core-ownership-and-reading-map"></a>
 
 *Co-authored by Mega-DOS contributors and OpenAI Codex.*
 
@@ -11,7 +13,7 @@ documentation rules.
 ## Where code belongs
 
 Put behavior in the lowest layer that needs to understand it. The
-[six-layer model](https://github.com/Mega-DOS/MD-Design/blob/5451a303d4868f66b2612000a5c56ba2c9e86317/docs/specs/13-kernel-and-ports.md#where-behavior-belongs)
+[six-layer model](https://github.com/Mega-DOS/Design/blob/5451a303d4868f66b2612000a5c56ba2c9e86317/docs/specs/13-kernel-and-ports.md#where-behavior-belongs)
 describes responsibilities. Follow these links to the current implementation.
 
 | Owner | Responsibility | Current source and guide |
@@ -64,7 +66,7 @@ as a [disposable supervisor test](test/regression.md#trace-native-entry).
 
 The HAL, microkernel and developer monitor share privilege. The monitor
 must diagnose a failure before the first process starts and regain control
-with scheduling suspended. A later [Monitor job](https://github.com/Mega-DOS/MD-Design/blob/f95f8f6f67480f793eb14a4ecf22a69bf688efb8/research/executive-boundaries.md#a-job-for-the-monitor)
+with scheduling suspended. A later [Monitor job](https://github.com/Mega-DOS/Design/blob/f95f8f6f67480f793eb14a4ecf22a69bf688efb8/research/executive-boundaries.md#a-job-for-the-monitor)
 would need independent grants and a separate budget. The Executive will
 run its services as independently protected processes sharing a single
 job guarantee. Stage 0 already links the NVMe driver separately and

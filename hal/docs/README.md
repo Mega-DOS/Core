@@ -221,7 +221,7 @@ the entry against the actual array, independently of any earlier placement.
 The [build check](../../tools/build/build.py) includes the entire path from
 `enter` and separately reports `raw_handoff` with its return-address
 slot. It accepts only the exact four-instruction stub. The stack bound
-ends at the jump, as specified in [C6](https://github.com/Mega-DOS/MD-Design/blob/main/docs/specs/06-base-languages.md#c6--recursion-and-assembly).
+ends at the jump, as specified in [C6](https://github.com/Mega-DOS/Design/blob/main/docs/specs/06-base-languages.md#c6--recursion-and-assembly).
 
 ## Which video pages are safe?
 
@@ -448,7 +448,7 @@ are the target of this Stage 0 path. It serves the armed developer monitor.
 A general console driver for ordinary applications remains separate.
 
 For instruction details see the [Intel manuals](https://www.intel.com/content/www/us/en/developer/articles/technical/intel-sdm.html),
-volumes 2 and 3. The [serial experiment](https://github.com/Mega-DOS/MD-Design/blob/main/research/serial-break.md)
+volumes 2 and 3. The [serial experiment](https://github.com/Mega-DOS/Design/blob/main/research/serial-break.md)
 explains the Q35 observations behind this code.
 
 Next, [follow that byte into a command](../../monitor/docs/README.md).

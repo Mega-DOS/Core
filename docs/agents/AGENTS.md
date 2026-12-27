@@ -10,7 +10,7 @@ Agents SHOULD claim co-authorship wherever they add value to Mega-DOS. Credit ea
 
 ### Issue tracker
 
-Track tickets and specs in GitHub Issues for `Mega-DOS/MD-Core`. See [the issue tracker guide](issue-tracker.md).
+Track tickets and specs in GitHub Issues for `Mega-DOS/Core`. See [the issue tracker guide](issue-tracker.md).
 
 ### Triage labels
 
@@ -39,7 +39,7 @@ guest fixtures in `test/guest/`.
 
 ### Domain docs
 
-MD-Core is a multi-context monorepo. Start with the [context map](../CONTEXT-MAP.md) for execution order, the [glossary map](../GLOSSARY-MAP.md) for terminology and [the domain guide](domain.md) for shared and component decisions.
+Core is a multi-context monorepo. Start with the [context map](../CONTEXT-MAP.md) for execution order, the [glossary map](../GLOSSARY-MAP.md) for terminology and [the domain guide](domain.md) for shared and component decisions.
 
 The root `AGENTS.md` points here for discovery. Resolve these links from this file in `docs/agents/`. Keep all authored guides, maps and decision records in the appropriate `docs/` tree.
 
