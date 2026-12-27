@@ -209,8 +209,8 @@ This whole exercise stays at the prompt with scratch non-executable.
 
 The [two-console check](../../test/q35/monitor/check_billy.py) in `make billy` starts
 typing `ex` over COM1, submits the patch from the keyboard, then finishes
-`am 37d020` over COM1. Both consoles show the new byte. Compare
-`.build/patch-keyboard.png` and `.build/patch-serial.png`.
+`am 37d020` over COM1. Both consoles show the new byte. In the printed Q35 evidence directory, compare
+`scenarios/billy-patch/patch-keyboard.png` and `scenarios/billy-patch/patch-serial.png`.
 
 For a complete program with a visible result, try [Billy Gets the Computer](billy.md).
 

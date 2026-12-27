@@ -131,15 +131,14 @@ def check_trace(log, answer, requester, unit):
 
 
 def trace_options(trace, events):
-    # Leave the usual trace location available on failure, and ensure
-    # every assertion reads bytes written by the guest just launched.
-    trace.unlink(missing_ok=True)
+    if trace.exists() or trace.is_symlink():
+        raise FileExistsError(f"Trace already exists: {trace}")
     return ("-D", str(trace), *(arg for event in events for arg in ("-trace", event)))
 
 
 def check_dma(guest, base, vga, directory, scenario):
-    trace = directory / "dma.trace"
-    with scenario("dma-isolation"):
+    with scenario("dma-isolation") as output:
+        trace = output / "dma.trace"
         options = (*vga, *trace_options(trace, EVENTS))
         with guest(*base, extra=options) as port:
             ready = banner(port)
@@ -148,7 +147,7 @@ def check_dma(guest, base, vga, directory, scenario):
             check_status(port, ready, status, video_bytes(port))
             sid = nvme_requester(port)
             answer, unit = check_memory(port, status)
-            compare(port, directory / "dma.png", ready + "status\r\n" + status)
+            compare(port, output / "dma.png", ready + "status\r\n" + status)
             require(port.line(b"run DEMO") == b"RUN refused No such buffer\r\n*",
                     "DMA alone must never authorize a missing program")
         check_trace(trace.read_text(), answer, sid, unit)
@@ -160,8 +159,8 @@ def check_dma(guest, base, vga, directory, scenario):
         ("iommu-device-iotlb", "intel-iommu,device-iotlb=on", "VT-d routing", False),
         ("iommu-scalable-mode", "intel-iommu,x-scalable-mode=on", "VT-d capabilities", True),
     ):
-        trace = directory / f"{name}.trace"
-        with scenario(name):
+        with scenario(name) as output:
+            trace = output / f"{name}.trace"
             with guest(*base, extra=trace_options(trace, EVENTS), iommu=iommu) as port:
                 check_refusal(port, reason)
             events = trace.read_text()

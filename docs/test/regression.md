@@ -10,7 +10,10 @@ The [suite](../../test/q35/suite.py) announces each name before launch
 and marks it complete after its observations pass. The [required
 names](../../test/q35/coverage.py) are declared independently. The
 combined runner verifies completion again from the fresh guest report.
-Use the scenario name to find its launch and transcript in the log.
+Follow the [printed evidence path](../tools/qemu.md#read-the-results).
+For each Q35 pair, paths starting with `scenarios/` below are relative
+to that pair’s directory. Standalone suites also print their own
+directory. Interactive demonstrations keep their own output paths.
 
 The [shared refusal check](../../test/q35/startup/refusal.py) requires
 the expected STOP and reset without reaching a monitor prompt. CPU,
@@ -45,7 +48,7 @@ A page build alone cannot establish that a guest answered.
 `make native` runs the [MIX walkthrough](../../monitor/docs/program.md#keeping-diagnostics-separate)
 on the disposable guest. The [program checks](../../test/q35/execution/check_program_image.py)
 compare the two exported files byte for byte and save the verified console
-in `.build/diagnostics.png`. A short writer in either position exercises
+in `scenarios/native-execution/diagnostics.png`. A short writer in either position exercises
 `dump`. A separate producer ignores a failed diagnostic write and exits zero.
 
 To inspect the grants while the program is still running, the checks
@@ -63,7 +66,7 @@ the executables over COM1 and run two copies in succession before
 exporting either result. The host compares the source and both results
 with the original bytes.
 
-See `.build/completion.log` for the producer plans, launch replies and
+In the Q35 evidence directory, see `scenarios/program-streams/completion.log` for the producer plans, launch replies and
 byte comparisons. In the three-byte output, two-byte log case, expect
 `Diagnostics incomplete` followed by exit 0. The host saves `00 80 FF`,
 interrupts the diagnostic dump and retries it for `52 75`. A subsequent
@@ -80,7 +83,7 @@ takes the parsed route through the post-retirement publication check.
 
 `make native` runs a negative boot without NX and a VGA boot with process
 tests, two interruptions of an uploaded loop and driver teardown checks.
-See `.build/process.png` and `.build/read.png`. The [host](../../test/q35/storage/check_storage.py)
+See `scenarios/native-execution/process.png` and `scenarios/native-execution/read.png`. The [host](../../test/q35/storage/check_storage.py)
 compares every byte from `read 0`, `read 1`, `read 2048` and `read 135167` against
 the same in-memory disk used to start the guest. Each success transfers
 34 sectors of 512 bytes, covering the header, all 32 sectors of the
@@ -166,14 +169,14 @@ machines can agree on one address while the host tests exercise others.
 The [host check](../../test/q35/storage/check_dma.py) compares three observations.
 
 1. Read `status` over COM1 and compare the framebuffer with that transcript.
-   See `.build/dma.png`.
+   See `scenarios/dma-isolation/dma.png`.
 2. Through QMP, [find the remapper](../../test/q35/startup/check_guest.py) by its
    `intel_iommu` memory region. Derive the two offsets from its registers
    and compare all three numbers with the guest's report. Inspect the
    retired queue entries, both marker pages,
    the controller, the root table and invalidation results. The device
    must be offline with bus mastering off and translation still enabled.
-3. Open `.build/dma.trace` at `vtd_dmar_enable enable 1`. Earlier Identify
+3. Open `scenarios/dma-isolation/dma.trace` at `vtd_dmar_enable enable 1`. Earlier Identify
    commands belong to OVMF. Check which translations QEMU used, the
    three Identify commands, each fault and its acknowledgement, and the invalidation
    between the second and third commands. The parser expects the pinned
@@ -197,7 +200,7 @@ data, writes or discards.
 
 `make test` removes COM1 twice. With VGA, the [pixel check](../../test/q35/monitor/check_screen.py)
 requires the complete missing-console message on the dark red screen
-in `.build/no-serial.png`. Without VGA, the CPU must still stop. Both
+in `scenarios/no-com1-vga/no-serial.png`. Without VGA, the CPU must still stop. Both
 tests check for a masked halt in the actual EFI image through QMP and
 reject a reset, timeout or firmware wait.
 
@@ -283,8 +286,8 @@ delivers presses and releases. The guest must handle the resulting
 select the right line buffer, erase the `x` and paint the `p`.
 
 `make test` runs the [keyboard checks](../../test/q35/monitor/check_keyboard.py)
-without opening a window. Look at `.build/case-draft.png` for `HeLp`.
-Compare `.build/typo.png` and `.build/edited.png`
+without opening a window. Look at `scenarios/keyboard-manual/case-draft.png` for `HeLp`.
+Compare `scenarios/keyboard-manual/typo.png` and `scenarios/keyboard-manual/edited.png`
 to see the change before Return. The test waits for the expected pixels
 because an unfinished line produces no serial reply. See `draft-scroll.png`
 for the local draft after `map` and `shared-replies.png` for the reverse
@@ -304,8 +307,8 @@ bytes and try an expired ID after reusing its name and storage.
 
 `make test` [operates the buffers](../../test/q35/monitor/check_buffers.py) from the keyboard
 and COM1. `make regression` repeats the exercise with both OVMF pairs.
-Look for the `CASE` lines in `.build/regression/q35.log` and
-`.build/regression/q35-utm.log`. The screen capture is `.build/buffers.png`.
+Look for the `CASE` lines in `.build/regression/<run>/q35/console.log` and
+`.build/regression/<run>/q35-utm/console.log`. The screen capture is `scenarios/named-buffers/buffers.png`.
 
 | Input | Observation |
 | --- | --- |
@@ -326,9 +329,9 @@ without the i8042 controller and verifies an empty inventory, the full
 ### How to check `exam`
 
 The buffer boot also compares [`exam`](../../monitor/docs/operator.md#examine-memory)
-with known bytes and saves `.build/exam-scratch.png`. It checks the final
+with known bytes and saves `scenarios/named-buffers/exam-scratch.png`. It checks the final
 scratch byte and both invalid neighboring addresses. The [artifact
-boot](../../test/q35/monitor/check_artifacts.py) saves `.build/exam.png` after displaying
+boot](../../test/q35/monitor/check_artifacts.py) saves `scenarios/com1-artifacts/exam.png` after displaying
 a page crossing, an interrupted prefix and the boot image. Both compare
 the text on COM1 and the actual framebuffer. Look for the literal star
 in `exam ALL 2A` and the separate prompt after the last row.
@@ -339,7 +342,7 @@ Run `make recovery` for just the connection recovery scenario. The [test](../../
 cuts an upload after five bytes, damages a frame delimiter, sends a wrong
 checksum and attempts ten bytes into nine. It also submits a bad first
 byte on a replacement link. Every failed upload must remain incomplete.
-Compare `.build/interrupted.png` with `.build/recovery.png`. The host
+Compare `scenarios/com1-recovery/interrupted.png` with `scenarios/com1-recovery/recovery.png`. The host
 checks scratch memory before and after the same `poke` on either side of
 recovery. It also checks a payload containing all 256 values in RAM.
 
@@ -374,7 +377,7 @@ loads the same EFI file the disk builder received, then compares its bytes
 with a fresh export. It also checks literal control bytes, zero length,
 excess capacity requests, a skipped index and a swap of two blocks whose
 individual checksums still match. Two [pixel checks](../../test/q35/monitor/check_screen.py)
-save `.build/round-trip.png` and `.build/artifacts.png`.
+save `scenarios/com1-artifacts/round-trip.png` and `scenarios/com1-artifacts/artifacts.png`.
 
 Follow [`file_command`](../../monitor/tools/artifacts.py) from the [operator example](../../monitor/docs/operator.md#transfer-host-files).
 The host checks the name and handles paths itself. Its largest input is

@@ -7,6 +7,7 @@ MIT, see LICENSE.
 """
 
 from hashlib import sha256
+import json
 
 from test.virt.checkpoint import SUCCESS, REFUSAL, report
 from tools.build.disk import disk_image
@@ -41,10 +42,19 @@ def run(port, args, boot):
         evidence(args.record, inputs, [])
         for name in (SCENARIOS[2:] if negative else SCENARIOS[:2]):
             print(f"Arm scenario {name} starting", flush=True)
-            serial, mtree = boot(*engine, disk, args.timeout, terminals=(SUCCESS, REFUSAL))
+            folder = None
+            if args.evidence_dir:
+                folder = args.evidence_dir.resolve() / name
+                folder.mkdir()
+            serial, mtree = boot(*engine, disk, args.timeout, terminals=(SUCCESS, REFUSAL),
+                                 evidence_dir=folder)
             serial = report(serial, negative, mtree=mtree)
             print(f"Arm scenario {name} passed", flush=True)
             boots.append((serial.decode("ascii"), mtree))
+            if folder:
+                observation = dict(scenario=name, marker=serial.decode("ascii"), machine_map=mtree,
+                                   efi_sha256=sha256(data).hexdigest(), disk_sha256=sha256(disk).hexdigest())
+                (folder / "checkpoint.json").write_text(json.dumps(observation, indent=2) + "\n")
     # Keep evidence paired until serialization. All runner reports expose
     # ordered markers, but only successful Arm boots have a matching map.
     markers = [serial for serial, _ in boots]

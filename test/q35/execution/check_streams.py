@@ -6,6 +6,7 @@ on the host independently of the program. See docs/test/guest-programs.md.
 Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """
 
+from hashlib import sha256
 import re
 import time
 
@@ -22,10 +23,12 @@ def command(port, line, expected="OK"):
     return reply
 
 
-def install(port, path, name):
+def install(port, path, name, program_hashes):
     image = path.read_bytes()
     command(port, f"create {name} {len(image)}")
     upload(port, name, image)
+    program_hashes[path.name] = sha256(image).hexdigest()
+    return image
 
 
 def check_result(port, name, data, complete, interrupt=False):
@@ -202,7 +205,7 @@ def check_parked(port, program, output, log):
         command(port, f"exam {name} 0", examination(0, prefix) if prefix else "Outside buffer length")
 
 
-def check_lifetime(port, directory):
+def check_lifetime(port, directory, pause):
     from tools.build.program import executable
     memory = image_memory(port)
     data = b"ABCDEFGHIJKLMNOPQRSTUVWX"
@@ -235,7 +238,7 @@ def check_lifetime(port, directory):
             check_bytes(port, "BIN", data.lower())
             check_bytes(port, "LOG", log, capacity == 2)
         check_bytes(port, "SRC", data)
-        check_bytes(port, "PAUSE", (directory / "pause.exe").read_bytes())
+        check_bytes(port, "PAUSE", pause)
         command(port, "cont", "No suspended process")
         for name in ("BIN", "LOG"):
             command(port, "drop " + name)
@@ -345,16 +348,16 @@ def check_copy_break(port):
     command(port, "drop SRC")
 
 
-def check_streams(port, directory):
+def check_streams(port, directory, build_output, program_hashes):
     banner(port)
-    install(port, directory / "producer.exe", "PRODUCER")
-    install(port, directory / "count.exe", "COUNT")
+    install(port, build_output / "producer.exe", "PRODUCER", program_hashes)
+    install(port, build_output / "count.exe", "COUNT", program_hashes)
     check_input(port)
     check_producer(port, directory)
-    install(port, directory / "probe.exe", "PROBE")
+    install(port, build_output / "probe.exe", "PROBE", program_hashes)
     check_rights(port)
-    install(port, directory / "copy.exe", "COPY")
+    install(port, build_output / "copy.exe", "COPY", program_hashes)
     check_copy(port)
     check_copy_break(port)
-    install(port, directory / "pause.exe", "PAUSE")
-    check_lifetime(port, directory)
+    pause = install(port, build_output / "pause.exe", "PAUSE", program_hashes)
+    check_lifetime(port, directory, pause)

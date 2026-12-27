@@ -13,23 +13,23 @@ from test.q35.storage.check_storage import check_driver, check_mismatch, check_r
 from tools.console.screen import capture, save_screen
 
 
-def check_native(guest, base, vga, directory, scenario):
-    with scenario("program-streams"), guest(*base, extra=vga) as port:
-        check_streams(port, directory)
+def check_native(guest, base, vga, directory, scenario, *, build_output, program_hashes):
+    with scenario("program-streams") as output, guest(*base, extra=vga) as port:
+        check_streams(port, output, build_output, program_hashes)
     check_cpus(guest, base, vga, directory, scenario)
-    with scenario("native-execution"), guest(*base, extra=vga) as port:
+    with scenario("native-execution") as output, guest(*base, extra=vga) as port:
         check_process(port)
         check_timer(port)
         check_program_image(port)
         check_exit(port)
         check_output(port)
-        check_diagnostics(port, directory)
+        check_diagnostics(port, output)
         check_control(port)
         check_unsafe(port)
         check_driver(port)
-        save_screen(directory / "process.png", *capture(port))
+        save_screen(output / "process.png", *capture(port))
         check_read(port, base[-1])
-        save_screen(directory / "read.png", *capture(port))
+        save_screen(output / "read.png", *capture(port))
         check_mismatch(port, base[-1], "disk-guid")
     # QEMU unlinks its temporary snapshot after the first backing change.
     # Give each replacement a fresh overlay and a live boot identity.

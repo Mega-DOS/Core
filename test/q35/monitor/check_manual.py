@@ -44,8 +44,8 @@ PROGRAMS = (
 )
 
 
-def program_inventory():
-    rows = [(name, (BUILD / (name.lower() + ".exe")).stat().st_size, 4096, "COMPLETE")
+def program_inventory(build_output):
+    rows = [(name, (build_output / (name.lower() + ".exe")).stat().st_size, 4096, "COMPLETE")
             for name in ("COPY", "COUNT")]
     rows.extend((name, length, capacity, "COMPLETE") for name, length, capacity in
                 (("SOURCE", 5, 5), ("DEST", 5, 5), ("LOG", 0, 32), ("LENGTH", 1, 8)))
@@ -66,15 +66,18 @@ def examples():
     return dict(accepted=accepted, refused=refused, lessons=lessons)
 
 
-def check_manual(port):
+def check_manual(port, build_output):
     for keyboard in (True, False):
         for line, expected in QUICK_START + PROGRAMS:
             if expected is None and line == "buffers":
-                expected = program_inventory()
+                expected = program_inventory(build_output)
             if line.startswith(":load "):
                 _, name, filename = line.split()
-                size = (BUILD / filename.split("/")[-1]).stat().st_size
-                expected = f"Loaded {size} bytes into {name}"
+                built = build_output / filename.split("/")[-1]
+                # Check the published alias, then replay the same host
+                # command a reader types from the checkout root.
+                require((BUILD / built.name).samefile(built), f"Wrong program at {filename}")
+                expected = f"Loaded {built.stat().st_size} bytes into {name}"
                 reply = port.operator(line)
             elif keyboard:
                 type_keys(port, line + "\r")

@@ -295,8 +295,8 @@ def demonstrate(port, directory, *, patch):
 def check_billy(guest, base, vga, directory, scenario):
     with scenario("billy-place"), guest(*base, extra=vga) as port:
         check_placement(port)
-    with scenario("billy-patch"), guest(*base, extra=vga) as port:
-        check_patch(port, directory)
+    with scenario("billy-patch") as output, guest(*base, extra=vga) as port:
+        check_patch(port, output)
     with scenario("go"), guest(*base) as port:
         check_go(port)
     with scenario("go-suspended"), guest(*base, extra=vga) as port:
@@ -313,5 +313,5 @@ def check_billy(guest, base, vga, directory, scenario):
         with scenario(name), guest(*base) as port:
             check_bad_go(port, line)
     for name, patch in (("billy-auto", False), ("billy-patched", True)):
-        with scenario(name), guest(*base) as port:
-            demonstrate(port, directory, patch=patch)
+        with scenario(name) as output, guest(*base) as port:
+            demonstrate(port, output, patch=patch)

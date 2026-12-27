@@ -27,8 +27,8 @@ def check_pci_refusals(guest, base, directory, scenario):
         ("pci-nvme-extra-decoder", ("-global", "nvme.cmb_size_mb=1"), {},
          "cmb_size_mb = 1", 1, "NVMe BAR type"),
     ):
-        trace = directory / f"{name}.trace"
-        with scenario(name):
+        with scenario(name) as output:
+            trace = output / f"{name}.trace"
             extra = (*arguments, *trace_options(trace, EVENTS))
             with guest(*base, extra=extra, **options) as port:
                 tree = port.hmp("info qtree")
@@ -72,5 +72,5 @@ def check_serial_firmware(guest, base, scenario):
 
 def check_missing_console(guest, base, image, vga, directory, scenario):
     for name, options in (("no-com1-vga", vga), ("no-com1-headless", ())):
-        with scenario(name), guest(*base, extra=options, serial_present=False) as port:
-            check_no_serial(port, image, directory / "no-serial.png" if options else None)
+        with scenario(name) as output, guest(*base, extra=options, serial_present=False) as port:
+            check_no_serial(port, image, output / "no-serial.png" if options else None)

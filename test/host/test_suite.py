@@ -1,7 +1,7 @@
 """test/host/test_suite.py  |  Require Q35 coverage earned on the current run.
 
 Check an incomplete suite, isolated group omissions and the removal of
-stale trace bytes before launch. See docs/test/regression.md.
+preservation of prior trace bytes before launch. See docs/test/regression.md.
 
 Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """
@@ -9,7 +9,10 @@ Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 from contextlib import redirect_stdout
 from io import StringIO
 import json
+import os
 from pathlib import Path
+import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -32,7 +35,7 @@ class Coverage(unittest.TestCase):
         for group, checker, required in (("billy", "check_billy", BILLY),
                                          ("native", "check_native", NATIVE),
                                          ("dma", "check_dma", DMA)):
-            def fake(guest, base, vga, directory, scenario):
+            def fake(guest, base, vga, directory, scenario, **options):
                 for name in required[1:]:
                     with scenario(name):
                         pass
@@ -41,26 +44,66 @@ class Coverage(unittest.TestCase):
                 with redirect_stdout(StringIO()), self.assertRaisesRegex(RuntimeError, required[0]):
                     suite.run(None, (), None, (), None, {}, group, None)
 
-    def test_failed_current_run_replaces_old_success_record(self):
-        def fail(guest, base, vga, directory, scenario):
-            with scenario("billy-place"):
-                raise RuntimeError("fixture failed")
+    def test_interrupted_scenario_preserves_its_own_partial_evidence(self):
+        def stop(guest, base, vga, directory, scenario):
+            for name in ("billy-place", "billy-patch"):
+                with scenario(name) as output:
+                    (output / "capture.txt").write_text(name)
+                    if name == "billy-patch":
+                        raise KeyboardInterrupt()
 
         with TemporaryDirectory() as directory:
-            proof = Path(directory) / "q35.json"
-            proof.write_text(json.dumps({"scenarios": REQUIRED, "markers": ["old serial", "old vga"]}))
-            with patch.object(suite, "check_billy", fail), redirect_stdout(StringIO()):
-                with self.assertRaisesRegex(RuntimeError, "billy-place: fixture failed"):
-                    suite.run(None, (), None, (), None, {}, "full", proof)
-            self.assertEqual(json.loads(proof.read_text()), {"scenarios": [], "markers": []})
+            root = Path(directory)
+            output = root / "q35"
+            output.mkdir()
+            proof = root / "boot.json"
+            with patch.object(suite, "check_billy", stop), redirect_stdout(StringIO()):
+                with self.assertRaises(KeyboardInterrupt):
+                    suite.run(None, (), None, (), root, {"code_sha256": "fixture"}, "full", proof,
+                              evidence_dir=output)
+            self.assertEqual(json.loads(proof.read_text()),
+                             {"scenarios": [], "markers": [], "code_sha256": "fixture"})
+            for name, outcome in (("billy-place", "passed"), ("billy-patch", "interrupted")):
+                path = output / "scenarios" / name
+                self.assertEqual((path / "capture.txt").read_text(), name)
+                self.assertEqual(json.loads((path / "start.json").read_text())["scenario"], name)
+                self.assertEqual(json.loads((path / "result.json").read_text())["outcome"], outcome)
 
-    def test_trace_options_remove_the_previous_guest_output(self):
+    def test_cli_refuses_stale_success_and_existing_scenarios(self):
+        with TemporaryDirectory() as directory:
+            output = Path(directory)
+            proof = output / "boot.json"
+            stale = b'{"scenarios":["old"],"markers":["old"]}\n'
+            proof.write_bytes(stale)
+            args = [sys.executable, "-B", "tools/qemu/q35.py", "--test",
+                    "--evidence-dir", str(output)]
+            env = dict(os.environ, PYTHONPATH=".")
+            result = subprocess.run([*args, "--record", str(proof)], env=env,
+                                    capture_output=True, text=True, timeout=5)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Report already exists", result.stderr)
+            self.assertEqual(proof.read_bytes(), stale)
+            self.assertFalse((output / "scenarios").exists())
+
+            scenarios = output / "scenarios"
+            scenarios.mkdir()
+            sentinel = scenarios / "prior-capture.txt"
+            sentinel.write_bytes(b"prior capture")
+            result = subprocess.run(args, env=env, capture_output=True, text=True, timeout=5)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Scenario evidence already exists", result.stderr)
+            self.assertEqual(sentinel.read_bytes(), b"prior capture")
+
+    def test_trace_options_preserve_previous_guest_output(self):
         with TemporaryDirectory() as directory:
             trace = Path(directory) / "guest.trace"
             trace.write_text("pci_nvme_identify_ctrl\n")
-            self.assertEqual(trace_options(trace, ("pci_nvme_identify_ctrl",)),
-                             ("-D", str(trace), "-trace", "pci_nvme_identify_ctrl"))
-            self.assertFalse(trace.exists())
+            with self.assertRaises(FileExistsError):
+                trace_options(trace, ("pci_nvme_identify_ctrl",))
+            self.assertEqual(trace.read_text(), "pci_nvme_identify_ctrl\n")
+            current = trace.with_name("current.trace")
+            self.assertEqual(trace_options(current, ("pci_nvme_identify_ctrl",)),
+                             ("-D", str(current), "-trace", "pci_nvme_identify_ctrl"))
 
 
 if __name__ == "__main__":

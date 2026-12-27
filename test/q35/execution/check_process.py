@@ -55,8 +55,8 @@ def check_cpus(guest, base, vga, directory, scenario):
                 ("sse2", "CPU features unavailable"))
     for feature, reason in profiles:
         cpu = f"Nehalem,-{feature}"
-        trace = directory / f"cpu-{cpu.replace(',', '-')}.trace"
-        with scenario(f"cpu-no-{feature}"):
+        with scenario(f"cpu-no-{feature}") as output:
+            trace = output / f"cpu-{cpu.replace(',', '-')}.trace"
             extra = ("-cpu", cpu, *trace_options(trace, EVENTS))
             with guest(*base, extra=extra) as port:
                 check_refusal(port, reason)

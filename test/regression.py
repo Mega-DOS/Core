@@ -32,8 +32,8 @@ PYTHON = [sys.executable, "-Bum"]
 INPUTS = ("qemu", "resources", "code", "vars")
 
 
-def save(board, record, outcome):
-    path = REPORTS / f"{board}.json"
+def save(folder, record, outcome):
+    path = folder / "report.json"
     path.write_text(json.dumps(dict(record, outcome=outcome), indent=2) + "\n")
 
 
@@ -115,7 +115,7 @@ def pc_evidence(record, expected):
     return record["efi_sha256"], record["disk_sha256"]
 
 
-def run_guest(port, args, record, log, name, pair):
+def run_guest(port, args, record, log, name, pair, folder, build):
     arch, board = port.cpu.arch, port.platform
     env = dict(os.environ, ARCH=arch, PLATFORM=board)
     arm = board == "virt"
@@ -126,7 +126,7 @@ def run_guest(port, args, record, log, name, pair):
         execute([*command, *private], env, log, args.timeout)
 
     # Both Q35 runs consume the same build directory, without rebuilding.
-    if name != "q35-utm":
+    if build:
         run(PYTHON + ["tools.build.build"] + (["--negative"] if arm else []))
         if not arm:
             run(PYTHON + ["tools.build.build_programs"])
@@ -144,9 +144,10 @@ def run_guest(port, args, record, log, name, pair):
                       [port.cpu.compiler()[0], "--version"], text=True, timeout=10).splitlines()[0])
     # Preserve input identities on failure. Each runner adds its checked
     # serial bytes only after the last guest has finished successfully.
-    with tempfile.TemporaryDirectory(dir=REPORTS) as folder:
-        proof = Path(folder) / "boot.json"
-        env["TMPDIR"] = folder
+    command.extend(["--evidence-dir", str(folder)])
+    with tempfile.TemporaryDirectory() as scratch:
+        proof = Path(scratch) / "boot.json"
+        env["TMPDIR"] = scratch
         try:
             run(command, "--record", str(proof))
         finally:
@@ -168,6 +169,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--virt-timeout", default="30", help="seconds per Arm boot")
     parser.add_argument("--arm-first", action="store_true")
+    parser.add_argument("--utm-first", action="store_true", help="reverse the two Q35 firmware pairs")
     parser.add_argument("--timeout", type=int, default=600, help="seconds per command")
     for port in (PC, ARM):
         for key in INPUTS:
@@ -185,35 +187,52 @@ def main():
     signal.signal(signal.SIGTERM, interrupted)
     os.chdir(ROOT)
     REPORTS.mkdir(parents=True, exist_ok=True)
-    targets = ("virt", *PAIRS) if args.arm_first else (*PAIRS, "virt")
-    for name in targets:
-        save(name, {}, "pending")
-        (REPORTS / f"{name}.log").write_text("")
+    run = Path(tempfile.mkdtemp(prefix="run-", dir=REPORTS))
+    print("Evidence", run.relative_to(ROOT), flush=True)
+    # Archives can run the suite too, without borrowing a nearby repository's revision.
+    revision = None
+    if (ROOT / ".git").exists():
+        revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+    order = tuple(reversed(PAIRS)) if args.utm_first else tuple(PAIRS)
+    targets = ("virt", *order) if args.arm_first else (*order, "virt")
+    records = {}
+    for name in ("host", *targets):
+        folder = run / name
+        folder.mkdir()
+        record = records[name] = dict(revision=revision, run=run.name, target=name)
+        if name != "host":
+            port = ARM if name == "virt" else PC
+            record.update(arch=port.cpu.arch, board=port.platform,
+                          console=["PL011"] if port == ARM else ["serial", "vga"],
+                          **asdict(MACHINES[port.platform]))
+        save(folder, record, "pending")
+        (folder / "console.log").touch(exist_ok=False)
+
     report_name = "host"
-    record = {}
     try:
-        with (REPORTS / "host.log").open("w") as log:
-            execute(["make", "test-host"], os.environ, log, args.timeout)
-        print("host passed")
         manifest = json.loads((ROOT / "tools/qemu/ovmf.json").read_text())
         pairs = {}
+        # Neither CPU may boot until both complete OVMF fixtures match.
+        for report_name in order:
+            pairs[report_name] = firmware(args, report_name)
+            verify_pair(pairs[report_name], manifest[report_name])
+        report_name = "host"
+        command = ["make", "test-host"]
+        records["host"]["commands"] = [command]
+        with (run / "host/console.log").open("w") as log:
+            execute(command, os.environ, log, args.timeout)
+        save(run / "host", records["host"], "passed")
+        print("host passed")
         baseline = None
-        for target in targets:
-            if target == "q35":
-                # Fail a missing second pair before launching the first PC.
-                for pair_name in PAIRS:
-                    report_name = pair_name
-                    record = {}
-                    pairs[pair_name] = firmware(args, pair_name)
-                    verify_pair(pairs[pair_name], manifest[pair_name])
-            report_name = target
+        for report_name in targets:
             port = ARM if report_name == "virt" else PC
-            record = dict(arch=port.cpu.arch, board=port.platform, target=report_name,
-                          **asdict(MACHINES[port.platform]))
-            print(f"{report_name} booting")
-            with (REPORTS / f"{report_name}.log").open("w") as log:
+            record = records[report_name]
+            folder = run / report_name
+            print(f"{report_name} booting", flush=True)
+            with (folder / "console.log").open("w") as log:
                 try:
-                    run_guest(port, args, record, log, report_name, pairs.get(report_name))
+                    run_guest(port, args, record, log, report_name, pairs.get(report_name),
+                              folder, port == ARM or baseline is None)
                 finally:
                     if report_name in PAIRS:
                         verify_pair(pairs[report_name], manifest[report_name])
@@ -223,13 +242,16 @@ def main():
                 if baseline is not None and identity != baseline:
                     raise ValueError("Q35 EFI or disk changed between firmware pairs")
                 baseline = identity
-            save(report_name, record, "passed")
+            save(folder, record, "passed")
             lines = record["markers"][0].strip().splitlines()
             print(f"{report_name} passed", lines[0 if report_name in PAIRS else -1],
-                  f"(.build/regression/{report_name}.json)")
+                  (folder / "report.json").relative_to(ROOT))
     except (OSError, ValueError, TypeError, KeyError, IndexError, RuntimeError,
             subprocess.SubprocessError, KeyboardInterrupt) as error:
-        output = (REPORTS / f"{report_name}.log").read_text(errors="replace")
+        folder = run / report_name
+        record = records[report_name]
+        transcript = folder / "console.log"
+        output = transcript.read_text(errors="replace")
         tail = output[-1200:]
         # This identifies the last attempted launch even if its process
         # group was killed. A log line can never establish success.
@@ -241,9 +263,8 @@ def main():
         if scenarios:
             record["last_scenario"] = scenarios[-1]
             tail = f"Last scenario {scenarios[-1]}\n{tail}"
-        if report_name != "host":
-            save(report_name, dict(record, error=f"{error}\n{tail}".rstrip()), "failed")
-        raise SystemExit(f"{tail}\n{report_name} failed: {error} (see .build/regression/{report_name}.log)")
+        save(folder, dict(record, error=f"{error}\n{tail}".rstrip()), "failed")
+        raise SystemExit(f"{tail}\n{report_name} failed: {error} (see {transcript.relative_to(ROOT)})")
 
 
 if __name__ == "__main__":

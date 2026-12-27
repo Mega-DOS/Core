@@ -58,10 +58,10 @@ def qemu_memory_map(control, deadline):
             raise TimeoutError("Timed out waiting for QEMU memory map") from error
 
 
-def observe(command, work, timeout, *, terminals):
+def observe(command, work, timeout, *, terminals, evidence_dir=None):
     # Capture only PL011. A message from QEMU on stdout or stderr is
     # never guest evidence. Each invocation has a fresh working directory.
-    log = work / "serial.log"
+    log = (evidence_dir or work) / "serial.log"
     log.touch(exist_ok=False)
 
     def read():
@@ -111,24 +111,25 @@ def observe(command, work, timeout, *, terminals):
     return read(), mtree
 
 
-def boot(qemu, resources, code, variables, disk, timeout, *, terminals):
+def boot(qemu, resources, code, variables, disk, timeout, *, terminals, evidence_dir=None):
     with tempfile.TemporaryDirectory() as folder:
         work = Path(folder)
         (work / "disk.raw").write_bytes(disk)
         fmt = flash(work, code, variables)
         command = [str(qemu), *MACHINES["virt"].arguments(),
-                   "-serial", "file:serial.log",
+                   "-serial", "file:" + str(evidence_dir / "serial.log" if evidence_dir else "serial.log"),
                    "-drive", "if=pflash,format=raw,readonly=on,unit=0,file=code.fd",
                    "-drive", f"if=pflash,format={fmt},unit=1,file=vars.fd",
                    "-drive", "if=none,id=d,file=disk.raw,format=raw,snapshot=on",
                    "-device", "nvme,serial=MD0001,bus=pcie.0,addr=0x1,drive=d,bootindex=1"]
         if resources:
             command.extend(["-L", str(resources.resolve())])
-        return observe(command, work, timeout, terminals=terminals)
+        return observe(command, work, timeout, terminals=terminals, evidence_dir=evidence_dir)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--evidence-dir", type=Path)
     parser.add_argument("--record", type=Path, help="write checked PL011 and QEMU memory map evidence")
     parser.add_argument("--qemu")
     parser.add_argument("--code", type=Path)
@@ -139,6 +140,8 @@ def main():
     args = parser.parse_args()
     if not math.isfinite(args.timeout) or args.timeout <= 0:
         parser.error("--timeout requires a finite positive number of seconds")
+    if args.record and args.record.exists():
+        parser.error("Use a fresh record path")
     port = selected()
     if (port.cpu.arch, port.platform) != ("aarch64", "virt"):
         parser.error("Arm checkpoint requires ARCH=aarch64 PLATFORM=virt")

@@ -29,10 +29,10 @@ class Regression(unittest.TestCase):
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name).resolve()
-        self.reports = self.root / ".build/regression"
-        self.reports.mkdir(parents=True)
+        self.history = self.root / ".build/regression"
+        self.history.mkdir(parents=True)
         for board in ("q35", "q35-utm", "virt"):
-            (self.reports / f"{board}.json").write_text('{"outcome":"passed"}')
+            (self.history / f"{board}.json").write_text('{"outcome":"passed"}')
         for name in ("tools", "test", "monitor/tools"):
             shutil.copytree(ROOT / name, self.root / name)
         (self.root / "Makefile").write_text("test-host:\n\t@echo host fixture\n")
@@ -49,14 +49,19 @@ class Regression(unittest.TestCase):
         self.engine.chmod(0o700)
 
     def boot(self, *args):
+        before = set(self.history.iterdir())
         result = subprocess.run([sys.executable, "-Bm", "test.regression", *args],
                                 env={k: v for k, v in os.environ.items() if k != "PYTHONPATH"},
                                 cwd=self.root, capture_output=True, text=True, timeout=12)
+        created = set(self.history.iterdir()) - before
+        self.assertEqual(len(created), 1, result.stdout + result.stderr)
+        self.reports = created.pop()
+        self.assertIn(str(self.reports.relative_to(self.root)), result.stdout + result.stderr)
         self.assertNotEqual(result.returncode, 0)
         return result.stdout + result.stderr
 
     def outcome(self, board):
-        return json.loads((self.reports / f"{board}.json").read_text())["outcome"]
+        return json.loads((self.reports / board / "report.json").read_text())["outcome"]
 
     def boot_arm(self, script, *, timeout=None):
         for name in ("checkpoint.efi", "invalid.efi"):
@@ -65,7 +70,7 @@ class Regression(unittest.TestCase):
                                'if [ "$1" = --version ]; then echo "QEMU emulator version fixture"; exit; fi\n'
                                + script)
         limit = ("--timeout", timeout) if timeout else ("--virt-timeout", "0.3")
-        return self.boot("--arm-first", "--virt-qemu", str(self.engine),
+        return self.boot(*self.pc_inputs(), "--arm-first", "--virt-qemu", str(self.engine),
                          "--virt-code", "Makefile", "--virt-vars", "Makefile", *limit)
 
     def test_wrong_machine_never_reaches_emulator(self):
@@ -99,8 +104,7 @@ Path(sys.argv[sys.argv.index('--record') + 1]).write_text(json.dumps({proof!r}))
 """)
             return self.boot_arm("exit 0")
 
-        # The disposable checkout only has Arm inputs. The successful Arm
-        # case advances to Q35 and then fails for missing PC firmware.
+        # The synthetic Arm report advances to the deliberately failing PC.
         error = run_proof(proof)
         self.assertEqual(self.outcome("virt"), "passed", error)
         self.assertIn("q35 failed", error)
@@ -128,8 +132,9 @@ Path(sys.argv[sys.argv.index('--record') + 1]).write_text(json.dumps({proof!r}))
     def test_missed_marker_retains_the_failing_guest_inputs(self):
         pack_into("<H", self.image, 0x84, 0xaa64)
         self.boot_arm("exit 0")
-        details = json.loads((self.reports / "virt.json").read_text())
+        details = json.loads((self.reports / "virt/report.json").read_text())
         self.assertEqual(details["outcome"], "failed")
+        self.assertTrue((self.reports / "virt/checkpoint-1/serial.log").is_file())
         self.assertIn("QEMU exited", details["error"])
         self.assertEqual(details["machine"].split(",")[0], "virt-10.0")
         self.assertEqual(details["code"], str(self.root / "Makefile"))
@@ -186,7 +191,7 @@ os.kill(os.getpid(), signal.SIGKILL)
                 manifest[name][field + "_sha256"] = sha256(data).hexdigest()
         path.write_text(json.dumps(manifest))
         pc = self.root / ".build/x86_64-q35"
-        pc.mkdir()
+        pc.mkdir(exist_ok=True)
         (pc / "monitor.efi").write_bytes(self.image)
         return ["--q35-qemu", str(self.engine), "--q35-code", "pccode", "--q35-vars", "pcvars",
                 "--utm-code", "utmcode", "--utm-vars", "utmvars"]
@@ -274,6 +279,39 @@ exec sleep 10
         self.assertEqual(self.outcome("q35-utm"), "failed")
         self.assertEqual(self.outcome("virt"), "pending")
 
+    def test_reverse_pairs_and_preserve_old_runs(self):
+        args = self.pc_inputs()
+        self.write_boot_report()
+        inputs = [self.root / p for p in ("pcvars", "utmvars", "pccode", "utmcode")]
+        inputs.extend([self.history / "q35.json", self.root / ".build/dma.trace"])
+        inputs[-1].write_bytes(b"local experiment")
+        before = {p: p.read_bytes() for p in inputs}
+        self.boot(*args)
+        first = self.reports
+        self.assertEqual(self.outcome("q35"), "passed")
+        before.update({p: p.read_bytes() for p in first.rglob("*") if p.is_file()})
+        error = self.boot(*args, "--utm-first")
+        self.assertIn("disk changed between firmware pairs", error)
+        self.assertNotEqual(self.reports, first)
+        self.assertEqual(self.outcome("q35-utm"), "passed")
+        self.assertEqual(self.outcome("q35"), "failed")
+        for p, expected in before.items():
+            self.assertEqual(p.read_bytes(), expected, p)
+
+    def test_interrupted_runner_retains_partial_evidence(self):
+        args = self.pc_inputs()
+        (self.root / "tools/qemu/q35.py").write_text("""
+from pathlib import Path
+import sys, time
+out = Path(sys.argv[sys.argv.index("--evidence-dir") + 1])
+(out / "partial.trace").write_bytes(b"partial")
+time.sleep(20)
+""")
+        self.assertIn("timed out", self.boot(*args, "--timeout", "1"))
+        self.assertEqual(self.outcome("q35"), "failed")
+        self.assertEqual((self.reports / "q35/partial.trace").read_bytes(), b"partial")
+        self.assertIn("commands", json.loads((self.reports / "q35/report.json").read_text()))
+
     def test_missing_scenario_cannot_borrow_an_old_report(self):
         args = self.pc_inputs()
         self.write_boot_report()
@@ -316,7 +354,7 @@ Path(sys.argv[sys.argv.index("--record")+1]).write_text(json.dumps(proof))
                 self.assertIn("q35-utm failed", error)
                 self.assertEqual(self.outcome("q35"), "pending")
                 self.assertEqual(self.outcome("q35-utm"), "failed")
-                self.assertFalse((self.reports / "q35.log").read_text())
+                self.assertFalse((self.reports / "q35/console.log").read_text())
 
     def test_incomplete_pair_cannot_inherit_a_template_or_stale_result(self):
         error = self.boot("--q35-code", "Makefile")
@@ -326,7 +364,7 @@ Path(sys.argv[sys.argv.index("--record")+1]).write_text(json.dumps(proof))
 
     def test_missing_q35_firmware_clears_both_previous_passes(self):
         pc = self.root / ".build/x86_64-q35"
-        pc.mkdir()
+        pc.mkdir(exist_ok=True)
         (pc / "monitor.efi").write_bytes(self.image)
         error = self.boot("--q35-code", "missing.fd", "--q35-vars", "missing-vars.fd",
                           "--q35-qemu", str(self.engine))

@@ -9,7 +9,8 @@ Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 
 import argparse
 import array
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -37,15 +38,19 @@ STANDARD_VGA = ("-device", "VGA,bus=pcie.0,addr=0x2,vgamem_mb=16")
 
 
 class Console:
-    def __init__(self, proc, control, started, *, serial_present=True):
+    com1_log = None
+
+    def __init__(self, proc, control, started, *, serial_present=True, com1_log=None, qmp_log=None):
         self.proc, self.control = proc, control
         self.started = started
         self.cancel = threading.Event()
         self.reader = proc.stdout
+        self.com1_log = com1_log
+        self.qmp_log = qmp_log
         self.link = None
         self.buffer = bytearray()
         self.received = self.finished = False
-        if "QMP" not in json.loads(control.readline()):
+        if "QMP" not in self._qmp_reply():
             raise RuntimeError("Missing QMP greeting")
         self.execute("qmp_capabilities")
         # The launch command binds the COM1 chardev to the sole ISA UART.
@@ -60,11 +65,19 @@ class Console:
             raise RuntimeError(f"Expected designated COM1 I/O range 3F8–3FF, got {serial!r}")
         self.uart_base = serial[0][0]
 
+    def _qmp_reply(self):
+        reply = json.loads(self.control.readline())
+        if self.qmp_log is not None:
+            self.qmp_log.write(json.dumps({"received": reply}).encode() + b"\n")
+        return reply
+
     # The QEMU Machine Protocol (QMP) may send unsolicited events between
     # a request and its response. Keep one outstanding request at a time.
     def execute(self, command, *, _fd=None, **args):
         packet = {"execute": command, "arguments": args}
         request = json.dumps(packet).encode() + b"\n"
+        if self.qmp_log is not None:
+            self.qmp_log.write(json.dumps({"sent": packet}).encode() + b"\n")
         if _fd is None:
             if self.control.write(request) != len(request):
                 raise RuntimeError("Short QMP request")
@@ -78,7 +91,7 @@ class Console:
                 if qmp.sendmsg([request], rights) != len(request):
                     raise RuntimeError("Short QMP descriptor handoff")
         while True:
-            reply = json.loads(self.control.readline())
+            reply = self._qmp_reply()
             if "event" in reply:
                 continue
             if "error" in reply:
@@ -129,7 +142,13 @@ class Console:
 
     def read(self):
         self.received = True
-        return os.read(self.reader.fileno(), 4096)
+        chunk = os.read(self.reader.fileno(), 4096)
+        self._capture_com1(chunk)
+        return chunk
+
+    def _capture_com1(self, data):
+        if self.com1_log is not None:
+            self.com1_log.write(data)
 
     def finish(self, timeout, *, fresh=False):
         """Collect pending COM1 output and wait for this guest to exit."""
@@ -140,9 +159,11 @@ class Console:
         try:
             output, _ = self.proc.communicate(timeout=timeout)
         except subprocess.TimeoutExpired as error:
+            self._capture_com1(error.output or b"")
             pending = bytes(self.buffer) + (error.output or b"")
             print(f"COM1 before timeout {pending!r}", flush=True)
             raise RuntimeError(f"Timed out waiting for QEMU exit, COM1 tail {pending[-512:]!r}") from error
+        self._capture_com1(output)
         return self.proc.returncode, bytes(self.buffer) + output
 
     def _read_more(self, deadline):
@@ -309,8 +330,9 @@ def running_process(args, **kwargs):
 
 @contextmanager
 def guest(qemu, resources, code, variables, disk, extra=(), *, iommu="intel-iommu",
-          nvme_serial="MD0001", nvme_slot=1, nvme_nsid=None, nvme_eui64=0, serial_present=True):
-    with tempfile.TemporaryDirectory() as temp:
+          nvme_serial="MD0001", nvme_slot=1, nvme_nsid=None, nvme_eui64=0, serial_present=True,
+          evidence_dir=None):
+    with tempfile.TemporaryDirectory() as temp, ExitStack() as logs:
         work = Path(temp)
         (work / "disk.raw").write_bytes(disk)
         fmt = flash(work, code, variables)
@@ -345,14 +367,26 @@ def guest(qemu, resources, code, variables, disk, extra=(), *, iommu="intel-iomm
             if resources:
                 args.extend(["-L", resources.resolve()])
             # Flush before launch so the supervisor can name even a timed-out boot.
-            mode = "vga" if any(arg.startswith("VGA,") for arg in extra) else "serial"
-            print(f"Q35 mode={mode}", json.dumps(list(map(str, args))), flush=True)
+            mode = "vga" if any(arg.startswith("VGA,") for arg in extra) else (
+                "serial" if serial_present else "headless")
+            command = list(map(str, args))
+            print(f"Q35 mode={mode}", json.dumps(command), flush=True)
+            com1_log = qmp_log = None
+            if evidence_dir is not None:
+                launch = dict(machine=MACHINES["q35"].machine, mode=mode,
+                              serial_present=serial_present, command=command,
+                              disk_sha256=sha256(disk).hexdigest())
+                with (evidence_dir / "launch.json").open("x") as stream:
+                    json.dump(launch, stream)
+                com1_log = logs.enter_context((evidence_dir / "com1.bin").open("xb", buffering=0))
+                qmp_log = logs.enter_context((evidence_dir / "qmp.jsonl").open("xb", buffering=0))
             started = time.monotonic()
             with running_process(args, cwd=work, pass_fds=(child.fileno(),), bufsize=0,
                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
                 child.close()
                 with host.makefile("rwb", buffering=0) as control:
-                    port = Console(proc, control, started, serial_present=serial_present)
+                    port = Console(proc, control, started, serial_present=serial_present,
+                                   com1_log=com1_log, qmp_log=qmp_log)
                     try:
                         yield port
                         # Terminal checks explicitly reap QEMU and check
@@ -435,7 +469,8 @@ def main():
     mode.add_argument("--display", action="store_true", help="attach VGA and capture each prompt")
     mode.add_argument("--serial", action="store_true", help="stay on COM1 after a demonstration")
     mode.add_argument("--keyboard", action="store_true", help="show guest pixels in a PS/2 window")
-    parser.add_argument("--record", type=Path, help="write checked --test evidence")
+    parser.add_argument("--record", type=Path, help="write checked --test evidence to a new file")
+    parser.add_argument("--evidence-dir", type=Path, help="write --test scenarios in this run directory")
     parser.add_argument("--qemu")
     parser.add_argument("--resources", type=Path)
     parser.add_argument("--code", type=Path)
@@ -444,8 +479,24 @@ def main():
     demonstration = args.recovery or args.artifacts
     if demonstration and (args.billy or args.test or args.display or args.dma or args.native):
         parser.error("A demonstration can run alone or with --serial or --keyboard")
-    if args.test and args.record:
-        args.record.unlink(missing_ok=True)
+    if not args.test and (args.record is not None or args.evidence_dir is not None):
+        parser.error("--record and --evidence-dir require --test")
+    if args.record is not None and os.path.lexists(args.record):
+        parser.error(f"Report already exists: {args.record}")
+    checking = args.test or args.billy or args.native or args.dma
+    evidence_dir = args.evidence_dir
+    if checking:
+        if evidence_dir is None:
+            runs = BUILD / "regression"
+            runs.mkdir(parents=True, exist_ok=True)
+            evidence_dir = Path(tempfile.mkdtemp(prefix="q35-", dir=runs)) / "q35"
+            evidence_dir.mkdir()
+        elif not evidence_dir.is_dir():
+            parser.error(f"Expected a run directory: {evidence_dir}")
+        evidence_dir = evidence_dir.resolve()
+        print(f"Q35 evidence {evidence_dir}", flush=True)
+        if os.path.lexists(evidence_dir / "scenarios"):
+            parser.error(f"Scenario evidence already exists: {evidence_dir / 'scenarios'}")
     port_config = selected(q35_only=True)
     image = (port_config.output / "monitor.efi").read_bytes()
     check_efi(image, port_config.cpu, "monitor.efi")
@@ -455,11 +506,12 @@ def main():
     inputs = describe(engine, image, disk)
     base = (*engine, disk)
     print("Q35   Expect VT-d permission faults during the NVMe startup check.")
-    if args.test or args.billy or args.native or args.dma:
+    if checking:
         from test.q35.suite import run
 
         group = "billy" if args.billy else "native" if args.native else "dma" if args.dma else "full"
-        return run(guest, base, image, STANDARD_VGA, BUILD, inputs, group, args.record)
+        return run(guest, base, image, STANDARD_VGA, BUILD, inputs, group, args.record,
+                   evidence_dir=evidence_dir, build_output=port_config.output)
 
     video = args.display or args.keyboard or demonstration
     with guest(*base, extra=STANDARD_VGA if video else ()) as port:
@@ -469,7 +521,7 @@ def main():
                 check_recovery(port, BUILD)
             else:
                 from test.q35.monitor.check_artifacts import check_artifacts
-                check_artifacts(port, BUILD)
+                check_artifacts(port, BUILD, build_output=port_config.output)
             if not (args.serial or args.keyboard):
                 return
         # A demo already consumed the banner. Ask the same guest for its

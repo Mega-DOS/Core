@@ -6,6 +6,7 @@ guest. Inspect files, buffer states and pixels. See docs/tools/README.md.
 Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """
 
+from contextlib import nullcontext
 from hashlib import sha256
 from pathlib import Path
 import shlex
@@ -20,7 +21,7 @@ from test.q35.monitor.check_screen import compare
 from tools.console.keyboard import type_keys
 
 
-def check_artifacts(port, directory):
+def check_artifacts(port, directory, *, build_output, retain_exports=False):
     transcript = banner(port)
 
     def screen(command, result):
@@ -54,9 +55,12 @@ def check_artifacts(port, directory):
 
     # Keep the output private to this test. All commands use the same
     # interface as the terminal, including paths containing spaces.
-    with TemporaryDirectory() as tmp:
-        folder = Path(tmp)
-        compiled = directory / "monitor.efi"
+    if retain_exports:
+        exports = directory / "exports"
+        exports.mkdir()
+    with (nullcontext(exports) if retain_exports else TemporaryDirectory()) as work:
+        folder = Path(work)
+        compiled = build_output / "monitor.efi"
         image = compiled.read_bytes()
         require(CHUNK < len(image) <= 131072, "Unexpected size for the boot file fixture")
         command("create BOOT 128K")

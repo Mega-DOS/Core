@@ -51,13 +51,13 @@ def check_moved(guest, base, directory, scenario):
     # Confirm both changes independently before counting the launch.
     for slot, screen in ((3, 2), (1, 4), (3, 4), (1, 2)):
         name = f"moved-{slot}-{screen}"
-        trace = directory / f"{name}.trace"
         options = ["-device", f"VGA,bus=pcie.0,addr={screen:#x},vgamem_mb=16"]
         alternate = (slot, screen) == (1, 2)
         if alternate:
             options.extend(["-fw_cfg", "name=opt/ovmf/X-PciMmio64Mb,string=16384",
                             "-global", "nvme.msix_qsize=513"])
-        with scenario(name):
+        with scenario(name) as output:
+            trace = output / f"{name}.trace"
             options.extend(trace_options(trace, EVENTS))
             with guest(*base, nvme_slot=slot, extra=options) as port:
                 ready = banner(port)
@@ -75,7 +75,7 @@ def check_moved(guest, base, directory, scenario):
                     require(aperture[0] != ordinary[0] and aperture[1] > ordinary[1] and len(private) > 2,
                             "Expected an alternate NVMe BAR and larger MSI-X allocation")
                     print(f"BAR    alternate {aperture[0]:X} size {aperture[1]:X} private {len(private)}")
-                compare(port, directory / f"{name}.png", ready + "status\r\n" + status)
+                compare(port, output / f"{name}.png", ready + "status\r\n" + status)
                 answer, unit = check_memory(port, status)
                 # Capture just the native probe before any driver commands.
                 check_trace(trace.read_text(), answer, sid, unit)

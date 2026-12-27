@@ -67,13 +67,15 @@ The [combined runner](../../test/regression.py) starts with `make test-host`.
 That includes the [two-CPU object checks](build.md#check-guest-portability),
 synthetic Process and monitor targets, memory fixtures, ownership checks
 and stack tests. Each real build also checks its own assembly, stack and
-linked image. Then look under `.build/regression/`.
+linked image. Follow the printed
+`Evidence` path to `.build/regression/<run>/`. Each invocation allocates a
+fresh directory. The host checks write `host/console.log` and `host/report.json`.
 
 | Report | What a pass establishes |
 | --- | --- |
-| `q35.json` | Reference OVMF, raw variables. COM1 and PS/2 worked on Q35 with the 1280 × 800 display. The serial-only boot also answered commands. |
-| `q35-utm.json` | UTM OVMF, qcow2 variables. The same checks passed with 800 × 600 and serial-only. EFI and disk SHA-256 values match the reference run. |
-| `virt.json` | Two fresh boots reported [native entry and a balanced memory ledger](../../hal/docs/uefi.md#armvirt-serial-checkpoint) on PL011. The invalid handoff produced only the refusal marker. Arm stops there. User execution, interrupts, independent NVMe reads, SMMU isolation and an interactive monitor remain open. |
+| `q35/report.json` | Reference OVMF, raw variables. COM1 and PS/2 worked on Q35 with the 1280 × 800 display. The serial-only boot also answered commands. |
+| `q35-utm/report.json` | UTM OVMF, qcow2 variables. The same checks passed with 800 × 600 and serial-only. EFI and disk SHA-256 values match the reference run. |
+| `virt/report.json` | Two fresh boots reported [native entry and a balanced memory ledger](../../hal/docs/uefi.md#armvirt-serial-checkpoint) on PL011. The invalid handoff produced only the refusal marker. Arm stops there. User execution, interrupts, independent NVMe reads, SMMU isolation and an interactive monitor remain open. |
 
 Both PC reports require the full `make test` guest suite, including
 protected execution, BREAK and `cont`, DMA denial and revocation, driver
@@ -83,15 +85,26 @@ replies, the ledger, ECAM and NVMe ranges. The VGA entry includes GOP
 geometry, the framebuffer range and a keyboard reply. The runner checks
 the original firmware files again after each suite, including on failure.
 
-Each JSON report includes the target, CPU, memory, compiler, command
-arguments, emulator version, firmware and image hashes, checked serial
-output and outcome when available. Replay the command arrays from the
-root with `ARCH` and `PLATFORM` set to the report's `arch` and `board`.
-The matching logs and `host.log` keep command output and diagnostics.
-Each Q35 launch logs its mode and actual QEMU arguments. The monitor,
-screen and keyboard checks must finish before a runner can publish
-both prompts. The last launch helps identify a failed or timed-out boot.
-Individual screenshot files in `.build/` show the most recent run.
+Each guest report records the run, Git revision (null for an archive),
+target, CPU, memory, compiler, commands, emulator, firmware and image
+hashes, checked serial output and outcome when available. Replay from
+the root with the recorded `arch` and `board` as `ARCH` and `PLATFORM`.
+Use a new directory for `--evidence-dir` and a fresh file for `--record`.
+The original scratch overlays and temporary variable copies expire with
+the guest. Build products stay in `.build/<cpu>-<board>/`.
+
+Open `console.log` beside each report to locate the last launch. Inside
+each Q35 directory, open `scenarios/vga-startup/monitor.png` and compare
+it with the other pair. Each scenario keeps its own `launch.json`,
+`com1.bin` and `qmp.jsonl`. Inspect `scenarios/dma-isolation/dma.trace`
+for the remapper and `scenarios/com1-artifacts/exports/` for transfers.
+A start record without a result marks an interrupted observation.
+Arm keeps separate serial transcripts for its two checkpoints and
+invalid handoff.
+
+Run `make regression REGRESSION_ARGS="--arm-first --utm-first"` to
+reverse both CPU and firmware order. Compare each tree using its printed
+path. Retain the original tree to investigate differences.
 
 The first failing step stops the run. A pending report means the target
 has no result from this attempt. A successful host check or a marker

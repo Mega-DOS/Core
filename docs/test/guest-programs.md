@@ -89,8 +89,8 @@ progress and never repeats an uncertain transfer.
 Run `make native` for the [COM1 and QMP checks](../../test/q35/execution/check_streams.py).
 
 - [probe](../../test/guest/probes/probe.c) checks permissions, zero requests, each octet and repeated EOF.
-- [producer](../../test/guest/probes/producer.c) checks the counts for `00 80 FF` and `Run`. Its optional three-byte plan selects exit 0, exit 7, a fault or empty transfers with ASCII `0`, `7`, `F` or `E`. The next two binary bytes give the expected output and log counts for nonempty writes. See `.build/completion.log` for the replies and compared bytes.
-- [pause](../../test/guest/probes/pause.c) reports two progress messages, converts three eight-byte groups of uppercase ASCII to lowercase and makes frequent zero-length calls between groups. QMP waits for the first and second prefixes in RAM before sending BREAK. The tests compare keyboard and COM1 replies in `.build/streams-2.png` and `.build/streams-6.png`.
+- [producer](../../test/guest/probes/producer.c) checks the counts for `00 80 FF` and `Run`. Its optional three-byte plan selects exit 0, exit 7, a fault or empty transfers with ASCII `0`, `7`, `F` or `E`. The next two binary bytes give the expected output and log counts for nonempty writes. In the Q35 evidence directory, see `scenarios/program-streams/completion.log` for the replies and compared bytes.
+- [pause](../../test/guest/probes/pause.c) reports two progress messages, converts three eight-byte groups of uppercase ASCII to lowercase and makes frequent zero-length calls between groups. QMP waits for the first and second prefixes in RAM before sending BREAK. The tests compare keyboard and COM1 replies in `scenarios/program-streams/streams-2.png` and `scenarios/program-streams/streams-6.png`.
 - The same checks interrupt the standalone `copy` during a larger transfer. The stop position can vary. After `abort` the dump must match exactly the prefix reported by `buffers`. After `cont` the export must match the entire source.
 
 ## What the guest reported

@@ -111,6 +111,6 @@ reliable point to capture the display.
   sends every byte value through the simulated UART while the real monitor
   loop is active.
 - `make test` also checks the [running guest](../../docs/test/regression.md#how-to-check-the-display).
-  Open `.build/first-prompt.png` to see the star. Compare `.build/monitor.png`,
-  `.build/scroll.png` and `.build/after-scroll.png` to see a command before
+  In the printed Q35 evidence directory, open `scenarios/vga-startup/first-prompt.png` to see the star. Compare `scenarios/vga-startup/monitor.png`,
+  `scenarios/vga-startup/scroll.png` and `scenarios/vga-startup/after-scroll.png` to see a command before
   and after scrolling.
