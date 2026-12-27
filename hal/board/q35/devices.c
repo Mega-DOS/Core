@@ -362,7 +362,8 @@ void driver_dma_stop(const struct machine *state) {
     retire_queues(state, true);
 }
 
-void check_takeover(const struct handoff *boot, const struct machine *state) {
+void takeover_devices(const struct handoff *boot) {
+    struct machine *state = boot_machine();
     // Match the live PCI endpoint against the boot path before reusing
     // any device assignment from the previous native DMA probe.
     struct boot_route route;
@@ -370,6 +371,9 @@ void check_takeover(const struct handoff *boot, const struct machine *state) {
         || route.nsid != state->dma.nsid) stop("VT-d takeover requester");
     check_driver_binding(state, false);
     vtd_check_retired(&state->dma);
+    quiesce_devices(state);
+    prove_takeover(state);
+    quiesce_devices(state);
 }
 
 void quiesce_devices(const struct machine *state) {

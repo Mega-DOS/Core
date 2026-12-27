@@ -377,12 +377,9 @@ static void enter_device_window(const struct machine *state) {
 }
 
 [[noreturn]] void dma_takeover(const struct handoff *boot) {
-    struct machine *state = boot_machine();
+    const struct machine *state = boot_machine();
     enter_device_window(state);
-    check_takeover(boot, state);
-    quiesce_devices(state);
-    prove_takeover(state);
-    quiesce_devices(state);
+    takeover_devices(boot);
     close_device_window(state);
     report_takeover(state);
     cpu_halt();

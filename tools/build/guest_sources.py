@@ -130,12 +130,12 @@ EXCEPTIONS = {
     ),
     "hal/board/q35/dma/nvme_probe.c": (
         "Q35 board",
-        "Tests VT-d with NVMe admin queues under inherited mappings and x86 fences.",
+        "Tests NVMe DMA with x86 fences under firmware mappings or the live Q35 device window.",
         "Keep this DMA proof specific to the Q35 requester and remapper.",
     ),
     "hal/cpu/x86_64/protection.c": (
         "x64 CPU and Q35 board",
-        "Installs x86 descriptors and translations for selected board windows.",
+        "Installs x86 descriptors and maps Q35 windows for driver calls and terminal takeover.",
         "Keep page table and descriptor formats with the CPU.",
     ),
     "hal/cpu/x86_64/cpu.c": (

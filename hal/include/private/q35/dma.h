@@ -21,7 +21,7 @@ uint16_t stop_nvme(const struct machine *state, bool mastering);
 void vtd_check_retired(const struct dma_proof *proof);
 void vtd_takeover(struct dma_proof *proof, const struct dma_pages *pages);
 void prove_takeover(struct machine *state);
-void check_takeover(const struct handoff *boot, const struct machine *state);
+void takeover_devices(const struct handoff *boot);
 void report_takeover(const struct machine *state);
 void vtd_start(struct dma_proof *proof, const struct dma_pages *pages);
 bool vtd_clean(const struct vtd_unit *unit);

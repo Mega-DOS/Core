@@ -171,7 +171,7 @@ current stack, tables and fault handlers must all remain reachable.
 ## What go leaves running
 
 At the [armed developer prompt](../../monitor/docs/operator.md#give-up-the-machine),
-The [DMA experiment](dma.md#change-roots-after-a-read) uses the separate
+the [DMA experiment](dma.md#change-roots-after-a-read) uses the separate
 `go takeover` form and halts after reporting its result.
 
 Raw `go` accepts one hexadecimal address inside the physical scratch page.

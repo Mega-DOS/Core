@@ -12,8 +12,8 @@
 
 // Static zeroes deny everything by default. Root and context entries
 // use two 64-bit words each. The three levels below them use one each.
-alignas(PAGE) static uint64_t cold[512], warm[512], context[512], top[512], directory[512];
-static uint64_t *root = cold;
+alignas(PAGE) static uint64_t boot_root[512], takeover_root[512], context[512], top[512], directory[512];
+static uint64_t *active_root = boot_root;
 alignas(PAGE) static uint64_t leaves[2][512];
 
 static uint64_t *leaf(uintptr_t address) {
@@ -57,7 +57,7 @@ static void publish(const uint64_t *table) {
 }
 
 static bool flush(const struct vtd_unit *unit, bool contexts) {
-    publish(root);
+    publish(active_root);
     publish(context);
     publish(top);
     publish(directory);
@@ -72,7 +72,7 @@ static bool flush(const struct vtd_unit *unit, bool contexts) {
 }
 
 bool vtd_clean(const struct vtd_unit *unit) {
-    return vtd_active(unit, root);
+    return vtd_active(unit, active_root);
 }
 
 static void grant_probe(struct dma_proof *proof, const struct dma_pages *pages) {
@@ -80,9 +80,9 @@ static void grant_probe(struct dma_proof *proof, const struct dma_pages *pages) 
     // Context high word: domain 1 in bits 23:8, address width code 1
     // for three levels. No pass-through, no fault suppression.
     uint8_t requester = proof->requester;
-    proof->root = (uintptr_t)root;
+    proof->root = (uintptr_t)active_root;
     proof->answer = (uintptr_t)pages->answer;
-    root[0] = (uintptr_t)context | 1;
+    active_root[0] = (uintptr_t)context | 1;
     context[2 * requester] = (uintptr_t)top | 1;
     context[2 * requester + 1] = (1 << 8) | 1;
     top[0] = (uintptr_t)directory | BOTH;
@@ -103,7 +103,7 @@ void vtd_start(struct dma_proof *proof, const struct dma_pages *pages) {
         || REG32(FAULT_CONTROL) != (1u << 31)) stop("VT-d inherited state");
 
     grant_probe(proof, pages);
-    publish(root);
+    publish(active_root);
     dma_fence();
     REG64(ROOT) = proof->root;
     REG32(COMMAND) = SET_ROOT;
@@ -144,7 +144,7 @@ void vtd_retire(const struct dma_pages *pages, const struct dma_proof *proof) {
     *leaf((uintptr_t)pages->submit) = 0;
     *leaf((uintptr_t)pages->complete) = 0;
     context[2 * requester] = 0;
-    root[0] = 0;
+    active_root[0] = 0;
     if (!flush(unit, true) || !vtd_clean(unit)) stop("VT-d retirement");
 }
 
@@ -159,25 +159,25 @@ static_assert(NVME_DMA_PAGES <= 512 && NVME_DEVICE_BASE % (512 * PAGE) == 0);
 // At a monitor boundary the driver has already retired. Check the
 // entire old root BEFORE touching even the slot for this requester.
 void vtd_check_retired(const struct dma_proof *proof) {
-    if (root != cold || proof->root != (uintptr_t)cold || !vtd_idle(proof, cold))
+    if (active_root != boot_root || proof->root != (uintptr_t)boot_root || !vtd_idle(proof, boot_root))
         stop("VT-d old root");
 }
 
 void vtd_takeover(struct dma_proof *proof, const struct dma_pages *pages) {
     const struct vtd_unit *unit = &proof->unit;
     vtd_check_retired(proof);
-    if (!empty_root(warm)) stop("VT-d new root");
+    if (!empty_root(takeover_root)) stop("VT-d new root");
     // Keep both pages in the image. Close the old domain with a global
     // context flush and a read/write drain. Publish an empty replacement
     // before issuing SRTP (bit 30), keeping TE (bit 31) set throughout.
     if (!flush(unit, true)) stop("VT-d old drain");
-    publish(warm);
+    publish(takeover_root);
     dma_fence();
-    REG64(ROOT) = (uintptr_t)warm;
+    REG64(ROOT) = (uintptr_t)takeover_root;
     REG32(COMMAND) = TRANSLATE | SET_ROOT;
     if (!acknowledged(unit, TRANSLATE | SET_ROOT)) stop("VT-d new root");
-    root = warm;
-    if (!flush(unit, true) || !vtd_idle(proof, warm)) stop("VT-d new drain");
+    active_root = takeover_root;
+    if (!flush(unit, true) || !vtd_idle(proof, takeover_root)) stop("VT-d new drain");
     // Neither root can walk the lower tables now. Start with an empty
     // tree even if the old owner's private tables held stale entries.
     for (unsigned i = 0; i < 512; ++i) {
@@ -198,7 +198,7 @@ void driver_grant(const struct dma_proof *proof, uintptr_t report, bool for_read
                   struct nvme_binding *binding) {
     const struct vtd_unit *unit = &proof->unit;
     uint8_t requester = proof->requester;
-    if (!vtd_clean(unit) || !empty_root(root)) stop("VT-d inherited binding");
+    if (!vtd_clean(unit) || !empty_root(active_root)) stop("VT-d inherited binding");
     if (!q35_nvme_binding((uintptr_t)buffers, report, for_read, binding)) stop("NVMe grant pages");
     // Retire any startup directory pointers while the empty root blocks
     // all walks. Identify needs only admin queues and a result page.
@@ -214,19 +214,19 @@ void driver_grant(const struct dma_proof *proof, uintptr_t report, bool for_read
     context[2 * requester] = (uintptr_t)top | 1;
     publish(driver_table);
     dma_fence();
-    root[0] = (uintptr_t)context | 1;
+    active_root[0] = (uintptr_t)context | 1;
     if (!flush(unit, true) || !vtd_clean(unit)) stop("VT-d driver activation");
 }
 
 void driver_revoke(const struct dma_proof *proof) {
     const struct vtd_unit *unit = &proof->unit;
     uint8_t requester = proof->requester;
-    root[0] = 0;
+    active_root[0] = 0;
     context[2 * requester] = 0;
     directory[DRIVER_SLOT] = 0;
     for (unsigned i = 0; i < NVME_DMA_PAGES; ++i) driver_table[i] = 0;
     publish(driver_table);
-    if (!flush(unit, true) || !vtd_clean(unit) || !empty_root(root))
+    if (!flush(unit, true) || !vtd_clean(unit) || !empty_root(active_root))
         stop("NVMe driver retirement");
     clear_buffers();
 }

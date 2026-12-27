@@ -80,10 +80,15 @@ def check_memory(port, status, *, serial="MD0001", image_status=None):
     return answer, unit
 
 
+def global_drain(unit):
+    # Global invalidation with both drain bits in the IOTLB command.
+    return f"vtd_reg_write addr {unit.iotlb:#x} size 0x8 value 0x9003000000000000"
+
+
 def check_trace(log, answer, requester, unit):
     # OVMF also issues Identify. Start where native code enables VT-d.
     before, enabled, native = log.partition("vtd_dmar_enable enable 1")
-    invalidate = f"vtd_reg_write addr {unit.iotlb:#x} size 0x8 value 0x9003000000000000"
+    invalidate = global_drain(unit)
     _, stopped, after_stop = before.rpartition("pci_nvme_mmio_stopped")
     require(enabled and stopped and invalidate in after_stop
             and "vtd_dmar_enable" not in native, "Missing takeover or translation disabled")
@@ -91,7 +96,7 @@ def check_trace(log, answer, requester, unit):
 
 
 def check_identifies(native, answer, requester, unit):
-    invalidate = f"vtd_reg_write addr {unit.iotlb:#x} size 0x8 value 0x9003000000000000"
+    invalidate = global_drain(unit)
     # Observe which translations the remapper actually used. In this
     # fixture the two preceding pages hold the admin queues, in order.
     translations = set()
@@ -154,7 +159,7 @@ def check_switch(log, old, new, answer, sid, unit):
     split = f"vtd_reg_write addr 0x20 size 0x8 value {new:#x}\n"
     prior, start, after = native.partition(split)
     context = "vtd_reg_write addr 0x28 size 0x8 value 0xa000000000000000\n"
-    drain = f"vtd_reg_write addr {unit.iotlb:#x} size 0x8 value 0x9003000000000000\n"
+    drain = global_drain(unit) + "\n"
     select = "vtd_reg_write addr 0x18 size 0x4 value 0xc0000000\n"
     require(start and prior.endswith(context + drain) and after.startswith(select + context + drain)
             and native.count("vtd_reg_write addr 0x18 ") == 1, "Unsafe VT-d switch sequence")
