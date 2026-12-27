@@ -14,6 +14,8 @@
 static const struct placement_range banks[] = {{0, 0x8000000}};
 static const struct placement_range holes[] = {{0xa0000, 0x60000}};
 static struct placement_workspace workspace;
+// Both plans charge two frames for the working set and published results.
+static_assert(sizeof workspace + sizeof(struct placement_result) <= 2 * PLACEMENT_PAGE);
 
 struct fixture {
     const char *path;
@@ -96,6 +98,7 @@ static void reject_cold_cases(struct placement_problem problem, struct placement
 
 static void warm_map(const struct fixture *fixture, struct placement_map map,
                      struct placement_region *regions) {
+    enum { OLD_HANDOFF = 5, SHARED_READER = 6, WORKSPACE = 8 };
     const unsigned copy = 0, transfer = 1, takeover = 2, retire_devices = 3, steady = 4;
     const unsigned rx = PLACEMENT_READ | PLACEMENT_EXECUTE;
     const unsigned rw = PLACEMENT_READ | PLACEMENT_WRITE;
@@ -107,10 +110,10 @@ static void warm_map(const struct fixture *fixture, struct placement_map map,
         {{base + 0x3000, 0x2000}, takeover, rw},                // Stack through the switch
         {{base + 0x5000, 0x2000}, takeover, rw},                // Active translations
         {{base + 0x7000, 0x1000}, takeover, PLACEMENT_READ},    // Exception state
-        {{base + 0x8000, 0x1000}, retire_devices, PLACEMENT_READ}, // Old handoff
-        {{base + 0x8000, 0x1000}, takeover, PLACEMENT_READ},    // Another reader shares that frame
+        [OLD_HANDOFF] = {{base + 0x8000, 0x1000}, retire_devices, PLACEMENT_READ},
+        [SHARED_READER] = {{base + 0x8000, 0x1000}, takeover, PLACEMENT_READ},
         {{base + 0x9000, 0x2000}, retire_devices, rw},          // Device-reachable queue and buffer
-        {{base + 0xb000, 0x2000}, copy, rw},                    // Planner workspace
+        [WORKSPACE] = {{base + 0xb000, 0x2000}, copy, rw},
         {{fixture->acpi, 0x2000}, retire_devices, PLACEMENT_READ}, // External ACPI within retained RAM
     };
     const struct placement_request requests[] = {
@@ -121,6 +124,7 @@ static void warm_map(const struct fixture *fixture, struct placement_map map,
         {0, 0x1000, false, transfer, steady, rw},               // New table root
         {0, 0x1000, false, transfer, steady, rw},               // New middle table
         {0, 0x1000, false, transfer, steady, rw},               // New leaf table
+        {0, 0x1000, false, copy, retire_devices, rw},          // Fresh directory and payloads
     };
     struct placement_problem problem = {
         map, live, sizeof live / sizeof *live, requests, sizeof requests / sizeof *requests, steady + 1
@@ -132,22 +136,23 @@ static void warm_map(const struct fixture *fixture, struct placement_map map,
     assert(result.physical[3] == 0 && result.physical[4] == 0x4000);
     assert(result.physical[5] == 0x5000 && result.physical[6] == 0x6000);
     assert(result.installed == 32768 && result.retained == fixture->retained);
-    assert(result.used[copy] == fixture->retained + 21);
-    assert(result.used[transfer] == fixture->retained + 26);
-    assert(result.used[takeover] == fixture->retained + 25);
-    assert(result.used[retire_devices] == fixture->retained + 20);
+    assert(result.physical[7] == 0x7000 && result.physical[7] != live[OLD_HANDOFF].range.base);
+    assert(result.used[copy] == fixture->retained + 22);
+    assert(result.used[transfer] == fixture->retained + 27);
+    assert(result.used[takeover] == fixture->retained + 26);
+    assert(result.used[retire_devices] == fixture->retained + 21);
     assert(result.used[steady] == fixture->retained + 18);
     assert(result.peak == result.used[transfer]);
 
-    struct placement_live aliases[sizeof live / sizeof *live];
-    memcpy(aliases, live, sizeof aliases);
-    aliases[5].rights = rx;
-    aliases[6].rights = rw;
-    problem.live = aliases;
+    struct placement_live changed[sizeof live / sizeof *live];
+    memcpy(changed, live, sizeof changed);
+    changed[OLD_HANDOFF].rights = rx;
+    changed[SHARED_READER].rights = rw;
+    problem.live = changed;
     expect_refusal(&problem);
 
-    memcpy(aliases, live, sizeof aliases);
-    aliases[8].range.bytes = PLACEMENT_PAGE;
+    memcpy(changed, live, sizeof changed);
+    changed[WORKSPACE].range.bytes = PLACEMENT_PAGE;
     expect_refusal(&problem);   // One transient frame without a live owner
 
     problem.live = live;
@@ -178,6 +183,7 @@ static void measured_map(const struct fixture *fixture) {
     unsigned descriptors = 0, windows = 0, image = 0;
     FILE *file = fopen(fixture->path, "r");
     assert(file);
+    enum { EFI_RESERVED = 0, EFI_LOADER_CODE = 1, EFI_CONVENTIONAL = 7, EFI_MMIO = 11 };
     unsigned type;
     uint64_t base, frames, attributes;
     int fields;
@@ -187,14 +193,14 @@ static void measured_map(const struct fixture *fixture) {
         if (base >= banks[0].bytes) {
             assert(windows < 2);
             assert(base == devices[windows].base && frames * PLACEMENT_PAGE == devices[windows].bytes);
-            assert((windows == 0 && type == 0) || (windows == 1 && type == 11));
+            assert((windows == 0 && type == EFI_RESERVED) || (windows == 1 && type == EFI_MMIO));
             ++windows;
             continue;
         }
-        if (type == 1) image += (unsigned)frames;
+        if (type == EFI_LOADER_CODE) image += (unsigned)frames;
         assert(region_count < sizeof regions / sizeof *regions);
         regions[region_count++] = (struct placement_region){
-            {base, frames * PLACEMENT_PAGE}, type == 7 ? PLACEMENT_AVAILABLE : PLACEMENT_RETAINED
+            {base, frames * PLACEMENT_PAGE}, type == EFI_CONVENTIONAL ? PLACEMENT_AVAILABLE : PLACEMENT_RETAINED
         };
     }
     assert(fields == EOF && !ferror(file));
@@ -205,7 +211,7 @@ static void measured_map(const struct fixture *fixture) {
     const struct placement_request requests[] = {
         {0, 3 * PLACEMENT_PAGE, false, 0, 0, 0},         // A startup module
         {0x390000, 8 * PLACEMENT_PAGE, true, 0, 0, 0},   // Kernel image destination
-        {0, 2 * PLACEMENT_PAGE, true, 0, 0, 0},          // A fixed low reservation
+        {0, 2 * PLACEMENT_PAGE, true, 0, 0, 0},          // Fixed planner workspace
         {0, 4 * PLACEMENT_PAGE, false, 0, 0, 0},         // Bootstrap stack
         {0, PLACEMENT_PAGE, false, 0, 0, 0},             // Handoff directory
         {0, PLACEMENT_PAGE, false, 0, 0, 0},             // Translation root

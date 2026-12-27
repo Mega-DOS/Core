@@ -8,6 +8,8 @@
 #include <md/microkernel/placement.h>
 
 static bool valid_range(struct placement_range range) {
+    // A power-of-two frame size lets one test catch either unaligned
+    // operand. Every later half-open range needs a representable end.
     return range.bytes && !((range.base | range.bytes) % PLACEMENT_PAGE)
         && range.bytes <= UINT64_MAX - range.base;
 }
@@ -93,27 +95,22 @@ static void clear(struct placement_workspace *workspace) {
         workspace->occupied[i] = 0;
 }
 
-static void mark_range(const struct placement_map *map, struct placement_workspace *workspace,
+static unsigned mark_range(const struct placement_map *map, struct placement_workspace *workspace,
                        struct placement_range range) {
-    mark(workspace, locate(map, range), (unsigned)(range.bytes / PLACEMENT_PAGE));
+    unsigned frames = (unsigned)(range.bytes / PLACEMENT_PAGE);
+    mark(workspace, locate(map, range), frames);
+    return frames;
 }
 
 static unsigned mark_retained(const struct placement_map *map, struct placement_workspace *workspace) {
     clear(workspace);
     unsigned retained = 0;
-    for (size_t i = 0; i < map->hole_count; ++i) {
-        struct placement_range hole = map->holes[i];
-        unsigned frames = (unsigned)(hole.bytes / PLACEMENT_PAGE);
-        mark(workspace, locate(map, hole), frames);
-        retained += frames;
-    }
+    for (size_t i = 0; i < map->hole_count; ++i)
+        retained += mark_range(map, workspace, map->holes[i]);
     for (size_t i = 0; i < map->region_count; ++i) {
         struct placement_region region = map->regions[i];
-        if (region.owner == PLACEMENT_RETAINED) {
-            unsigned frames = (unsigned)(region.range.bytes / PLACEMENT_PAGE);
-            mark(workspace, locate(map, region.range), frames);
-            retained += frames;
-        }
+        if (region.owner == PLACEMENT_RETAINED)
+            retained += mark_range(map, workspace, region.range);
     }
     return retained;
 }

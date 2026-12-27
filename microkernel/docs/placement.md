@@ -35,7 +35,7 @@ original physical reservations.
 ## Place each destination
 
 Each request names an inclusive first and last phase and a contiguous
-page count in bytes. A fixed request names its physical address. A
+physical extent in bytes, aligned to whole frames. A fixed request names its physical address. A
 floating request uses zero for the unused address field. Fixed requests
 get priority even when they start in a later phase. Each floating
 request takes the first available run within one bank in request order.
@@ -71,17 +71,23 @@ The externally decoded ECAM and flash extents stay outside the calculation.
 
 | Captured layout | UEFI descriptors | ECAM base | Conventional frames | Other retained plus hole | Image frames | Cold plan peak | Warm plan peak |
 | --- | ---: | --- | ---: | ---: | ---: | ---: | ---: |
-| [Q35](../test/fixtures/q35.map) | 90 | `0xE0000000` | 19,847 | 12,279 | 642 | 12,942 | 12,947 |
-| [Q35 UTM](../test/fixtures/q35-utm.map) | 110 | `0xB0000000` | 22,914 | 9,212 | 642 | 9,875 | 9,880 |
+| [Q35](../test/fixtures/q35.map) | 90 | `0xE0000000` | 19,847 | 12,279 | 642 | 12,942 | 12,948 |
+| [Q35 UTM](../test/fixtures/q35-utm.map) | 110 | `0xB0000000` | 22,914 | 9,212 | 642 | 9,875 | 9,881 |
 
-The cold example adds 21 frames, including three distinct table frames.
+The cold example adds 21 frames, including three distinct table frames
+and two fixed frames for planner scratch and output. The model uses
+the retained loader image for its existing stack, code and input
+descriptors. The new four-frame bootstrap stack is charged separately.
+The two-frame workspace limit is checked at compile time.
 The warm case takes a different conventional range on each layout and
 assigns 13 frames to live transfer code, source bytes, stack, tables,
 exception state, handoff, device-reachable backing and planner storage.
 Two users share one handoff frame. The fixture exercises two ACPI frames
-inside the already retained ACPI range. Across copy, transfer, kernel
+inside the already retained ACPI range. A separate frame at `0x7000`
+holds the fresh directory and sample payloads from copy through device
+retirement while the previous handoff is still live. Across copy, transfer, kernel
 takeover, device retirement and steady phases, the warm plan adds
-21, 26, 25, 20 and 18 occupied frames above the captured reservations.
+22, 27, 26, 21 and 18 occupied frames above the captured reservations.
 It can reuse the source once its copy ends and the handoff once its
 final reader retires.
 
