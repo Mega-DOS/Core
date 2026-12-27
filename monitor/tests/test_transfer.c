@@ -11,7 +11,7 @@
 #include "../transfer.h"
 #include "../../hal/uart.h"
 
-// The ten-byte example in serial-protocol.md includes literal NUL, SOH,
+// The ten-byte example in ../docs/serial-protocol.md includes literal NUL, SOH,
 // STX, ETX, EOT and FF. No payload value has any special significance.
 static const uint8_t example[] = {
     1, '1', '0', 2, 0, 1, 2, 3, 4, 28, 29, 30, 31, 255,

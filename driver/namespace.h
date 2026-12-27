@@ -1,7 +1,7 @@
 // driver/namespace.h  |  Choose the supported NVM namespace format.
 //
 // Decode the controller's 4 KiB Identify Namespace answer as little-endian
-// bytes after observing its completion. See docs/README.md.
+// bytes after observing its completion. See ../drivers/docs/README.md.
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 

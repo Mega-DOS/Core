@@ -81,7 +81,7 @@ appears at most once. Look up the local handle by role on every launch.
 
 These grants permit no delegation. The kernel keeps the backing buffer
 identities private. The same number in another Process has meaning only
-under that Process's own grants. [The C examples](../../programs/docs/README.md)
+under that Process's own grants. [The C examples](../../docs/test/guest-programs.md)
 check lengths, roles and rights before using a handle.
 
 ## Counted raw transfers

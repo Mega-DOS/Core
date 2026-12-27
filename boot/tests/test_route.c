@@ -1,7 +1,7 @@
 // boot/tests/test_route.c | Exercise the bounded route and disk evidence checks.
 //
 // Fixtures describe the Q35 root, one assigned endpoint, its namespace,
-// GPT partition and complete device-path terminator. See boot/docs/README.md.
+// GPT partition and complete device-path terminator. See hal/docs/uefi.md.
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 

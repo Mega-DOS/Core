@@ -45,7 +45,7 @@ separate remapping-unit page. A list records exactly the slots added so a
 conflict or retirement can undo them in reverse order. Seven page tables
 and ten slots cover three four-level walks sharing the first root entry.
 The driver also sees the two register frames at `40200000` and `40201000`
-in hex. The [user layout](../../driver/docs/README.md) stays fixed while
+in hex. The [user layout](../../drivers/docs/README.md) stays fixed while
 the physical addresses can move. No mapping includes the MSI-X pages.
 
 [vtd.c](../vtd.c) checks for an active unit, empty root and clear fault state.

@@ -1,7 +1,7 @@
 """tools/test_artifacts.py  |  Check host packet boundaries without QEMU.
 
-The reference wire trace is in ../monitor/serial-protocol.md. For the
-live round trip see check_artifacts.py and docs/README.md.
+The reference wire trace is in ../monitor/docs/serial-protocol.md. For the
+live round trip see check_artifacts.py and ../docs/tools/README.md.
 
 Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """
@@ -54,7 +54,7 @@ class Files(unittest.TestCase):
         self.assertFalse(port.sent)
 
     def test_trace(self):
-        doc = Path(__file__).resolve().parents[1] / "monitor/serial-protocol.md"
+        doc = Path(__file__).resolve().parents[1] / "monitor/docs/serial-protocol.md"
         example = re.findall(r"^\| `([0-9A-F ]+)` \| `06` \|$", doc.read_text(), re.M)
         raw = bytes.fromhex("00 01 02 03 04 1C 1D 1E 1F FF")
         self.assertEqual(list(packets(raw)), list(map(bytes.fromhex, example)))

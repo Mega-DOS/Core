@@ -1,7 +1,7 @@
 // driver/x86_64/support.c  |  Bind driver operations to Stage 0 x64.
 //
 // Q35 uses coherent queues and uncached registers. The CPU owns the
-// transition out of ring 3. See ../docs/README.md.
+// transition out of ring 3. See ../../drivers/docs/README.md.
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 

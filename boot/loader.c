@@ -2,7 +2,7 @@
 //
 // UEFI starts efi_main on its own stack. We can ask about the boot disk
 // until ExitBootServices succeeds. The selected CPU supplies the terminal
-// halt and stack entry. See docs/README.md for the call path.
+// halt and stack entry. See ../hal/docs/uefi.md for the call path.
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 

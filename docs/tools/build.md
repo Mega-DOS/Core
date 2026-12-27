@@ -1,0 +1,253 @@
+# Build guest images on the host
+
+*Co-authored by Mega-DOS contributors and OpenAI Codex.*
+
+## Check the ownership map
+
+Run `python3 -B tools/test_docs.py` from the checkout. This part of
+`make test-host` works offline, before the first build and without a guest.
+
+A source component is a top-level folder containing C, headers, assembly,
+Objective-C or Python (`.c`, `.h`, `.s`, `.S`, `.m` or `.py`) at any depth.
+The walk skips hidden directories, including `.build` with its images and
+local toolchain. Documentation alone does not create a component.
+
+Add a local file link under [Where code belongs](../CONTEXT-MAP.md#where-code-belongs)
+for each such component. A component can serve several responsibilities.
+A link in the reading order or troubleshooting table alone leaves the owner
+unclear. The ordinary link check also verifies the destination and any
+heading fragment.
+
+## Select the CPU and board
+
+`make build` selects `ARCH=x86_64 PLATFORM=q35`. To name them explicitly
+and exercise protected execution, use `make ARCH=x86_64 PLATFORM=q35 native`.
+Use `make dma` for the live VT-d checks. The same selectors reach
+`make programs`, the EFI builder and the runner. The latter two can also
+read the exported environment directly.
+
+[Port selection](../../tools/ports.py) checks the pair before the first output
+or firmware access. `make ARCH=aarch64 PLATFORM=virt run` builds the
+[Arm checkpoint](#boot-the-arm-checkpoint) and boots it twice. Both
+crossed pairs and unknown names fail. Only Q35 supports programs and
+the interactive monitor. Follow the Q35 build below.
+
+1. Combine common sources, UEFI adaptation, CPU files and board files.
+   Board and CPU include directories provide distinct private contracts.
+   The x64 Windows triple selects the native calling convention for
+   C and assembly. Device discovery still runs inside the selected board.
+2. [Preprocess](../../tools/build.py) each selected assembly file into the private
+   build directory. Check the actual instructions, including board
+   constants, then assemble those same files. The loader abandons its
+   firmware stack at [enter](../../hal/x86_64/takeover.S). The call graph
+   charges its home slots to the bootstrap stack. Check each object and
+   linked image against the selected machine.
+3. Build objects and the embedded driver header in a new temporary
+   directory per invocation. Publish successful images under
+   `.build/x86_64-q35/`. Relative links keep `.build/monitor.efi` and
+   the existing program paths usable on Q35. The [runner](../../tools/q35.py)
+   checks the selected EFI file before building a fresh disk in memory.
+   Each guest has its own private disk snapshot and variable store.
+
+Run `python3 -B tools/test_ports.py` for the [selection checks](../../tools/test_ports.py).
+They include an old image beside an unsupported request, an omitted EFI
+adapter, a wrong stack register and an image of the wrong CPU type.
+
+## Boot the Arm checkpoint
+
+Use `make arm` for two fresh boots and a rejected handoff. The
+[runner](../../tools/virt.py) uses `qemu-system-aarch64` on PATH or builds the
+UTM engine adapter. It looks for `edk2-aarch64-code.fd` and
+`edk2-aarch64-vars.fd` in `.build/firmware`. If both are absent, UTM's
+installed template pair is eligible. Each boot uses its own variables
+copy and NVMe overlay. Nothing is downloaded. For explicit inputs use
+
+```sh
+make arm VIRT_ARGS="--qemu /path/qemu-system-aarch64 --resources /path/qemu --code /path/code.fd --vars /path/vars.fd --timeout 30"
+```
+
+Run `make test-virt` for the [synthetic trees](../../hal/tests/test_tree.c),
+[loader and UART failures](../../hal/tests/test_virt.c). Run `make test-memory`
+to check how reservations affect the page ledger. For each good boot
+the [runner](../../tools/virt.py) asks QEMU for `info mtree -f` on a private QMP
+socket. Only the CPU's effective view counts. The RAM and PL011 bases
+and sizes must match the native serial output. The combined report
+stores both views in `machine_maps` for inspection.
+
+The [build](../../tools/build.py) selects `aarch64-pc-windows-msvc`, C23,
+freestanding general registers, no red zone, stack protector, jump tables,
+unwind tables or sibling calls. See [CPU flags](../../tools/ports.py). Apple Clang
+21.0.0 (clang-2100.5.3.3) used `-Os`. LLD links `/machine:arm64` at
+`0x41000000` with `/entry:efi_main` and the EFI application subsystem.
+Each image in `.build/aarch64-virt` must have a valid aligned entry
+in initialized executable bytes. The disk builder places that image
+at the target's own FAT fallback path.
+
+[Arm stack checking](../../tools/arm_stack.py) compares the preprocessed stubs
+to their exact contracts and checks direct calls in IR before optimization
+passes and in the actual assembly. Both passes use the same preprocessing
+flags. BL sets X30. Clang's static frame report includes any spill, so
+there is no x64 return-address charge. The measured EFI bound was 2,224 of
+4,096 bytes excluding firmware internals. The native bound was 240 of
+16,384 bytes. See the [serial transcript and input hashes](../../hal/docs/uefi.md#armvirt-serial-checkpoint).
+
+## Check guest portability
+
+Run `make portable` with Python 3.9 or later and Clang supporting C23
+and both Windows COFF targets. The check runs in `make test` too.
+It needs no linker, emulator, firmware or Arm host. The measured run
+used Apple Clang 21.0.0 (clang-2100.5.3.3).
+
+The [inventory](../../tools/guest_sources.py) lists each guest C or assembly
+unit by path, including the uploaded probes under `programs/tests`.
+The [checker](../../tools/portable.py) walks visible directories for `.c`,
+`.S` and `.s`. It skips host tools, hidden output and the host-only
+test directories in display, HAL, microkernel and monitor. Headers
+participate through their including source. A new unit, a removed
+exception or overlapping classifications require an inventory update.
+
+The common set covers [UEFI decoding and accounting](../../microkernel/docs/README.md#read-a-line-of-map),
+[Process](../../microkernel/docs/README.md#follow-a-process-result),
+[NVMe protocol](../../drivers/docs/README.md#what-belongs-in-user-support),
+bitmap text, key decoding, monitor buffers, hex input, byte streams,
+transfer framing, [command decisions and PE checks](../../monitor/docs/program.md#how-the-target-participates). Each compiles with the
+freestanding guest flags into a fresh temporary directory. Check the
+first little-endian COFF word for AMD64 (`8664`) or ARM64 (`AA64`).
+No object enters the guest build. The command prints the compiler,
+per-target successes and each exception with its owner and reason.
+The [negative cases](../../tools/test_portable.py) try an x86 fence on Arm,
+a real object of the wrong machine type and an out-of-date inventory.
+
+See the [shared decision](../../docs/adr/0001-guest-portability.md)
+for the limits of this evidence. Run `make build` for the selected
+port's stack checks and `make native` for protected execution and
+storage behavior on Q35.
+
+## What connects a C function to an assembly label?
+
+Look at `firmware_exit` in [loader.c](../../boot/loader.c). There's a
+declaration and a call, but no C body. Its body lives in
+[efi.S](../../boot/efi.S). The linker connects them by name.
+
+Start with `make build` in the [Makefile](../../Makefile). That recipe
+runs [build.py](../../tools/build.py) on the host. Follow `compile_image`.
+
+| Step | What goes in | What comes out |
+| --- | --- | --- |
+| Compile | A C source file and its headers | Clang produces assembly instructions for the guest CPU in a temporary `.s` file. |
+| Assemble | Generated `.s` or hand-written `.S` | An object file containing machine instructions, names and references that still need addresses. Clang preprocesses uppercase `.S` first. |
+| Link | All the guest objects | LLD resolves names such as `firmware_exit` and writes one PE32+ EFI application, `.build/monitor.efi`. |
+
+COFF stands for Common Object File Format. PE32+ is the 64-bit executable
+format the firmware loads. Each object is a piece the linker can combine.
+
+The compiler target selects x86-64 instructions, the COFF object format
+and the calling convention that UEFI expects. The host can be an Arm Mac.
+The guest has no host libraries. The linker selects `efi_main` as the entry
+point. The output contains the loader, HAL, microkernel, monitor and bitmap renderer.
+
+## See the assembly Clang wrote
+
+After `make build`, run this from the repository root. It uses the build's
+compiler settings and leaves a readable listing at `.build/loader.s`.
+
+```sh
+python3 -B - <<'PY'
+from tools.ports import selected
+from subprocess import run
+port = selected()
+run(port.cpu.compiler() + port.cpu.flags() + port.includes() + ["-Os", "-S", "boot/loader.c", "-o", ".build/loader.s"], check=True)
+PY
+grep -B 2 -A 2 'callq.*firmware_exit' .build/loader.s
+```
+
+Here is the relevant output from Apple Clang 21.0.0.
+
+```text
+movq    48(%rsp), %rdx
+movq    %rdi, %rcx
+callq   firmware_exit
+testq   %rax, %rax
+je      .LBB0_34
+```
+
+Read the first line as “copy eight bytes from the stack into RDX.”
+That is the map key. The next line copies the image handle into RCX.
+The `q` suffix means a 64-bit operation. After the call, the compiler
+tests the status in RAX. A zero result takes the success branch.
+Local labels, stack offsets and temporary registers can change on another
+build. Compare the two argument registers with the [firmware stub](../../boot/efi.S).
+
+## Why a build can stop before linking
+
+The guest has fixed stacks. A recursive call can grow one without limit.
+One pass through Clang records calls before optimization can hide a cycle.
+The second generates the instructions we assemble and a `.su` file with
+each function's stack use. [build.py](../../tools/build.py) also checks the
+hand-written assembly against a small set of known stubs.
+
+If A calls B and then C, A's frame stays live for both calls. B and C
+take turns. Count A plus the larger child and the return address.
+[The build tests](../../tools/test_build.py) include a shared child, a cycle and
+unresolved destinations. See the [first run](../../hal/docs/uefi.md)
+for the first measured inputs. Count call alignment, return addresses,
+the switch to the kernel stack and one non-nesting interrupt. The 4 KiB
+EFI budget covers our adapter. We assume firmware manages its own stack
+and makes no callback into the image. This check depends on the current
+Clang output and stubs. A general linker proof is still open under
+[Spec 06 C6](https://github.com/Mega-DOS/MD-Design/blob/main/docs/specs/06-base-languages.md#c6--recursion-and-assembly).
+
+### Stage 0 critical programs
+
+[Spec 06 C1 and C6](https://github.com/Mega-DOS/MD-Design/blob/main/docs/specs/06-base-languages.md)
+require a decision for every driver. The NVMe program runs in ring 3,
+but access to the controller gives it authority over media. A programming
+error could change persistent data. It therefore requires the same
+call graph and stack checks as the privileged image.
+
+| Critical output | Entry points | Stack budget |
+| --- | --- | --- |
+| Firmware loader | `efi_main` | 4 KiB on our side of the firmware boundary |
+| Native kernel, HAL and monitor | `enter`, `irq_entry`, `spurious_entry`, `fault_entry` | 16 KiB per kernel stack |
+| Ring transitions | `user_enter`, `timer_entry`, `stream_entry`, `exit_entry` and the [exception stubs](../../hal/switch.S) | 64 bytes parked on the caller's stack, up to 176 bytes on a separate 16 KiB entry stack |
+| NVMe driver | `nvme_main` | 4 KiB including the initial 40 bytes |
+
+The driver has its own graph. Four eight-byte argument slots plus a
+return slot give the entry alignment a C function expects. The CPU
+switches stacks when the driver enters the kernel. The build reports
+the longest path for each output and stops before replacing the working
+image if a bound is unknown or exceeds its budget. The operator's
+uploaded examples have no device authority and are ordinary programs.
+
+## How the file reaches firmware
+
+`make run` starts [q35.py](../../tools/q35.py). The [disk builder](../../tools/disk.py)
+creates a disk with a GUID partition table (GPT) and a FAT32 EFI System
+Partition. It writes the boot file at the x64 fallback path. The runner
+attaches that disk to an emulated NVMe controller. The guest's firmware
+has to find and load the file itself.
+
+Two independent connections reach QEMU. COM1 carries the operator's
+bytes. A private socket carries the QEMU Machine Protocol (QMP). For
+example, `:break` travels over QMP and the guest's reply comes back on
+COM1. The [guest tests](../../tools/check_guest.py) use the same separation to
+compare a reported memory edit with a direct read of guest RAM.
+
+## How the driver enters the image
+
+[build_driver](../../tools/build.py) compiles the NVMe driver as a separate x64
+program and links it at the fixed user address. A [COFF check](../../tools/driver_objects.py)
+verifies both machine fields, calls from protocol code to the three user
+operations and the instructions at their definitions. The same check
+runs on both CPU builds under `make portable` before any firmware is needed. The host refuses an
+extra section, directories or an entry outside its one text page. The
+generated header carries the machine code as constant bytes. Only the
+[x64 port](../../hal/x86_64/execution.c) includes this header. It copies
+the bytes to the user code page and supplies the entry offset to Process.
+The kernel call graph has no call into the driver.
+
+[The live test](../../tools/check_storage.py) identifies the namespace, faults
+the driver on an unmapped page and tries again. It checks the live
+admin mapping during the fault fixture. After each launch,
+[QMP](../../tools/check_driver_dma.py) checks the registers and VT-d root. A
+successful relaunch alone would miss stale permissions.

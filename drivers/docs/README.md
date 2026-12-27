@@ -2,15 +2,15 @@
 
 *Co-authored by Mega-DOS contributors and OpenAI Codex.*
 
-See the [storage terms](../GLOSSARY.md) and [publication rules](../../docs/adr/0002-boot-disk.md).
+See the [storage terms](GLOSSARY.md) and [publication rules](../../docs/adr/0002-boot-disk.md).
 
 Run `test nvme` on the default disposable Q35 guest. It should report
 serial MD0001 and namespace 1 should contain 135168 blocks of 512 bytes.
 Run `test driverfault` and expect a fault at 40204000. Try `test nvme`
 again. A second identification exercises a fresh launch after the fault.
 
-Start at [nvme_main](../nvme.c). The kernel enters user mode with a private
-x64 stack, no arguments and one request in [nvme_report](../nvme.h).
+Start at [nvme_main](../../driver/nvme.c). The kernel enters user mode with a private
+x64 stack, no arguments and one request in [nvme_report](../../driver/nvme.h).
 These hexadecimal addresses refer to two separate views of the same pages.
 
 | CPU virtual address | NVMe address | Purpose |
@@ -36,7 +36,7 @@ and waits for the controller to change the phase bit in the completion.
 The controller can now overwrite its answer on the next command, so copy
 the complete controller identity before selecting the firmware
 namespace. Identify Active Namespace List must return that ID when
-starting immediately before it. [Identify Namespace](../namespace.h)
+starting immediately before it. [Identify Namespace](../../driver/namespace.h)
 then supplies capacity, EUI-64 and the active block format. Only
 512-byte blocks without metadata or protection information are supported.
 Driver exit code 6 means the selected namespace could not be identified.
@@ -55,8 +55,8 @@ before reclaiming the pages. A timeout alone gives no such assurance.
 
 ## What belongs in user support
 
-The [driver](../nvme.c) owns command construction, phase checks and queue
-indices. The [three user operations](../support.h) give it no new grants.
+The [driver](../../driver/nvme.c) owns command construction, phase checks and queue
+indices. The [three user operations](../../driver/support.h) give it no new grants.
 Only the HAL can change mappings, route interrupts, switch privilege or
 [retire DMA](../../hal/docs/driver-dma.md). After a driver BREAK the
 [guest check](../../tools/check_storage.py) runs an ordinary upload. Reading
@@ -72,9 +72,9 @@ the former register window at `40200000` must fault before a fresh Identify.
 - `driver_exit` transfers the full status to the native exit gate. It never
   returns to user code.
 
-[Q35 support](../x86_64/support.c) uses MFENCE, PAUSE and INT 80h with
+[Q35 support](../../driver/x86_64/support.c) uses MFENCE, PAUSE and INT 80h with
 uncached device registers and coherent RAM. The separately linked driver
-and its calls share the 4 KiB stack bound. [Arm support](../aarch64/support.c)
+and its calls share the 4 KiB stack bound. [Arm support](../../driver/aarch64/support.c)
 emits DMB SY and YIELD. Its SVC 0 with X0 status and X8 zero is a
 compile-only probe of the [earlier call proposal](https://github.com/Mega-DOS/MD-Design/blob/5451a303d4868f66b2612000a5c56ba2c9e86317/docs/specs/04-execution-abi.md#earlier-aarch64-proposal).
 An Arm user ABI, Device register attributes, coherent Normal memory,
@@ -93,7 +93,7 @@ Mode 2 checks the requested address before creating I/O queues.
 An out-of-range request returns 2 after a clean shutdown with no media
 reads. Queue zero handles administration. Queue one accepts six Read
 commands. The first fetches the primary GPT header. Its
-[checked geometry](../gpt.h) selects the entry array. Four reads of
+[checked geometry](../../driver/gpt.h) selects the entry array. Four reads of
 eight blocks each fill the same 4 KiB DMA page in turn. The driver
 copies each chunk into its private report before asking for the next.
 The final command reads the operator's sector.
@@ -108,4 +108,4 @@ ranges. The selected ESP must match the boot GUID and extent.
 This reader supports revision 1.0 headers of 92 bytes and a 16 KiB
 entry array. The fixed bound keeps one transaction within the private
 report and queue depth. There is no GPT repair, authentication or
-write support. See [the live disk substitution](../../tools/docs/README.md#how-to-check-native-reads).
+write support. See [the live disk substitution](../../docs/test/regression.md#how-to-check-native-reads).

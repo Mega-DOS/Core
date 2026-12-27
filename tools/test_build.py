@@ -1,7 +1,7 @@
 """tools/test_build.py  |  Check call graphs before spending time booting a guest.
 
 Small compiler excerpts exercise the assumptions in build.py. The build
-also inspects our real C and assembly on every run. See docs/README.md.
+also inspects our real C and assembly on every run. See ../docs/tools/README.md.
 
 Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """

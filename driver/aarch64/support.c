@@ -1,7 +1,7 @@
 // driver/aarch64/support.c  |  Compile the driver for an Arm user ABI probe.
 //
 // A full-system DMB orders coherent memory and device accesses. It cannot
-// clean a cache or create an SMMU mapping. See ../docs/README.md.
+// clean a cache or create an SMMU mapping. See ../../drivers/docs/README.md.
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 

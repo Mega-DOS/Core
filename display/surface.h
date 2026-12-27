@@ -1,7 +1,7 @@
 // display/surface.h  |  Describe a caller's writable rectangle of pixels.
 //
 // The caller supplies a checked mapping. All dimensions count pixels.
-// See docs/README.md for the difference between stride and width.
+// See ../executive/docs/README.md for the difference between stride and width.
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 

@@ -20,11 +20,11 @@ The name a **process** uses for one of its live **grants**.
 
 **Kernel object kind**
 
-The internal category of a kernel resource, such as a [monitor buffer](../monitor/GLOSSARY.md). A kind conveys no authority over an instance.
+The internal category of a kernel resource, such as a [monitor buffer](../../monitor/docs/GLOSSARY.md). A kind conveys no authority over an instance.
 
 **Board memory profile**
 
-The RAM banks, holes, board reservations and external device ranges supplied by a board for [startup accounting](docs/README.md#read-a-line-of-map).
+The RAM banks, holes, board reservations and external device ranges supplied by a board for [startup accounting](README.md#read-a-line-of-map).
 
 **Board reservation**
 

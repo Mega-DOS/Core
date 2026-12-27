@@ -2,9 +2,9 @@
 
 *Co-authored by Mega-DOS contributors and OpenAI Codex.*
 
-[Context map](../../CONTEXT-MAP.md) · [Startup order](../../microkernel/docs/README.md) · [Repeat the test](../../tools/docs/README.md#how-to-check-dma-isolation)
+[Context map](../../docs/CONTEXT-MAP.md) · [Startup order](../../microkernel/docs/README.md) · [Repeat the test](../../docs/test/regression.md#how-to-check-dma-isolation)
 
-Run `make dma` on the [disposable Q35 machine](../../README.md#run-the-monitor).
+Run `make dma` on the [disposable Q35 machine](../../docs/README.md#run-the-monitor).
 Look for the **same address** on the second and fourth lines of this part
 of `status`. The addresses are hexadecimal and can move between builds.
 
@@ -42,7 +42,7 @@ The HAL refuses unknown devices before starting its own probe. The
 supported topology has the Q35 host bridge in slot 0 and the chipset
 functions in slot 31, including an empty SATA controller. Slots 1 through
 30 accept one NVMe controller and optionally one standard VGA device,
-each at function zero. The [boot path](../../boot/docs/README.md#which-controller-did-firmware-use)
+each at function zero. The [boot path](uefi.md#which-controller-did-firmware-use)
 must match the sole NVMe endpoint. Bridges, multiple segments, additional
 functions and hotplug are outside the fixture. On [this QEMU controller](https://github.com/qemu/qemu/blob/v10.0.12/hw/nvme/ctrl.c#L7149-L7210),
 disabling the controller drains namespaces and retires its queues.
@@ -89,7 +89,7 @@ before the HAL allows the controller to use it.
 
 Follow [vtd_start](../vtd.c). Its root table selects a bus. Each bus can have a context
 table that selects a device and function. The default PCI address `00:01.0`
-means bus zero, slot one, function zero. The [requester ID](../GLOSSARY.md)
+means bus zero, slot one, function zero. The [requester ID](GLOSSARY.md)
 is `(bus << 8) | (slot << 3) | function`, which gives **8** by default.
 In slot 3 this becomes hexadecimal `18`. Only the observed requester gets
 a context. It selects domain 1 and a three-level page table.

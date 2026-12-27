@@ -1,7 +1,7 @@
 // tools/utm.c  |  Start the local UTM emulator from a command line on macOS.
 //
 // This host program gives the runner the same argument and exit path as
-// a standalone QEMU binary. No part enters the guest. See docs/README.md.
+// a standalone QEMU binary. No part enters the guest. See ../docs/tools/README.md.
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 

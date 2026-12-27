@@ -1,7 +1,7 @@
 """tools/check_dma.py  |  Cross-check the guest's DMA evidence on Q35.
 
 Use separate observations from the COM1 transcript, physical memory and
-the pinned QEMU trace. All boots use a private snapshot. See docs/README.md.
+the pinned QEMU trace. All boots use a private snapshot. See ../docs/tools/README.md.
 
 Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """

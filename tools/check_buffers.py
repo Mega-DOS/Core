@@ -1,7 +1,7 @@
 """tools/check_buffers.py  |  Exercise monitor RAM on a booted Q35.
 
 Use both keyboard and serial commands. QEMU can inspect the disposable
-guest's backing pages independently. See docs/README.md.
+guest's backing pages independently. See ../docs/tools/README.md.
 
 Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """

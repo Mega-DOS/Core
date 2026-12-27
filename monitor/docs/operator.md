@@ -2,12 +2,12 @@
 
 *Co-authored by Mega-DOS contributors and OpenAI Codex.*
 
-[Machine monitor](../README.md) · [Follow a command in C](README.md) · [Serial protocol](../serial-protocol.md)
+[Follow a command in C](README.md) · [Serial protocol](serial-protocol.md)
 
 ## At the prompt
 
-[Boot the disposable disk](../../README.md#run-the-monitor). After firmware I/O
-ends, the [HAL](../../hal/README.md) prints the monitor's output over COM1.
+[Boot the disposable disk](../../docs/README.md#run-the-monitor). After firmware I/O
+ends, the [HAL](../../hal/docs/README.md) prints the monitor's output over COM1.
 Commands accept up to 79 printable ASCII characters. Type commands and
 subcommands in lowercase. `help` works. `HELP`, `HeLp` and `test FAIL`
 return `Unknown command or arguments. Try help`. Names match exactly.
@@ -18,8 +18,8 @@ An overlong line or an invalid byte invalidates the entire command.
 | --- | --- |
 | `help` | List available operations. |
 | `test user` | [Return the ring 3 code selector](../../hal/docs/user.md) as the exit status. |
-| `read block` | [Read one 512-byte block](../../driver/docs/README.md#read-a-block) from the matched boot disk. The block number is decimal. |
-| `test nvme` | [Start the isolated driver](../../driver/docs/README.md) and report controller identity and namespace geometry. |
+| `read block` | [Read one 512-byte block](../../drivers/docs/README.md#read-a-block) from the matched boot disk. The block number is decimal. |
+| `test nvme` | [Start the isolated driver](../../drivers/docs/README.md) and report controller identity and namespace geometry. |
 | `test driverfault` | Take a user fault with the disk enabled, then stop it and revoke the binding. |
 | `test timer` | [Preempt and resume](../../hal/docs/user.md#take-the-cpu-back) a loop four times, then contain its deliberate fault. |
 | `test fault` | Try a user write to monitor scratch and report the protection fault. |
@@ -36,7 +36,7 @@ An overlong line or an invalid byte invalidates the entire command.
 | `create name size` | Reserve an empty buffer. Use decimal bytes, `K` or `k` for KiB, `M` or `m` for MiB. |
 | `buffers` | List names, readable lengths, capacities and states, then show free space in the pool. |
 | `put name bytes` | Finish an empty buffer with compact or space-separated hex pairs. Use `-` for a complete zero-byte result. |
-| `load name [frames]` | Receive a [binary artifact](../serial-protocol.md#binary-frame) from COM1 in an empty buffer. |
+| `load name [frames]` | Receive a [binary artifact](serial-protocol.md#binary-frame) from COM1 in an empty buffer. |
 | `save name [frames]` | Export exactly the produced bytes of a complete buffer. |
 | `dump name [frames]` | Extract incomplete bytes for diagnosis. The buffer remains incomplete. |
 | `place name [address]` | [Copy the complete buffer to scratch](#place-bytes-in-scratch) and report its physical range. |
@@ -79,7 +79,7 @@ uploaded image complete. Try `EXIT.EXE` in another buffer for exit 42.
 Read the [accepted PE32+ subset](program.md) before trying other images.
 
 To pass a result to another program without a host transfer, follow
-[copy and count](../../programs/docs/README.md). The full form is
+[copy and count](../../docs/test/guest-programs.md). The full form is
 `run name input output log`. Each slot takes a different buffer. The
 input must be complete and both destinations must be empty. During
 BREAK, inspect the bytes with `exam` and the pins with `buffers`.
@@ -89,7 +89,7 @@ can be saved or passed on.
 ## See the framebuffer
 
 With `make display`, look at `.build/live.png` after each prompt. The
-[framebuffer console](../../display/docs/README.md) shows the accepted command
+[framebuffer console](../../executive/docs/README.md) shows the accepted command
 line in mint and the reply in white. It draws the edited line on submission.
 Raw stream writes bypass the display.
 
@@ -308,7 +308,7 @@ lowercase. The host sends only the verb, exact buffer name and optional
 `frames` over COM1. For example, `:save IMAGE .build/returned.efi` sends
 `save IMAGE frames` and waits for `READY SAVE FRAMES`. Quote paths with spaces.
 The [file client](../../tools/artifacts.py) uses one ordinary frame for
-uploads up to 4 KiB and [numbered records](../serial-protocol.md#multiple-frames)
+uploads up to 4 KiB and [numbered records](serial-protocol.md#multiple-frames)
 for longer uploads and all file exports. Guest keyboard commands can
 inspect the result. File paths stay on the host.
 
@@ -319,7 +319,7 @@ an incomplete result, use `:dump IMAGE .build/partial`. The host writes
 file with this suffix are refused. A failed export leaves the original
 available to try again. A failed upload needs a new empty reservation.
 
-Run `make artifacts` for the [automated exercise](../../tools/docs/README.md#how-to-check-file-transfers).
+Run `make artifacts` for the [automated exercise](../../docs/test/regression.md#how-to-check-file-transfers).
 Add `Q35_ARGS=--serial` to inspect `BOOT` (the boot image), `ALL`
 (every byte value) and `CUT` (one good record before BREAK) in that guest.
 
@@ -352,7 +352,7 @@ A pause alone never restores the prompt.
 
 ## Use the keyboard
 
-Run `make keyboard` for a live [guest window](../../tools/docs/README.md#how-to-try-the-keyboard).
+Run `make keyboard` for a live [guest window](../../docs/test/regression.md#how-to-try-the-keyboard).
 The Stage 0 guest listens on the first PS/2 port of the emulated Q35
 i8042 when a display is mapped. Use the US layout, letters, number row,
 punctuation, Shift, Space, Backspace, Delete and Return or keypad Enter.

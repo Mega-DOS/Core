@@ -1,7 +1,7 @@
 // programs/tests/pause.c  |  Give QMP time to interrupt real stream calls.
 //
 // The host recognizes lower-case output pages while the upper-case source
-// stays pinned. See ../docs/README.md for the two checkpoints.
+// stays pinned. See ../../docs/test/guest-programs.md for the two checkpoints.
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 

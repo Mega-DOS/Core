@@ -1,7 +1,7 @@
 // hal/tests/test_namespace.c  |  Check NVMe namespace format evidence.
 //
 // Fixed Identify Namespace bytes exercise the decoder without PCI or DMA.
-// See ../../driver/docs/README.md for the independent read.
+// See ../../drivers/docs/README.md for the independent read.
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 

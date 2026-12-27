@@ -2,11 +2,11 @@
 
 *Co-authored by Mega-DOS contributors and OpenAI Codex.*
 
-**Stage 0.** Use COM1 to operate the [machine monitor](README.md) and move artifacts between host files and [named RAM buffers](README.md#try-a-named-buffer). The [operator guide](README.md#transfer-host-files) explains the colon commands. Only the native verbs below cross the wire.
+**Stage 0.** Use COM1 to operate the [machine monitor](README.md) and move artifacts between host files and [named RAM buffers](operator.md#try-a-named-buffer). The [operator guide](operator.md#transfer-host-files) explains the colon commands. Only the native verbs below cross the wire.
 
 ## Connect to the monitor
 
-Use a private, eight-bit clean, bidirectional stream. Disable host echo, newline conversion and software flow control. All 256 byte values can occur in a payload. Protect the host end as a [developer console](README.md#who-can-enter).
+Use a private, eight-bit clean, bidirectional stream. Disable host echo, newline conversion and software flow control. All 256 byte values can occur in a payload. Protect the host end as a [developer console](operator.md#who-can-enter).
 
 For automated QEMU runs, use `-chardev stdio,id=com1,signal=off,mux=off -serial chardev:com1`. On a separate private QMP connection, negotiate capabilities and use `chardev-send-break` with `id` set to `com1`. Confirm delivery at the guest. For an interactive QEMU multiplexer, focus COM1 and type Ctrl-A then `b` for BREAK. Double Ctrl-A to send one literal `01` through that multiplexer. Quoting ends at the host. See the [Q35 interrupt experiment](https://github.com/Mega-DOS/MD-Design/blob/main/research/serial-break.md).
 
@@ -14,7 +14,7 @@ Wait for the native banner and `*` prompt. They follow successful handoff, prote
 
 ## Command mode
 
-COM1 shares the [monitor session](README.md#use-the-keyboard) with the
+COM1 shares the [monitor session](operator.md#use-the-keyboard) with the
 local keyboard. Expect ordinary replies and prompts from either input.
 The monitor never echoes command lines onto COM1. Each device keeps its
 own draft. When automating a command sequence, keep the keyboard idle
@@ -40,13 +40,13 @@ retain their uppercase spelling.
 | `peek SOURCE 1` | Read one produced byte by hexadecimal offset. |
 | `exam SOURCE 0` | Display up to 64 produced bytes in hex and ASCII from the specified offset. |
 | `place SOURCE [address]` | Copy a complete nonempty source into physical scratch at the base or a hexadecimal origin. Report inclusive bounds and decimal byte count. |
-| `go address` | [Surrender the guest](README.md#give-up-the-machine). End with a single CR. Successful transfer produces no monitor reply or prompt. Treat all later bytes as raw output. |
+| `go address` | [Surrender the guest](operator.md#give-up-the-machine). End with a single CR. Successful transfer produces no monitor reply or prompt. Treat all later bytes as raw output. |
 | `exam address` | Display up to 64 bytes in the physical scratch range from `status`. |
 | `load SOURCE` | Host sends one artifact into an empty reserved buffer. Publish only after verification. |
 | `save OBJECT` | Monitor sends exactly the recorded bytes of a complete artifact. Reject empty, in-use or incomplete buffers. |
 | `dump OBJECT` | Monitor sends the produced bytes of an incomplete result for diagnosis. Keep the result marked incomplete at both ends. |
 
-An [`exam` reply](README.md#examine-memory) can contain literal stars.
+An [`exam` reply](operator.md#examine-memory) can contain literal stars.
 Recognize the prompt at the beginning of a line. An empty command receives
 a bare star. Binary transfers always follow the counted protocol below.
 
@@ -165,14 +165,14 @@ On a clean ACK the monitor returns to the prompt. A retry always starts a new tr
 
 ## Abort and resynchronize
 
-BREAK is a [serial line condition](../hal/GLOSSARY.md), independent of every byte value. During a transfer it aborts the attempt. An actual NUL never does. BREAK can overtake buffered data. On BREAK, truncation, bad framing, timeout, overrun or uncertain completion, keep the command interpreter closed.
+BREAK is a [serial line condition](../../hal/docs/GLOSSARY.md), independent of every byte value. During a transfer it aborts the attempt. An actual NUL never does. BREAK can overtake buffered data. On BREAK, truncation, bad framing, timeout, overrun or uncertain completion, keep the command interpreter closed.
 
 1. Stop the sender. Both peers discard partial framing state and clear pending traffic in both directions. Keep all arriving bytes away from command dispatch, even an apparent ENQ, ACK or `go` line.
 2. Establish that old data cannot still arrive. An idle interval, one empty UART FIFO or a successful QMP reply cannot establish this. If either end cannot guarantee it, reset the connection and discard old queues. Stay closed if a clean connection cannot be established.
 3. Only on that clean connection does the host send ENQ (`05`). The monitor replies with ACK (`06`) and a fresh `*` prompt. The host waits for both before sending a command. Unexpected bytes or a failed exchange restart recovery.
 
-The sync ACK reports readiness only. It cannot complete an earlier transfer. A link reset must clear transport queues without trusting any queued command. On this Q35 fixture, the [adapter](../tools/docs/README.md#how-to-replace-a-broken-connection) replaces the COM1 backend through private QMP and signals the [HAL](../hal/docs/README.md#why-a-fifo-flush-isnt-enough) outside the data stream. Neither a repeated BREAK nor a byte pattern can announce that replacement. The guest has no transfer timer. If the sender stalls partway through a frame, the operator or host must interrupt it with BREAK. A timeout alone cannot reopen command mode.
+The sync ACK reports readiness only. It cannot complete an earlier transfer. A link reset must clear transport queues without trusting any queued command. On this Q35 fixture, the [adapter](../../docs/test/regression.md#how-to-replace-a-broken-connection) replaces the COM1 backend through private QMP and signals the [HAL](../../hal/docs/README.md#why-a-fifo-flush-isnt-enough) outside the data stream. Neither a repeated BREAK nor a byte pattern can announce that replacement. The guest has no transfer timer. If the sender stalls partway through a frame, the operator or host must interrupt it with BREAK. A timeout alone cannot reopen command mode.
 
 ## Check the examples
 
-From the MD-Core root, run `python3 -B monitor/tests/test_serial_protocol.py`. The [host checks](tests/test_serial_protocol.py) read both frames above, independently verify their CRCs and reject single-bit changes. They also exercise all byte values, short capacity, malformed sizes and truncation. The [guest buffer checks](../tools/check_buffers.py) exercise reservation and release. Run `make test-transfer` to interrupt the receiver at every field and [verify the file trace](../tools/test_artifacts.py). Run `make recovery` to [break and reconnect COM1](../tools/check_recovery.py) on a live guest. Run `make artifacts` for the [file round trip and diagnostic checks](../tools/check_artifacts.py).
+From the MD-Core root, run `python3 -B monitor/tests/test_serial_protocol.py`. The [host checks](../tests/test_serial_protocol.py) read both frames above, independently verify their CRCs and reject single-bit changes. They also exercise all byte values, short capacity, malformed sizes and truncation. The [guest buffer checks](../../tools/check_buffers.py) exercise reservation and release. Run `make test-transfer` to interrupt the receiver at every field and [verify the file trace](../../tools/test_artifacts.py). Run `make recovery` to [break and reconnect COM1](../../tools/check_recovery.py) on a live guest. Run `make artifacts` for the [file round trip and diagnostic checks](../../tools/check_artifacts.py).

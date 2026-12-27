@@ -1,7 +1,7 @@
 """tools/driver_objects.py  |  Verify both halves of a native driver build.
 
 Inspect ordinary Clang COFF objects before linking or reporting success.
-See ../driver/docs/README.md for the three user operations.
+See ../drivers/docs/README.md for the three user operations.
 
 Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """

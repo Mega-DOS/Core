@@ -2,7 +2,7 @@
 
 Follow compile_image for the two compiler passes, assembly and final link.
 The port selects sources and compiler settings. The x64 stack checks
-assume the exact preprocessed stubs described in docs/README.md.
+assume the exact preprocessed stubs described in ../docs/tools/README.md.
 
 Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """

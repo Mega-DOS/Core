@@ -2,7 +2,7 @@
 
 Paths are repository-relative. Portable C may use common declarations but
 must work without native instructions or knowledge of target state. Include
-dependencies count too. See docs/README.md for the build checks.
+dependencies count too. See ../docs/tools/README.md for the build checks.
 
 Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """

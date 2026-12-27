@@ -1,7 +1,7 @@
 """tools/check_streams.py  |  Exercise real Stage 0 programs over COM1.
 
 Upload each PE image like any other file. Check replies and compare exports
-on the host independently of the program. See ../programs/docs/README.md.
+on the host independently of the program. See ../docs/test/guest-programs.md.
 
 Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """

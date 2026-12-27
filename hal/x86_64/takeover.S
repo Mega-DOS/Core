@@ -1,7 +1,7 @@
 // hal/x86_64/takeover.S  |  Enter the native kernel after UEFI exit.
 //
 // The x64 loader passes a handoff record, length and aligned stack top.
-// No more firmware calls are safe. See ../../boot/docs/README.md.
+// No more firmware calls are safe. See ../docs/uefi.md.
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 

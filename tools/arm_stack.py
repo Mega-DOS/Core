@@ -2,7 +2,7 @@
 
 The two checked stubs allocate nothing. Clang reports static frame sizes
 for C, including any saved link register. Firmware internals lie outside
-our call graph. See docs/README.md.
+our call graph. See ../docs/tools/README.md.
 
 Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """

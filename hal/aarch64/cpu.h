@@ -1,7 +1,7 @@
 // hal/aarch64/cpu.h  |  Inspect entry and park this one AArch64 CPU.
 //
 // The checkpoint has no scheduler or interrupt handlers. WFE may wake
-// spuriously, so stay in the loop. See ../../boot/docs/README.md.
+// spuriously, so stay in the loop. See ../docs/uefi.md.
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 

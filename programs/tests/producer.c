@@ -1,7 +1,7 @@
 // programs/tests/producer.c  |  Observe separate counted transfers from ring 3.
 //
 // Return success even after a correctly reported short write. This makes
-// the launcher prove it remembers the loss itself. See ../docs/README.md.
+// the launcher prove it remembers the loss itself. See ../../docs/test/guest-programs.md.
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 

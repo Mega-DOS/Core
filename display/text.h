@@ -1,7 +1,7 @@
 // display/text.h  |  Draw fixed-width text on a caller's pixel surface.
 //
 // Each caller owns its screen, font and terminal. No device discovery,
-// memory allocation or firmware dependency. See docs/README.md.
+// memory allocation or firmware dependency. See ../executive/docs/README.md.
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 

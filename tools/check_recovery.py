@@ -1,7 +1,7 @@
 """tools/check_recovery.py  |  Break a real COM1 upload on a running Q35.
 
 Use the private QMP channel to check memory and interrupt the UART.
-All commands and frames travel over COM1. See docs/README.md.
+All commands and frames travel over COM1. See ../docs/tools/README.md.
 
 Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """

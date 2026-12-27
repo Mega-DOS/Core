@@ -1,7 +1,7 @@
 """tools/check_screen.py  |  Compare actual Q35 pixels with the serial transcript.
 
 Reconstruct both measured OVMF displays independently of the guest C
-renderer. The two share only the font data. See docs/README.md.
+renderer. The two share only the font data. See ../docs/tools/README.md.
 
 Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """

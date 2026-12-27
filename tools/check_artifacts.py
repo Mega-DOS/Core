@@ -1,7 +1,7 @@
 """tools/check_artifacts.py  |  Round-trip files through a booted Q35.
 
 Exercise the operator's file commands and the raw protocol on the same
-guest. Inspect files, buffer states and pixels. See docs/README.md.
+guest. Inspect files, buffer states and pixels. See ../docs/tools/README.md.
 
 Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """

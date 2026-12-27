@@ -1,7 +1,7 @@
 """tools/test_regression.py  |  Fail closed at the combined command boundary.
 
 Keep the real runners and replace compilation and QEMU in a disposable
-checkout. No firmware, display or guest is needed. See docs/README.md.
+checkout. No firmware, display or guest is needed. See ../docs/tools/README.md.
 
 Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """

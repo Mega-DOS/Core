@@ -3,7 +3,7 @@
 // The loader calls each label with BL. X0 through X7 and then the stack
 // carry arguments. X30 holds the return address. X16 is scratch. BR leaves
 // X30 and SP alone so firmware returns straight to C with status in X0.
-// See ../../boot/docs/README.md for the lifetime of the service tables.
+// See ../docs/uefi.md for the lifetime of the service tables.
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 

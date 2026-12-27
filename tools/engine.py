@@ -1,6 +1,6 @@
 """tools/engine.py  |  Select host QEMU and prepare private UEFI flash.
 
-Each boot supplies its own temporary directory. See docs/README.md.
+Each boot supplies its own temporary directory. See ../docs/tools/README.md.
 
 Copyright (c) 2026 Mega-DOS contributors. Co-authored with OpenAI Codex.
 MIT, see LICENSE.

@@ -1,7 +1,7 @@
 """tools/test_switch.py | Check the stale tick assembly and stack proof.
 
 The guard observes the exact board-preprocessed assembly contract used by
-build.py. See docs/README.md for the supported x64 interrupt frames.
+build.py. See ../docs/tools/README.md for the supported x64 interrupt frames.
 
 Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """

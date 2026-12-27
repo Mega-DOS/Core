@@ -2,7 +2,9 @@
 
 *Co-authored by Mega-DOS contributors and OpenAI Codex.*
 
-[Context map](../../CONTEXT-MAP.md) · [Previous · Leaving firmware](../../boot/docs/README.md)
+[Context map](../../docs/CONTEXT-MAP.md) · [Previous · Leaving firmware](../../hal/docs/uefi.md)
+
+[Memory accounting](#read-a-line-of-map) · [Process lifetime](#follow-a-process-result) · [Glossary](GLOSSARY.md)
 
 ## Who is in charge now?
 
@@ -36,7 +38,7 @@ cursor and two independent writer records private.
 Follow one trip through `execute`. Process supplies an entry offset and the
 launch record length. [The CPU port](../../hal/x86_64/execution.c) prepares
 its private frame. The HAL maps the pages. Each [`cpu_step`](../../hal/execution.h)
-returns one [CPU event](../../hal/GLOSSARY.md).
+returns one [CPU event](../../hal/docs/GLOSSARY.md).
 
 | Event | What Process does next |
 | --- | --- |
@@ -121,13 +123,13 @@ and the page tables all count toward the image. So does the monitor's
 [2 MiB buffer pool](../../monitor/docs/README.md#follow-a-named-buffer).
 Creating a buffer changes how much of that pool is free. The conventional
 RAM snapshot from firmware stays the same. Count each page only once.
-See the [measured frame totals](../../boot/docs/first-boot.md).
+See the [measured frame totals](../../hal/docs/first-boot.md).
 
 ## Who owns the process?
 
 [process.c](../process.c) owns one context. The monitor borrows that slot
 for an uploaded program, a built-in test or the [separately built NVMe
-driver](../../driver/docs/README.md). Each launch starts with a fresh
+driver](../../drivers/docs/README.md). Each launch starts with a fresh
 register frame, a private stack and a read-only launch record. On a timer
 tick the [HAL](../../hal/docs/user.md) returns control to the kernel.
 A suspended program keeps its pages and buffer reservation. An exit,
@@ -159,7 +161,7 @@ interfaces keep the kernel enum private.
   One boot in `make test` deliberately adds a USB controller.
 - **`VT-d`** errors mean the remapping unit is absent, unsuitable or
   failed to acknowledge a change. **`DMA`** errors mean the transfer
-  checks or invalidation failed. See the [negative boots](../../tools/docs/README.md#how-to-check-dma-isolation).
+  checks or invalidation failed. See the [negative boots](../../docs/test/regression.md#how-to-check-dma-isolation).
 
 A native `STOP` followed by reset differs from the controlled error returned
 by [`test fail`](../../monitor/docs/README.md#why-the-failure-is-useful).

@@ -1,7 +1,7 @@
 """tools/portable.py  |  Compile the common guest sources on both CPU targets.
 
 Run from a checkout with Clang. No linker, firmware or emulator is needed.
-The architecture inventory and scope of this check are in docs/README.md.
+The architecture inventory and scope of this check are in ../docs/tools/README.md.
 
 Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """

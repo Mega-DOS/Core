@@ -1,7 +1,7 @@
 """tools/screen.py  |  Read the guest's visible pixels through QEMU.
 
 Keep the emulator headless. Use its raw P6 screen dump even on builds
-without libpng. See docs/README.md for the guest checks.
+without libpng. See ../docs/tools/README.md for the guest checks.
 
 Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """

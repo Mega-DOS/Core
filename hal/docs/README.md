@@ -2,11 +2,13 @@
 
 *Co-authored by Mega-DOS contributors and OpenAI Codex.*
 
-[Context map](../../CONTEXT-MAP.md) · [Previous · Startup checklist](../../microkernel/docs/README.md)
+[Context map](../../docs/CONTEXT-MAP.md) · [Previous · Startup checklist](../../microkernel/docs/README.md)
+
+[UEFI handoff](uefi.md) · [DMA proof](dma.md) · [Driver bindings](driver-dma.md) · [User execution](user.md) · [Glossary](GLOSSARY.md)
 
 ## CPU and board responsibilities
 
-The [build](../../tools/docs/README.md#select-the-cpu-and-board) binds
+The [build](../../docs/tools/build.md#select-the-cpu-and-board) binds
 direct calls and native instructions before boot. The [x64 CPU](../x86_64/cpu.h)
 owns the stack transition, exception frame, translation format, wait and
 halt sequences, I/O instructions and ordering. The [Q35 board](../q35/board.h)
@@ -17,7 +19,7 @@ For one user slice the [Q35 timer](../q35/timer.c) starts a one-shot
 countdown. The [CPU switch](../switch.S) saves execution state.
 On return the board cancels the timer. Only a timer interrupt gets an
 acknowledgement. The [UEFI adapter](../../boot/loader.c) has already
-finished. The [NVMe protocol](../../driver/docs/README.md) still runs
+finished. The [NVMe protocol](../../drivers/docs/README.md) still runs
 in its own ring 3 program under a temporary binding.
 
 ## Before using the CPU
@@ -84,7 +86,7 @@ Run `make test-discovery` for malformed inputs and the synthetic
 `PCIe ECAM E0000000  bytes 10000000` with the reference pair and
 `PCIe ECAM B0000000  bytes 10000000` with UTM 5.0.9. Each matched the
 inclusive range for `pcie-mmcfg-mmio` in QMP's `info mtree`. Each boot
-accounted for 32,768 pages. [Repeat the boots](../../tools/docs/README.md#prepare-the-host)
+accounted for 32,768 pages. [Repeat the boots](../../docs/tools/qemu.md#prepare-the-host)
 and compare `map`, `status` and `read 1`.
 
 ## Where the CPU goes on a fault
@@ -127,7 +129,7 @@ Before switching page tables, the HAL [tests device memory permissions](dma.md)
 with three NVMe admin commands. Follow the same page from a permitted
 write to a denied retry, then see why the controller stops a second time.
 
-The [measured register values](../../boot/docs/first-boot.md) come
+The [measured register values](first-boot.md) come
 from this particular emulated device. The monitor retains those values so
 `status` can report them after the controller's registers disappear from
 the CPU's address space. The native guest leaves the disk offline.
@@ -228,12 +230,12 @@ cross two 2 MiB boundaries, requiring three leaf tables for the image alone.
 
 An absent or unsuitable mode leaves the surface empty. The same monitor
 then operates over COM1 alone. To follow a pixel store, continue to the
-[bitmap renderer](../../display/docs/README.md).
+[bitmap renderer](../../executive/docs/README.md).
 
 ## Which port can arm the monitor?
 
 Only COM1 can accept serial commands on this board. A floating bus
-at loader entry triggers the [firmware display stop](../../boot/docs/README.md#when-the-serial-console-is-missing).
+at loader entry triggers the [firmware display stop](uefi.md#when-the-serial-console-is-missing).
 After exit the [emergency path](../serial.c) probes the designated 16550A on
 eight byte ports starting at `3F8`. This lets a failed CPU check or
 a broken ACPI directory report a reason. No input handler is armed.
@@ -271,7 +273,7 @@ An ISA interrupt number, an I/O APIC pin and a CPU vector answer
 different questions. Which device needs service? Which wire carries the
 signal? Which handler should run?
 
-Both tested OVMF configurations supply a 120-byte [MADT](../GLOSSARY.md).
+Both tested OVMF configurations supply a 120-byte [MADT](GLOSSARY.md).
 The I/O APIC starts at global system interrupt zero. The timer on ISA
 line 0 goes to pin 2. Lines 5, 9, 10 and 11 request active-high,
 level-triggered delivery. The table leaves COM1 on line 4 and the
@@ -324,7 +326,7 @@ but constantly polling an idle keyboard would keep the CPU busy.
 
 Why save line errors? Reading status can clear the BREAK indication. Even
 a check for transmitter space can consume it. The HAL preserves the flag
-so a [BREAK](../GLOSSARY.md) still differs from receiving a zero byte.
+so a [BREAK](GLOSSARY.md) still differs from receiving a zero byte.
 
 ## Why a FIFO flush isn't enough
 
@@ -338,7 +340,7 @@ a transfer. [`console_read`](../serial.c) handles a saved condition before
 reading the data register. It clears the receive FIFO so the zero byte
 that can accompany BREAK cannot escape into the editor.
 
-The [trusted Q35 adapter](../../tools/docs/README.md#how-to-replace-a-broken-connection)
+The [trusted Q35 adapter](../../docs/test/regression.md#how-to-replace-a-broken-connection)
 and [`serial_after_reset`](../serial.c) share one byte outside the serial
 stream. The 16550 scratch register at COM1 base `3F8` plus 7 is I/O port
 `3FF` in hex. It is separate from the monitor's 4 KiB scratch RAM.
@@ -366,7 +368,7 @@ also discards the old receive queue. See [the two checksum loops](../../monitor/
 
 ## How the keyboard wakes the CPU
 
-At the native prompt, press **H** in the [guest window](../../tools/docs/README.md#how-to-try-the-keyboard).
+At the native prompt, press **H** in the [guest window](../../docs/test/regression.md#how-to-try-the-keyboard).
 COM1 receives nothing from this key. The Q35 keyboard controller raises
 interrupt line 1. Follow [`route`](../serial.c). The redirection pair
 for line 1 starts at register `0x10 + 2 × 1 = 0x12`. The HAL writes

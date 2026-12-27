@@ -20,7 +20,7 @@ A process-context identifier lets a CPU retain translations from different addre
 
 **CPU event**
 
-The reason user execution [returned to the kernel](execution.h). A call requests a service, preemption gives the kernel a scheduling choice, and an exit or fault ends execution. The HAL keeps the saved registers private.
+The reason user execution [returned to the kernel](../execution.h). A call requests a service, preemption gives the kernel a scheduling choice, and an exit or fault ends execution. The HAL keeps the saved registers private.
 
 **Firmware handoff**
 
@@ -32,15 +32,15 @@ The firmware's binary description of the Arm board. Each address or length uses 
 
 **PL011**
 
-The Arm UART selected by the device tree's standard output path. The checkpoint uses its inherited configuration for bounded [serial output](../boot/docs/README.md#armvirt-serial-checkpoint).
+The Arm UART selected by the device tree's standard output path. The checkpoint uses its inherited configuration for bounded [serial output](uefi.md#armvirt-serial-checkpoint).
 
 **Boot route**
 
-The [UEFI device path](../boot/docs/README.md#which-controller-did-firmware-use) from the firmware root through a PCI function to the boot [namespace and partition](../driver/GLOSSARY.md). The HAL matches the root and function to the hardware before granting DMA.
+The [UEFI device path](uefi.md#which-controller-did-firmware-use) from the firmware root through a PCI function to the boot [namespace and partition](../../drivers/docs/GLOSSARY.md). The HAL matches the root and function to the hardware before granting DMA.
 
 **ECAM**
 
-The PCI Express enhanced configuration access mechanism. The host bridge decodes a physical window with one 4 KiB page per function. The ACPI MCFG table describes its base, segment and buses. [Board discovery](docs/README.md#where-the-pcie-window-came-from) checks that description against the decoder.
+The PCI Express enhanced configuration access mechanism. The host bridge decodes a physical window with one 4 KiB page per function. The ACPI MCFG table describes its base, segment and buses. [Board discovery](README.md#where-the-pcie-window-came-from) checks that description against the decoder.
 
 **FADT**
 
@@ -68,7 +68,7 @@ The firmware number of an interrupt input. Subtract the I/O APIC's first global 
 
 **BAR**
 
-A PCI base address register. [The HAL](docs/driver-dma.md#bind-before-dispatch) measures the full decoded range and grants selected pages inside it.
+A PCI base address register. [The HAL](driver-dma.md#bind-before-dispatch) measures the full decoded range and grants selected pages inside it.
 
 **MSI-X**
 
@@ -80,7 +80,7 @@ The hardware identity attached to a direct memory access (DMA) request. The rema
 
 **DMAR**
 
-The ACPI DMA remapping table. Each hardware unit definition (DRHD) describes an Intel VT-d register block and which devices it covers. The HAL [matches scopes to PCI functions](docs/dma.md#which-unit-checks-this-requester) before accessing the unit.
+The ACPI DMA remapping table. Each hardware unit definition (DRHD) describes an Intel VT-d register block and which devices it covers. The HAL [matches scopes to PCI functions](dma.md#which-unit-checks-this-requester) before accessing the unit.
 
 **IOTLB**
 
@@ -88,7 +88,7 @@ The remapping unit's cache of translations for device addresses. Removing an ent
 
 **DMA mapping**
 
-A translation from a device address to physical memory with read or write permission for a **DMA requester**. It is distinct from a [process grant](../microkernel/GLOSSARY.md).
+A translation from a device address to physical memory with read or write permission for a **DMA requester**. It is distinct from a [process grant](../../microkernel/docs/GLOSSARY.md).
 
 **DMA isolation**
 
@@ -96,7 +96,7 @@ Hardware enforcement of the **DMA mappings** that limit which memory each **DMA 
 
 **BREAK**
 
-A serial line condition distinct from all byte values. On an armed [developer console](../monitor/GLOSSARY.md), it requests entry to the machine monitor.
+A serial line condition distinct from all byte values. On an armed [developer console](../../monitor/docs/GLOSSARY.md), it requests entry to the machine monitor.
 
 **Linear framebuffer**
 

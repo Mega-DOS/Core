@@ -1,7 +1,7 @@
 // programs/count.c  |  Read one granted stream and write its decimal length.
 //
 // An input-only launch returns success after reading to EOF. See
-// docs/README.md for the monitor commands and raw stream calls.
+// ../docs/test/guest-programs.md for the monitor commands and raw stream calls.
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 

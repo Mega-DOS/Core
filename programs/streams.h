@@ -1,7 +1,7 @@
 // programs/streams.h  |  Use raw Stage 0 streams from a ring 3 program.
 //
 // Only an MDLP local handle crosses the trap. No pointers into the user's
-// stack are passed to the kernel. See docs/README.md and monitor/docs/program.md.
+// stack are passed to the kernel. See ../docs/test/guest-programs.md and monitor/docs/program.md.
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 

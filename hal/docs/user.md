@@ -2,7 +2,7 @@
 
 *Co-authored by Mega-DOS contributors and OpenAI Codex.*
 
-[Startup order](../../microkernel/docs/README.md) · [Context map](../../CONTEXT-MAP.md)
+[Startup order](../../microkernel/docs/README.md) · [Context map](../../docs/CONTEXT-MAP.md)
 
 Type `test user`. The guest prints `User CS 33  exit 51`. Both numbers
 describe the same selector. The processor saves it in hex on entry to

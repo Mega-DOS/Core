@@ -1,7 +1,7 @@
 // display/font.h  |  Original five-pixel lettering for printable ASCII.
 //
 // Read down the rows of one letter, high bit on the left. An omitted
-// row at the bottom is blank. See docs/README.md.
+// row at the bottom is blank. See ../executive/docs/README.md.
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 

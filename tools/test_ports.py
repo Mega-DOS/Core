@@ -1,7 +1,7 @@
 """tools/test_ports.py  |  Exercise build selection without booting a guest.
 
 Negative requests must fail before the runner reads any image. Use a
-private checkout for those requests. See docs/README.md.
+private checkout for those requests. See ../docs/tools/README.md.
 
 Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """

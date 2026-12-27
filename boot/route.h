@@ -2,7 +2,7 @@
 //
 // The parser accepts the bounded UEFI ACPI root, one PCI function, NVMe
 // namespace, GPT partition and entire-path end node; it allocates nothing.
-// See docs/README.md and the reference-machine M2 route constraints.
+// See ../hal/docs/uefi.md and the reference-machine M2 route constraints.
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 

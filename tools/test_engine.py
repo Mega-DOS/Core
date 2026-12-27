@@ -1,6 +1,6 @@
 """tools/test_engine.py  |  Exercise host discovery without booting guests.
 
-Use disposable PATH and firmware trees. See docs/README.md.
+Use disposable PATH and firmware trees. See ../docs/tools/README.md.
 
 Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """

@@ -1,7 +1,7 @@
 """tools/check_keyboard.py  |  Drive the monitor through two real Q35 inputs.
 
 QMP supplies make and break events to the emulated keyboard. Read serial
-replies, guest pixels and physical scratch separately. See docs/README.md.
+replies, guest pixels and physical scratch separately. See ../docs/tools/README.md.
 
 Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """

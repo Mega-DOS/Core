@@ -2,7 +2,7 @@
 //
 // Stand in for the tree decoder to count accesses across stale keys.
 // No physical address in a synthetic descriptor is dereferenced here.
-// See ../../boot/docs/README.md.
+// See ../docs/uefi.md.
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 

@@ -1,7 +1,7 @@
 """tools/check_storage.py  |  Exercise the ring 3 NVMe driver over COM1.
 
 Use the disposable Q35 disks for identity, read and media-replacement
-checks. See ../driver/docs/README.md.
+checks. See ../drivers/docs/README.md.
 
 Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """

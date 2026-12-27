@@ -2,7 +2,7 @@
 //
 // The kernel starts us with a reset controller, zeroed queue pages
 // and a private stack. Only granted DMA pages have device addresses.
-// See docs/README.md for the grants and fault experiment.
+// See ../drivers/docs/README.md for the grants and fault experiment.
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 

@@ -1,7 +1,7 @@
 // microkernel/memory.h  |  Charge physical backing once across RAM banks.
 //
 // The board declares sorted, page-aligned byte ranges. Empty trailing
-// slots have zero length. See docs/README.md and ../boot/docs/README.md.
+// slots have zero length. See docs/README.md and ../hal/docs/uefi.md.
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 

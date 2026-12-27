@@ -1,7 +1,7 @@
 // driver/gpt.c  |  Decode a primary GPT after the device has stopped.
 //
 // The monitor supplies an untrusted report. Check the complete array
-// before exposing a view of one partition. See docs/README.md.
+// before exposing a view of one partition. See ../drivers/docs/README.md.
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 

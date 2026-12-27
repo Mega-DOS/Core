@@ -1,7 +1,7 @@
 """tools/check_process.py  |  Observe containment across the Q35 command boundary.
 
 Use the hardware view over QMP to check retained state after each
-return to the prompt. See docs/README.md.
+return to the prompt. See ../docs/tools/README.md.
 
 Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """

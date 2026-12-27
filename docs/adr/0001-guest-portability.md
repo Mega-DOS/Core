@@ -17,7 +17,7 @@ evidence. Device protocol code owns formats and queue operations.
 Common algorithms and Process policy consume these contracts. Build,
 emulator and test tools execute on the host.
 
-The [host check](../../tools/docs/README.md#check-guest-portability)
+The [host check](../tools/build.md#check-guest-portability)
 protects the compilation boundary. A hard-coded AMD64 image filter
 can compile on Arm too. Review the meaning of constants, layouts and
 included headers separately. Keep stack proofs and live machine tests

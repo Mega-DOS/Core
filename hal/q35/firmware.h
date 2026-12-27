@@ -1,7 +1,7 @@
 // hal/q35/firmware.h  |  Check COM1 presence and select the ACPI 2.0 root.
 //
 // Include after the CPU port helpers. The GUID halves are little-endian.
-// See ../../boot/docs/README.md for the emergency display path.
+// See ../docs/uefi.md for the emergency display path.
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 

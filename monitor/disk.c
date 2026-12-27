@@ -2,7 +2,7 @@
 //
 // OVMF has exited. The driver has already stopped and the result belongs
 // to the monitor. The firmware evidence and native reads bind the result
-// to the selected boot partition. See ../driver/docs/README.md.
+// to the selected boot partition. See ../drivers/docs/README.md.
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 

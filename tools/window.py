@@ -2,7 +2,7 @@
 
 The Mac viewer and Tk show the same QEMU pixels. Key events only reach
 the guest while the window has focus. The launching terminal retains
-COM1. See docs/README.md.
+COM1. See ../docs/tools/README.md.
 
 Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """

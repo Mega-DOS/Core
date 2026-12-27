@@ -1,7 +1,7 @@
 // display/tests/test_display.c  |  Exercise display boundaries on the host.
 //
 // Substitute an array for video RAM and a byte buffer for COM1. Run the
-// same validator, renderer and stream writer as the guest. See ../docs/README.md.
+// same validator, renderer and stream writer as the guest. See ../../executive/docs/README.md.
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 

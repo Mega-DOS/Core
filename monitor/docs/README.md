@@ -2,7 +2,13 @@
 
 *Co-authored by Mega-DOS contributors and OpenAI Codex.*
 
-[Context map](../../CONTEXT-MAP.md) · [Previous · Receiving a byte](../../hal/docs/README.md#how-a-byte-wakes-the-cpu)
+[Context map](../../docs/CONTEXT-MAP.md) · [Previous · Receiving a byte](../../hal/docs/README.md#how-a-byte-wakes-the-cpu)
+
+[Operator guide](operator.md) · [Billy Gets the Computer](billy.md) · [Programs and streams](program.md) · [Wire protocol](serial-protocol.md) · [Glossary](GLOSSARY.md)
+
+The developer monitor is the microkernel’s privileged interface. It works
+before the first user process exists and when normal scheduling stops.
+Consumer builds omit it and its entry paths.
 
 ## What happens when you press Return?
 
@@ -19,7 +25,7 @@ receives six bytes. You get one response. Here's where the extra byte goes.
 3. `command` splits the line in place and checks the word count before
    acting. `help` matches one word. Neither `HELP` nor `help EXTRA` matches.
 4. `text` passes each reply byte to `character`. That function records
-   text for the optional [display](../../display/docs/README.md) and calls
+   text for the optional [display](../../executive/docs/README.md) and calls
    [`put_byte`](../stream.c). The console stream has no memory store, so
    the HAL sends the byte through COM1.
 5. `prompt` paints the changed cells and cursor before sending `*` on
@@ -45,7 +51,7 @@ back to `monitor`. The HAL returns a pair. The source is `KEYBOARD`
 and the byte is `h`. The source selects one of two line buffers.
 `edit` keeps that byte and `preview` shows **h** immediately. With Shift
 held, the HAL supplies `H` and the preview shows **H**.
-The [renderer](../../display/docs/README.md) draws the draft over the prompt
+The [renderer](../../executive/docs/README.md) draws the draft over the prompt
 without adding those letters to the permanent text yet.
 
 Each buffer has its own length, invalid flag and carriage-return flag.
@@ -168,7 +174,7 @@ Run [the experiment](operator.md#try-break-during-an-upload) with
    counting loop. Even a second STX or an entire line like `drop cut`
    is ordinary data here. The receiver updates the checksum over the
    original digits, STX and payload as it goes. It checks the remaining
-   [frame fields](../serial-protocol.md#binary-frame) before publishing.
+   [frame fields](serial-protocol.md#binary-frame) before publishing.
 3. **From failure to inspection.** After five bytes the HAL reports BREAK.
    The receiver keeps this event in an `int`. Converting `-1` to a byte
    too soon would append `FF`. Instead, `frame` returns false and its
@@ -208,7 +214,7 @@ sends `save IMAGE frames`. Three checks happen before a file can appear.
    4,097 file bytes. Swapping two full records and fixing their indices
    could fool the inner checks. The outer check still sees the change.
 
-Look at [the ten-byte trace](../serial-protocol.md#multiple-frames).
+Look at [the ten-byte trace](serial-protocol.md#multiple-frames).
 The first `1C` opens the file. Another `1C` occurs inside its payload.
 At that point the CPU is in a counted loop, so it copies the byte into
 RAM without checking whether it looks like a separator. The last `1C`
@@ -254,5 +260,5 @@ index. This also prevents incidental access to device registers.
 [The guest tests](../../tools/check_guest.py) check both ends of the page
 against QEMU's view of physical RAM.
 
-Return to the [context map](../../CONTEXT-MAP.md) or read the
-[binary protocol](../serial-protocol.md).
+Return to the [context map](../../docs/CONTEXT-MAP.md) or read the
+[binary protocol](serial-protocol.md).

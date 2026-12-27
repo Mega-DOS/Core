@@ -1,6 +1,6 @@
 """tools/test_virt.py  |  Check Arm boot evidence without a guest.
 
-Use PL011 transcripts and disposable host files. See docs/README.md.
+Use PL011 transcripts and disposable host files. See ../docs/tools/README.md.
 
 Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """

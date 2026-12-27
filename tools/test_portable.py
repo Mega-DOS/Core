@@ -1,7 +1,7 @@
 """tools/test_portable.py  |  Exercise the guest compiler on a host alone.
 
 Use real temporary C files and object headers. Never replace a bootable
-image to test a failure. See docs/README.md.
+image to test a failure. See ../docs/tools/README.md.
 
 Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """

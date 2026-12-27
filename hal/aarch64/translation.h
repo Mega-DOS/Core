@@ -1,7 +1,7 @@
 // hal/aarch64/translation.h  |  Check the result of a native AT instruction.
 //
 // Cortex-A53 uses the 64-bit PAR_EL1 format. The caller passes a
-// page-aligned device address. See ../../boot/docs/README.md.
+// page-aligned device address. See ../docs/uefi.md.
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 

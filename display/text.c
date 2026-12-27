@@ -1,7 +1,7 @@
 // display/text.c  |  Turn lines of text into stores to a linear framebuffer.
 //
 // Write only visible pixels. Keep text in ordinary RAM so a long reply
-// can scroll several times before we draw it. See docs/README.md.
+// can scroll several times before we draw it. See ../executive/docs/README.md.
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 

@@ -1,8 +1,8 @@
 """tools/artifacts.py  |  Move files between a POSIX host and monitor RAM.
 
 Only the host sees paths. Wait for the exact admission reply, then use
-counted reads until the last acknowledgement. See docs/README.md and
-../monitor/serial-protocol.md for framing, checksums and recovery.
+counted reads until the last acknowledgement. See ../docs/tools/README.md and
+../monitor/docs/serial-protocol.md for framing, checksums and recovery.
 
 Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """

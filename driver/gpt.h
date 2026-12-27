@@ -1,7 +1,7 @@
 // driver/gpt.h  |  Bound the primary GPT array before reading any entry.
 //
 // Unaligned little-endian bytes from a 512-byte sector. The monitor also
-// checks CRCs and identities after retirement. See docs/README.md.
+// checks CRCs and identities after retirement. See ../drivers/docs/README.md.
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 

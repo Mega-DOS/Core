@@ -2,13 +2,13 @@
 
 *Co-authored by Mega-DOS contributors and OpenAI Codex.*
 
-Type 18 bytes into the [machine monitor](../README.md). Give them the CPU
+Type 18 bytes into the [machine monitor](README.md). Give them the CPU
 and watch the guest print `BILLY`. In the next guest, change one byte in
 RAM and watch it print `SILLY`. The entire program fits on one command
 line. You need no guest compiler, executable upload or disk write.
 
 **Use only a disposable Q35 guest.** Start each run with
-[`make run`](../../README.md#run-the-monitor). Wait for `*`, type
+[`make run`](../../docs/README.md#run-the-monitor). Wait for `*`, type
 `status` and read the **Physical scratch** range. The captures below use
 `37D000-37DFFF`. Substitute your own addresses. All addresses and byte
 values are hexadecimal. Buffer sizes and lengths are decimal.
@@ -210,4 +210,4 @@ writes or discards. This covers the raw-address part of
 A replacement kernel and booting an operator-built disk require separate
 demonstrations.
 
-[Context map](../../CONTEXT-MAP.md)
+[Context map](../../docs/CONTEXT-MAP.md)

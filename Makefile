@@ -1,7 +1,7 @@
 # Makefile  |  Build and exercise the disposable Stage 0 machine.
 #
 # All recipes run on the host. Python selects the cross-compiler and starts
-# QEMU for run, display, keyboard, recovery, artifacts and test. See tools/docs/README.md.
+# QEMU for run, display, keyboard, recovery, artifacts and test. See docs/tools/README.md.
 #
 # Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 

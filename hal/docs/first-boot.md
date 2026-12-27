@@ -3,10 +3,10 @@
 *Co-authored by Mega-DOS contributors and OpenAI Codex.*
 
 These numbers describe the first native Q35 prompt. For current results,
-[run the regression](../../tools/docs/README.md#check-both-uefi-guests).
+[run the regression](../../docs/tools/qemu.md#check-both-uefi-guests).
 The table records the original command spellings. On a current guest
 enter `help`, `test fail` and `help` in lowercase.
-[Return to the boot walkthrough](README.md).
+[Return to the boot walkthrough](uefi.md).
 
 One measured run used Apple Clang 21.0.0, LLD 19.1.7 from Zig 0.14.1,
 Python 3.9.6 and UTM's QEMU 10.0.12 with TCG, one Nehalem CPU,
@@ -33,7 +33,7 @@ Adding an unexpected xHCI controller to the same disk must produce a
 specific stop and no prompt.
 
 These measurements describe the [first native run](https://github.com/Mega-DOS/MD-Design/blob/main/docs/first-run-review.md#first-native-round-trip).
-Today's [DMA check](../../hal/docs/dma.md) also masks the interrupt pin,
+Today's [DMA check](dma.md) also masks the interrupt pin,
 so the final PCI command is now `403` in hex. It exercises the disposable
-emulator only. [Isolated execution](../../hal/docs/user.md) now runs on Q35. Storage durability
+emulator only. [Isolated execution](user.md) now runs on Q35. Storage durability
 and physical controller fencing still need separate evidence.

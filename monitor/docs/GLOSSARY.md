@@ -12,11 +12,11 @@ The console whose possession authorizes control of the **machine monitor** while
 
 **Monitor buffer**
 
-A named, bounded region of volatile memory owned by the **machine monitor**. Names match exact ASCII spelling. It can outlive a [process](../microkernel/GLOSSARY.md) that uses it.
+A named, bounded region of volatile memory owned by the **machine monitor**. Names match exact ASCII spelling. It can outlive a [process](../../microkernel/docs/GLOSSARY.md) that uses it.
 
 **Monitor-entry grant**
 
-A [grant](../microkernel/GLOSSARY.md) that lets a caller request entry to an armed **machine monitor**. It confers no right to operate the **developer console**.
+A [grant](../../microkernel/docs/GLOSSARY.md) that lets a caller request entry to an armed **machine monitor**. It confers no right to operate the **developer console**.
 
 **save**
 
@@ -28,7 +28,7 @@ Extract an explicitly incomplete result from a **monitor buffer** for diagnosis.
 
 **run**
 
-Launch a supervised program in an isolated process. A serial [BREAK](../hal/GLOSSARY.md) can suspend the test.
+Launch a supervised program in an isolated process. A serial [BREAK](../../hal/docs/GLOSSARY.md) can suspend the test.
 
 **cont**
 

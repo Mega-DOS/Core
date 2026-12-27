@@ -1,7 +1,7 @@
 // boot/stage0.h  |  Describe what survives the switch from firmware to native code.
 //
 // Both sides share this layout in the same temporary PE image. See
-// docs/README.md for the registers that carry it across the handoff.
+// ../hal/docs/uefi.md for the registers that carry it across the handoff.
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 

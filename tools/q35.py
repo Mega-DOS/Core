@@ -2,7 +2,7 @@
 
 Validate the selected port and PE machine before starting the emulator.
 Both interactive use and the guest tests share COM1. Keep QEMU control
-and optional keyboard events on a private socket. See docs/README.md.
+and optional keyboard events on a private socket. See ../docs/tools/README.md.
 
 Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """

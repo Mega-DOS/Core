@@ -1,7 +1,7 @@
 """tools/build_programs.py  |  Cross-build ordinary, uploadable Stage 0 images.
 
 Keep these programs out of the boot image. Reuse the guest C stack checker
-and the monitor examples' PE envelope. See ../programs/docs/README.md.
+and the monitor examples' PE envelope. See ../docs/test/guest-programs.md.
 
 Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """

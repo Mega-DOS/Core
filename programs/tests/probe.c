@@ -1,7 +1,7 @@
 // programs/tests/probe.c  |  Check the raw trap at a stream's boundaries.
 //
 // The host supplies either no input, a complete empty stream or all 256
-// octets in order. See ../docs/README.md for the register contract.
+// octets in order. See ../../docs/test/guest-programs.md for the register contract.
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 

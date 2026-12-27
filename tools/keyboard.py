@@ -1,7 +1,7 @@
 """tools/keyboard.py  |  Send local key presses through QEMU's keyboard.
 
 Only QMP sees these host events. The guest reads the resulting scan codes
-from the emulated PS/2 port. See docs/README.md.
+from the emulated PS/2 port. See ../docs/tools/README.md.
 
 Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """

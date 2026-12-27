@@ -2,7 +2,7 @@
 //
 // This runs on the Mac. Only window.py owns QMP and COM1. It sends
 // packed RGB frames down one pipe and reads ASCII keys from the other.
-// See docs/README.md for the path from guest video RAM to the desktop.
+// See ../docs/tools/README.md for the path from guest video RAM to the desktop.
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 

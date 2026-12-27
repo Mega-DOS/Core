@@ -1,7 +1,7 @@
 """tools/check_guest.py  |  Check the live guest through COM1 and QEMU.
 
 Compare what the operator can see with independent CPU and device reads.
-The two connections are described in docs/README.md.
+The two connections are described in ../docs/tools/README.md.
 
 Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """

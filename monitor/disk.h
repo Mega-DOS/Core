@@ -1,6 +1,6 @@
 // monitor/disk.h  |  Match a native read against the temporary boot disk.
 //
-// Validate the selected Q35 boot partition. See ../driver/docs/README.md.
+// Validate the selected Q35 boot partition. See ../drivers/docs/README.md.
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 

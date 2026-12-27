@@ -1,7 +1,7 @@
 // hal/q35/route.h  |  Match the UEFI path to the enumerated endpoint.
 //
 // One host bridge and one validated MCFG segment. The loader supplies
-// evidence, never a DMA grant. See ../../boot/docs/README.md.
+// evidence, never a DMA grant. See ../docs/uefi.md.
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 

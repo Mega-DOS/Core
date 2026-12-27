@@ -2,13 +2,15 @@
 
 *Co-authored by Mega-DOS contributors and OpenAI Codex.*
 
-[Context map](../../CONTEXT-MAP.md) · [Previous · Building the disk](../../tools/docs/README.md)
+[Context map](../../docs/CONTEXT-MAP.md) · [Previous · Building the disk](../../docs/tools/README.md)
+
+[First boot measurements](first-boot.md) · [Current guests](../../docs/tools/qemu.md) · [Startup refusals](../../microkernel/docs/README.md#where-startup-can-stop)
 
 ## Where execution starts
 
 OVMF is the guest's implementation of UEFI, the interface between firmware
 and a boot program. Firmware finds `\EFI\BOOT\BOOTX64.EFI`, places the image
-in RAM and starts [`efi_main`](../loader.c). Look near the **bottom** of
+in RAM and starts [`efi_main`](../../boot/loader.c). Look near the **bottom** of
 that file. The linker put the address of this function in the executable
 header. There is no C library startup routine.
 
@@ -20,12 +22,12 @@ lets the C compiler receive them as the arguments `image` and `system`.
 
 ## Where the disk information comes from
 
-Follow `boot_source` in [loader.c](../loader.c). A **handle** here is a
-firmware identifier, distinct from a [kernel handle](../../microkernel/GLOSSARY.md). Asking for a **protocol** by its 16-byte identifier
+Follow `boot_source` in [loader.c](../../boot/loader.c). A **handle** here is a
+firmware identifier, distinct from a [kernel handle](../../microkernel/docs/GLOSSARY.md). Asking for a **protocol** by its 16-byte identifier
 (GUID) gives us a particular interface on that handle.
 
 1. The loaded-image interface tells us which file firmware loaded and
-   which device supplied it. Copy both paths into the [handoff](../stage0.h).
+   which device supplied it. Copy both paths into the [handoff](../../boot/stage0.h).
 2. The device path ends in the EFI System Partition (ESP). In `disk_source`,
    temporarily hide that partition node in our copy to find its parent disk.
 3. The firmware [Block I/O protocol](https://uefi.org/specs/UEFI/2.11/13_Protocols_Media_Access.html)
@@ -39,7 +41,7 @@ because the loader copied bytes while the firmware interfaces were valid.
 
 ## Which controller did firmware use?
 
-Read the `Device path` line of `map`. The [route parser](../route.c)
+Read the `Device path` line of `map`. The [route parser](../../boot/route.c)
 walks the copied bytes, checking each node’s type and length before
 reading its payload. The supported ACPI root (PNP0A03, UID zero) identifies
 Q35 segment zero and bus zero. The PCI node has two bytes after its header.
@@ -47,7 +49,7 @@ The function comes first. With bytes `00 03`, the device is in slot 3.
 
 A single NVMe namespace node, a GPT hard-drive node and End Entire must
 consume the rest of the path. The root and PCI hop select a candidate.
-The [board](../../hal/q35.c) must independently enumerate the same
+The [board](../q35.c) must independently enumerate the same
 controller before enabling DMA. The [monitor](../../monitor/disk.c)
 checks the matched requester and disk evidence again before returning
 bytes from a native read. Run `make test-route` for truncation, extra
@@ -60,7 +62,7 @@ show a floating bus. Stage 0 then stops before disk discovery, without
 touching any UART configuration. Passing this early check still requires
 the complete native probe and board authorization before the prompt.
 
-While firmware still owns the screen, the [loader](../loader.c) asks
+While firmware still owns the screen, the [loader](../../boot/loader.c) asks
 its Graphics Output Protocol to fill the display and draw
 `STOP  Stage 0 requires a serial console`. The [shared font](../../display/font.h)
 uses one tile per character. The [Blt operation](https://uefi.org/specs/UEFI/2.11/12_Protocols_Console_Support.html#efi-graphics-output-protocol-blt)
@@ -80,12 +82,12 @@ path. No boot service is safe then.
 
 ## Where the screen description comes from
 
-Follow `display_source` in [loader.c](../loader.c). The optional
+Follow `display_source` in [loader.c](../../boot/loader.c). The optional
 [Graphics Output Protocol](https://uefi.org/specs/UEFI/2.11/12_Protocols_Console_Support.html#efi-graphics-output-protocol)
 describes the mode firmware is already using. On this board at most one
 display matters. The loader asks UEFI to locate the protocol by GUID.
 
-At `firmware_locate_protocol` in [efi.S](../efi.S), RCX points to that GUID.
+At `firmware_locate_protocol` in [efi.S](../../boot/efi.S), RCX points to that GUID.
 RDX is zero to start a fresh search. R8 points to the C variable where
 firmware will store the result. The assembly jumps through byte 320 of
 the boot services table. Firmware uses the return address Clang already
@@ -94,7 +96,7 @@ put on the stack.
 Follow the result to `mode`, then `mode->info`. Copy the physical base,
 byte extent, width, height, pixels per scan line and format. A missing
 interface leaves a zero extent. This is version 3 of the private Stage 0
-record. The [HAL](../../hal/docs/README.md#which-video-pages-are-safe)
+record. The [HAL](README.md#which-video-pages-are-safe)
 checks those numbers after exit. No firmware pointer goes with them.
 
 ## The last two firmware calls
@@ -105,7 +107,7 @@ form a pair. The first returns a description of memory and a key for that
 version of the map. The second checks the key. If the map changed, the
 loader can ask for a fresh one. Three attempts bound the loop.
 
-Now open [efi.S](../efi.S) at `firmware_exit`. The C declaration tells Clang
+Now open [efi.S](../../boot/efi.S) at `firmware_exit`. The C declaration tells Clang
 how to call the function. The assembly label supplies its body. Read the
 two instructions in [AT&T operand order](https://sourceware.org/binutils/docs/as/i386_002dVariations.html).
 
@@ -128,14 +130,14 @@ the stack after the [four reserved argument slots](https://learn.microsoft.com/e
 
 ## What survives the memory map
 
-[The decoder](../map.c) accepts complete version 1 descriptors with an
+[The decoder](../../boot/map.c) accepts complete version 1 descriptors with an
 eight-byte aligned stride large enough for the known prefix. It keeps
 runtime pages reserved even when a descriptor calls them conventional.
 The monitor reads the same saved bytes for `map`.
 
 The image owns the entire handoff, including the path copies and map
 buffer. It stays live for this boot. The Q35 board follows the physical ACPI
-root only during [startup discovery](../../hal/docs/README.md#where-the-pcie-window-came-from),
+root only during [startup discovery](README.md#where-the-pcie-window-came-from),
 while the inherited map still covers retained tables. It never calls
 through expired firmware handles. No later step reclaims tables, firmware
 stacks or queue storage based on that address.
@@ -143,7 +145,7 @@ The private record expires at the [bootstrap boundary](https://github.com/Mega-D
 when we load a startup process or try a separately built kernel.
 
 See [physical accounting](../../microkernel/docs/README.md#read-a-line-of-map)
-for the [board memory profile and page ledger](../../microkernel/GLOSSARY.md), coverage checks and host fixtures.
+for the [board memory profile and page ledger](../../microkernel/docs/GLOSSARY.md), coverage checks and host fixtures.
 
 ## Private boundary for the first prompt
 
@@ -163,7 +165,7 @@ After the switch, `kernel_entry` receives the physical record address in
 
 ## The first call on our own stack
 
-On success firmware returns to the C loader. From there, `enter` in [takeover.S](../../hal/x86_64/takeover.S)
+On success firmware returns to the C loader. From there, `enter` in [takeover.S](../x86_64/takeover.S)
 receives a third argument in `R8`, the aligned top of the new 16 KiB stack.
 It masks ordinary interrupts, clears the direction flag and loads RSP
 with the high end of the new stack. RSP is the stack pointer. A push
@@ -179,7 +181,7 @@ The old firmware page tables are still active at this point.
 
 ## ArmVirt serial checkpoint
 
-Run `make arm` with the [Arm host prerequisites](../../tools/docs/README.md#boot-the-arm-checkpoint).
+Run `make arm` with the [Arm host prerequisites](../../docs/tools/build.md#boot-the-arm-checkpoint).
 This builds MD-Core from source, boots the good disk twice and boots a
 separate invalid handoff once. The [earlier UEFI experiment](https://github.com/Mega-DOS/MD-Design/blob/5451a303d4868f66b2612000a5c56ba2c9e86317/research/small-uefi.md#repeat-the-experiment)
 provided the machine settings, disk layout and UART polling example.
@@ -187,33 +189,33 @@ This run uses UTM 5.0.9's ArmVirt firmware. The firmware pair differs
 from the upstream EDK II pair used for the experiment's main table.
 
 1. [ArmVirt](../../tools/virt.py) loads `EFI/BOOT/BOOTAA64.EFI` from the
-   disposable NVMe GPT disk. The [loader](../loader.c) records the
+   disposable NVMe GPT disk. The [loader](../../boot/loader.c) records the
    loaded-image paths and reads the parent disk GUID through firmware.
-   The loader selects one [device tree](../../hal/GLOSSARY.md) by GUID.
-   The first [UEFI memory map](../map.c) must place the tree entirely
+   The loader selects one [device tree](GLOSSARY.md) by GUID.
+   The first [UEFI memory map](../../boot/map.c) must place the tree entirely
    within boot services data or ACPI reclaim storage. The actual ArmVirt
    allocation was 1,052,672 bytes of boot services data.
-2. The [Arm service stubs](../../hal/aarch64/efi.S) preserve X0 through X7
+2. The [Arm service stubs](../aarch64/efi.S) preserve X0 through X7
    and the return address in X30 while X16 selects the service. The
    display error path passes the last two Blt arguments on the stack. The loader
    makes at most three map and exit attempts, retrying only a stale key.
-   Between map and exit the [board](../../hal/virt/binding.c) uses only
+   Between map and exit the [board](../virt/binding.c) uses only
    preallocated storage. It decodes the tree once, clears its address and
    checks the UART against each fresh map. A stale key never authorizes
    another tree access. No boot service is called after success.
-3. [The CPU stub](../../hal/aarch64/takeover.S) masks exceptions and
+3. [The CPU stub](../aarch64/takeover.S) masks exceptions and
    switches SP to the aligned top in X2. X0 and X1 carry the private
-   handoff pointer and length. [Native entry](../../hal/virt/start.c)
+   handoff pointer and length. [Native entry](../virt/start.c)
    checks its stack, the record, the exact fallback file, NVMe namespace,
    disk and partition GUIDs. It uses the [shared ledger](../../microkernel/memory.c)
    with the discovered RAM banks and reservations. Firmware retains the
    second flash bank and the PL031 clock. Their disabled nodes bound
    the external MMIO descriptors. Neither device is touched.
-4. The [Arm CPU](../../hal/aarch64/cpu.h) uses the current exception
+4. The [Arm CPU](../aarch64/cpu.h) uses the current exception
    level's address translation instructions to check read and write
    access without touching the UART. Both [PAR_EL1 results](https://support.arm.com/documentation/ddi0601/2022-06/AArch64-Registers/PAR-EL1--Physical-Address-Register)
    must name the original page with Device attributes.
-5. Native code [polls the selected PL011](../../hal/virt/pl011.h) up to
+5. Native code [polls the selected PL011](../virt/pl011.h) up to
    100,000 times for each byte. A full FIFO at the limit ends the attempt.
    An unsafe binding never reaches a register. The guest prints and parks
    with WFE. It retains the inherited translations, storage queues and
@@ -221,7 +223,7 @@ from the upstream EDK II pair used for the experiment's main table.
    transfer. SMMUv3 is present but its isolation is untested. Interrupt
    delivery, user mode and the interactive monitor remain future work.
 
-The [tree reader](../../hal/virt/tree.c) accepts FDT version 17 up to
+The [tree reader](../virt/tree.c) accepts FDT version 17 up to
 2 MiB. It follows absolute paths and aliases from `/chosen/stdout-path`,
 checks each parent bus translation and requires an enabled PL011.
 Only one aligned 4 KiB UART page outside RAM, firmware ownership and

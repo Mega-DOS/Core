@@ -2,7 +2,7 @@
 //
 // The jump stubs borrow their caller's return address. The native CPU
 // switches stacks after these services have ended. Follow one call
-// in docs/README.md before changing an offset.
+// in ../hal/docs/uefi.md before changing an offset.
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 

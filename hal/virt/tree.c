@@ -2,7 +2,7 @@
 //
 // Firmware owns the input bytes. The parser reads them only within the
 // supplied extent and returns physical ranges with no borrowed pointers.
-// See ../../boot/docs/README.md for the ArmVirt serial checkpoint.
+// See ../docs/uefi.md for the ArmVirt serial checkpoint.
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 

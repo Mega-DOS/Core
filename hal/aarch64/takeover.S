@@ -1,6 +1,6 @@
 // hal/aarch64/takeover.S  |  Start native C after ExitBootServices succeeds.
 //
-// See ../../boot/docs/README.md. The loader has finished all firmware
+// See ../docs/uefi.md. The loader has finished all firmware
 // calls. Preserve the handoff address in X0 and its byte count in X1.
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.

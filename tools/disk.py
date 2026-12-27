@@ -2,7 +2,7 @@
 
 Build in memory. All offsets below are relative to the disk or to a view
 of its EFI partition. Adapted from MD-Design scripts/probe-uefi/build.py.
-See docs/README.md for how the guest finds the file.
+See ../docs/tools/README.md for how the guest finds the file.
 
 Copyright (c) 2026 Mega-DOS contributors. Co-authored with OpenAI Codex.
 MIT, see LICENSE. Never attach two copies with the same disk identifiers.

@@ -1,0 +1,72 @@
+# MD-Core ownership and reading map
+
+*Co-authored by Mega-DOS contributors and OpenAI Codex.*
+
+Start with the repository [introduction](README.md). This map assigns
+code to a layer and points from each owner to its guide. Use the
+[glossary map](GLOSSARY-MAP.md) to find the owner of a term. Use the
+[domain guide](agents/domain.md) for shared decisions and component
+documentation rules.
+
+## Where code belongs
+
+Put behavior in the lowest layer that needs to understand it. The
+[six-layer model](https://github.com/Mega-DOS/MD-Design/blob/5451a303d4868f66b2612000a5c56ba2c9e86317/docs/specs/13-kernel-and-ports.md#where-behavior-belongs)
+describes responsibilities. Follow these links to the current implementation.
+
+| Owner | Responsibility | Current source and guide |
+| --- | --- | --- |
+| Hardware | Physical devices, interrupts, and time exposed by a machine. | Stage 0 runs on the emulated [Q35 machine](../tools/q35.py). |
+| Boot adapter | Calls UEFI, collects the evidence needed after firmware exits, and enters Stage 0. | [`boot/loader.c`](../boot/loader.c) · [UEFI and first boot](../hal/docs/uefi.md) · [first-run observations](../hal/docs/first-boot.md) |
+| HAL | Owns translations, protection, interrupts, timers, device bindings, and reset. | [`hal/x86_64/cpu.c`](../hal/x86_64/cpu.c) · [HAL guide](../hal/docs/README.md) |
+| Microkernel | Owns thread and Process execution, isolation, authority, communication, synchronization, and preemption. | [`microkernel/process.c`](../microkernel/process.c) · [microkernel guide](../microkernel/docs/README.md) |
+| Executive | Groups services for objects, streams and namespaces in one job. The renderer is the first shared library. | [Executive guide](../executive/docs/README.md) |
+| Drivers | Own device protocols and device-specific request handling in isolated programs. | [`driver/nvme.c`](../driver/nvme.c) · [driver guide](../drivers/docs/README.md) |
+| Monitor | Stage 0's privileged developer and recovery interface. It can inspect and operate the current machine before user-space services exist. | [`monitor/monitor.c`](../monitor/monitor.c) · [monitor guide](../monitor/docs/README.md) · [serial protocol](../monitor/docs/serial-protocol.md) |
+| Display | Draws into a surface checked and mapped by the HAL. | [`display/text.c`](../display/text.c) · [display guide](../executive/docs/README.md) |
+| Applications | User programs and their private application behavior. | [`programs/copy.c`](../programs/copy.c) · [guest program notes](test/guest-programs.md) |
+| Host tools and tests | Build, launch, inspect, and verify the guest from the host. These do not become guest components. | [`tools/q35.py`](../tools/q35.py) · [host tools](tools/README.md) · [regression suites](test/regression.md) |
+
+### Module layout
+
+Each of `hal/`, `microkernel/`, `executive/`, `drivers/` and `monitor/`
+gets one guide at `docs/README.md`, local `test/`, `include/public/`
+for approved callers and `include/private/` for its own implementation.
+Add `tools/` when the module owns a host utility. Keep shared host tools
+in the root `tools/` and cross-module checks in the root `test/`.
+
+The UEFI adapter in `boot/` belongs to HAL. The renderer in `display/`
+belongs to the Executive. Move `driver/` into `drivers/` and the example
+programs and probes into `test/guest/` as their build checks land.
+
+### What runs together?
+
+The HAL, microkernel and developer monitor share privilege. The monitor
+must diagnose a failure before the first process starts and regain control
+with scheduling suspended. A later [Monitor job](https://github.com/Mega-DOS/MD-Design/blob/f95f8f6f67480f793eb14a4ecf22a69bf688efb8/research/executive-boundaries.md#a-job-for-the-monitor)
+would need independent grants and a separate budget. The Executive will
+run its services as independently protected processes sharing a single
+job guarantee. Stage 0 already links the NVMe driver separately and
+carries it in the EFI image for execution in ring 3.
+
+## Reading order
+
+Start with the [host setup](tools/qemu.md#check-both-uefi-guests),
+[CPU and board selection](tools/build.md#select-the-cpu-and-board) and
+[portability rules](adr/0001-guest-portability.md). Follow the
+[loader](../hal/docs/uefi.md) through its last firmware call to the
+[startup checklist](../microkernel/docs/README.md). See the
+[operator guide](../monitor/docs/operator.md) when the star appears.
+
+- `run copy source dest log` starts with [image validation](../monitor/docs/program.md).
+  [Process](../microkernel/docs/README.md#follow-a-process-result) owns grants and
+  execution. The [HAL](../hal/docs/user.md) installs mappings and enters
+  ring 3. The monitor decides which buffers are complete.
+- `read 1` launches the [driver](../drivers/docs/README.md#read-a-block).
+  After the HAL [retires DMA](../hal/docs/driver-dma.md), the monitor
+  [checks the boot disk](../monitor/disk.c) before showing 512 bytes
+  beginning with `4546492050415254` (`EFI PART`).
+
+Link each new source owner under **Where code belongs**. Keep all guides,
+maps and decisions under a `docs/` hierarchy. Add terms to the
+[owning glossary](GLOSSARY-MAP.md).

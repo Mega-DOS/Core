@@ -1,7 +1,7 @@
 // hal/virt/binding.c  |  Retain the Arm board description across UEFI exit.
 //
 // One CPU, one loader image. Never read the transient device tree again
-// after preparing the board. See ../../boot/docs/README.md.
+// after preparing the board. See ../docs/uefi.md.
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 

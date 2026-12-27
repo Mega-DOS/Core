@@ -1,7 +1,7 @@
 // hal/tests/test_tree.c  |  Exercise the ArmVirt board's device-tree boundary.
 //
 // Synthetic firmware descriptions use the flattened device-tree wire format.
-// See ../../boot/docs/README.md for the ArmVirt serial checkpoint.
+// See ../docs/uefi.md for the ArmVirt serial checkpoint.
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 

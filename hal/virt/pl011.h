@@ -1,7 +1,7 @@
 // hal/virt/pl011.h  |  Bounded output through the selected PL011.
 //
 // Use the board's proven register page and inherited UART setup after
-// firmware exit. See ../../boot/docs/README.md.
+// firmware exit. See ../docs/uefi.md.
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 

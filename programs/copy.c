@@ -1,7 +1,7 @@
 // programs/copy.c  |  Copy raw Stage 0 input to output without conversion.
 //
 // Only the three granted streams are visible here. Use explicit raw calls
-// even for CR, LF and NUL. See docs/README.md for the prompt walkthrough.
+// even for CR, LF and NUL. See ../docs/test/guest-programs.md for the prompt walkthrough.
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 

@@ -1,7 +1,7 @@
 // driver/nvme.h  |  One launch and its result on the disposable Q35 guest.
 //
 // The kernel provides fresh private pages outside the DMA grant. See
-// docs/README.md for the address spaces and driver exit convention.
+// ../drivers/docs/README.md for the address spaces and driver exit convention.
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 

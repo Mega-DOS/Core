@@ -2,7 +2,7 @@
 
 *Co-authored by Mega-DOS contributors and OpenAI Codex.*
 
-A [namespace](../../driver/GLOSSARY.md) number is local to a controller.
+A [namespace](../../drivers/docs/GLOSSARY.md) number is local to a controller.
 A replacement backing disk can keep both the number and the serial.
 UEFI records the boot path, whole-disk capacity and primary GPT header.
 The board binds that path to the PCI requester and saves the identity

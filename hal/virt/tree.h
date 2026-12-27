@@ -1,7 +1,7 @@
 // hal/virt/tree.h  |  Facts that survive the firmware device tree.
 //
 // Byte ranges only. No string, node or mapping in this result depends
-// on the original blob. See ../../boot/docs/README.md.
+// on the original blob. See ../docs/uefi.md.
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 

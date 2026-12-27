@@ -1,7 +1,7 @@
 """tools/test_arm_stack.py  |  Exercise the Arm build's two stack budgets.
 
 Use the actual AArch64 compiler and stubs with small C call graphs.
-See docs/README.md for the limits of static stack accounting.
+See ../docs/tools/README.md for the limits of static stack accounting.
 
 Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """

@@ -1,7 +1,7 @@
 // boot/map.h  |  Decode the saved firmware map without calling firmware.
 //
 // Only the adapter interprets UEFI type numbers and runtime attributes.
-// The monitor may also display the raw fields. See docs/README.md.
+// The monitor may also display the raw fields. See ../hal/docs/uefi.md.
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 

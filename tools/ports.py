@@ -1,7 +1,7 @@
 """tools/ports.py  |  Select one CPU and board before building or booting.
 
 CPU support for an object file does not imply firmware or board support.
-Keep the supported boots explicit. See docs/README.md.
+Keep the supported boots explicit. See ../docs/tools/README.md.
 
 Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """

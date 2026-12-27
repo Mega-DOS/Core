@@ -1,7 +1,7 @@
 // microkernel/tests/test_memory.c  |  Check startup accounting on the host.
 //
 // Physical addresses are numbers here. Only the synthetic firmware map
-// occupies host memory. See ../docs/README.md and ../../boot/docs/README.md.
+// occupies host memory. See ../docs/README.md and ../../hal/docs/uefi.md.
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 

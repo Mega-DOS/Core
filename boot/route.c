@@ -2,7 +2,7 @@
 //
 // Firmware supplies untrusted node lengths and fields in the handoff. Check
 // each node against the copied byte count before reading it; accept only the
-// ACPI root, one PCI hop and a GPT partition. See docs/README.md.
+// ACPI root, one PCI hop and a GPT partition. See ../hal/docs/uefi.md.
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 

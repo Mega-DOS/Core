@@ -1,7 +1,7 @@
 // driver/support.h  |  Direct operations available to an unprivileged driver.
 //
 // These operations do not grant pages, touch translation tables or stop
-// a device. See docs/README.md for the DMA and mapping assumptions.
+// a device. See ../drivers/docs/README.md for the DMA and mapping assumptions.
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 

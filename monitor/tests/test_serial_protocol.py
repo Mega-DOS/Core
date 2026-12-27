@@ -49,7 +49,7 @@ def decode(packet, capacity):
 
 class FrameExamples(unittest.TestCase):
     def test_published_examples(self):
-        doc = (Path(__file__).resolve().parents[1] / "serial-protocol.md").read_text()
+        doc = (Path(__file__).resolve().parents[1] / "docs/serial-protocol.md").read_text()
         examples = re.findall(r"^```text\n([0-9A-F ]+)\n```$", doc, re.MULTILINE)
         self.assertEqual(len(examples), 2)
         for line, payload in zip(examples, (bytes.fromhex("00 01 02 03 04 1C 1D 1E 1F FF"), b"")):

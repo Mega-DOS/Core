@@ -2,7 +2,7 @@
 //
 // Between READY (or INCOMPLETE DUMP) and the next prompt, this code owns
 // the wire. No frame byte goes to a line editor or the display. See
-// serial-protocol.md for examples and docs/README.md for the walkthrough.
+// docs/serial-protocol.md for examples and docs/README.md for the walkthrough.
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 

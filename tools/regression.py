@@ -1,7 +1,7 @@
 """tools/regression.py  |  Exercise both Stage 0 UEFI paths headlessly.
 
 Run the same builders and guest checks used for single-target work. Keep
-each command, transcript and observed milestone. See docs/README.md.
+each command, transcript and observed milestone. See ../docs/tools/README.md.
 
 Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """

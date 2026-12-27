@@ -1,7 +1,7 @@
 // boot/map.c  |  Walk only complete descriptors in a saved UEFI map.
 //
 // The private handoff includes every descriptor byte. Firmware can add
-// padding after the prefix we understand. See docs/README.md.
+// padding after the prefix we understand. See ../hal/docs/uefi.md.
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 
