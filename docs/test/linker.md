@@ -119,4 +119,5 @@ a 16 KiB stack for these proof programs. Multiple objects, libraries,
 restricted links, [the permanent profile](https://github.com/Mega-DOS/Design/issues/23)
 and [a clean native rebuild](https://github.com/Mega-DOS/Design/blob/main/docs/specs/09-native-tools.md#stage-0--replacing-the-tools)
 remain separate. `make compiler`, `make assembler` and the Core-only
-regression run independently of LD.
+regression run independently of LD. For larger zero-filled sections and
+an explicit stack budget, use the [next AS and LD pair](tool-images.md).

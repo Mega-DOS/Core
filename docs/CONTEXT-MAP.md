@@ -109,6 +109,10 @@ the reference frame budget through a proposed replacement.
 - [Link the object with LD](test/linker.md) and follow the [guest handoff](../test/q35/execution/check_linker.py)
   through the [independent program comparison](../test/q35/execution/linker_output.py)
   and its [host fixtures](../test/host/test_linker.py).
+- [Build a program with a tool's memory budget](test/tool-images.md).
+  Compare the [expected layout](../test/q35/execution/tool_image.py) and
+  [host checks](../test/host/test_tool_images.py) with the
+  [guest handoff and pressure test](../test/q35/execution/check_tool_images.py).
 - `run copy source dest log` starts with [image validation](../monitor/docs/program.md).
   [Process](../microkernel/docs/README.md#follow-a-process-result) owns grants and
   execution. The [HAL](../hal/docs/user.md) installs mappings and enters

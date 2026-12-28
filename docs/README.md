@@ -21,6 +21,8 @@ with a 16 MiB arena and a 256 KiB stack. Try [a refused launch and retry](test/g
 The same path runs [a small C compiler](test/compiler.md) from Buildchain.
 Translate a new program, interrupt a long write and [assemble the result on Q35](test/assembler.md).
 Then [link and run the program in guest memory](test/linker.md).
+With the new assembler and linker, [try a tool-sized program](test/tool-images.md)
+and keep the old one running when its replacement needs one more page.
 
 [Follow the code in execution order](CONTEXT-MAP.md), from the host compiler to a command on COM1.
 The [glossary map](GLOSSARY-MAP.md) lists the terms each component owns.

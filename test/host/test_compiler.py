@@ -81,6 +81,23 @@ class Admission(unittest.TestCase):
         from test.compiler import ASSEMBLER, LINKER
         self.assert_identity(LINKER, ASSEMBLER)
 
+    def test_tool_images_need_the_new_pair(self):
+        from test.compiler import ASSEMBLER, LINKER, TOOL_AS, TOOL_LD, artifact
+        status, report = self.invoke("--tool-images")
+        self.assertEqual((status, report["suite"], report["outcome"]), (0, "tool-images", "unexercised"))
+        status, report = self.invoke("--tool-images", "--linker-dir", self.work)
+        self.assertNotEqual(status, 0)
+        for name in ("CC.EXE", "AS.EXE", "LD.EXE"):
+            self.assertIn(name, report["reason"])
+        self.assertNotIn("boots", report)
+        for pin, old in ((TOOL_AS, ASSEMBLER), (TOOL_LD, LINKER)):
+            with self.subTest(tool=pin["file"]):
+                (self.work / "manifest.json").write_text(json.dumps(old))
+                with self.assertRaisesRegex(ValueError, "buildchain"):
+                    artifact(self.work, self.work / "evidence", pin)
+        self.assert_identity(TOOL_AS, LINKER)
+        self.assert_identity(TOOL_LD, ASSEMBLER)
+
     def test_assembler_identity_is_separate(self):
         from test.compiler import ASSEMBLER, REFERENCE
         self.assert_identity(ASSEMBLER, REFERENCE)

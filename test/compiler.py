@@ -1,7 +1,7 @@
 """test/compiler.py  |  Qualify CC, CC and AS, or the full CC, AS and LD handoff.
 
 This is a separate host command. The Core suite never needs a Buildchain
-checkout or an external tool. See docs/test/{compiler,assembler,linker}.md.
+checkout or an external tool. See docs/test/{compiler,assembler,linker,tool-images}.md.
 Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """
 
@@ -54,6 +54,17 @@ LINKER = {
 }
 
 
+# Keep the first three handoffs reproducible with their original pins.
+# The new AS and LD share a revision and the same page counts as before.
+TOOL_REVISION = "0e117ef5da4486f08b205a871906658f6d2e53fb"
+TOOL_AS = dict(ASSEMBLER, buildchain=TOOL_REVISION,
+               source_sha256="32f1ac91d992855c1ea24b1681623827fdffd5d38744a2f21db25764707025b3",
+               sha256="90bfd95bcbe0ea33ba3fe1b8d8c23dcc335c2558ad3f47b64beb6d84862080f3")
+TOOL_LD = dict(LINKER, buildchain=TOOL_REVISION,
+               source_sha256="63d0e11a4697a261386fcfed8ff3cd6473d7ea75d6b523d83b92ba5a3dc4bffe",
+               sha256="62939cb7039081f213eff901d4b29072dc72766c1b90e16790181ac274e93f13")
+
+
 def artifact(directory, run, reference):
     filename = reference["file"]
     raw = (directory / "manifest.json").read_bytes()
@@ -80,7 +91,9 @@ def artifact(directory, run, reference):
 def qualify(args, run, record, images, role):
     from test.q35.execution.check_assembler import check_assembler
     from test.q35.execution.check_linker import check_linker
-    observe = {"compiler": check_compiler, "assembler": check_assembler, "linker": check_linker}[role]
+    from test.q35.execution.check_tool_images import check_tool_images
+    observe = {"compiler": check_compiler, "assembler": check_assembler,
+               "linker": check_linker, "tool-images": check_tool_images}[role]
     # Choose the two computations only once every requested tool is fixed.
     a, b, n, k = args.parameters or [2 + secrets.randbelow(limit) for limit in (8999, 8999, 15, 8999)]
     if not (2 <= n <= 16 and all(2 <= value <= 9000 for value in (a, b, k))):
@@ -131,6 +144,7 @@ def main():
     parser.add_argument("--with-assembler", action="store_true", help="require both CC and AS")
     parser.add_argument("--assembler-dir", type=Path, help="directory with AS.EXE and manifest.json")
     parser.add_argument("--with-linker", action="store_true", help="require CC, AS and LD")
+    parser.add_argument("--tool-images", action="store_true", help="qualify tool-sized storage and stacks")
     parser.add_argument("--linker-dir", type=Path, help="directory with LD.EXE and manifest.json")
     parser.add_argument("--evidence-root", type=Path, default=REPORTS)
     parser.add_argument("--parameters", type=int, nargs=4, metavar=("A", "B", "N", "K"))
@@ -141,17 +155,18 @@ def main():
         parser.add_argument(f"--{prefix}-vars")
     args = parser.parse_args()
     args.evidence_root.mkdir(parents=True, exist_ok=True)
-    needs_linker = args.with_linker or args.linker_dir is not None
+    needs_linker = args.with_linker or args.linker_dir is not None or args.tool_images
     inputs = [("compiler", args.compiler_dir, REFERENCE)]
     if needs_linker or args.with_assembler or args.assembler_dir is not None:
-        inputs.append(("assembler", args.assembler_dir, ASSEMBLER))
+        inputs.append(("assembler", args.assembler_dir, TOOL_AS if args.tool_images else ASSEMBLER))
     if needs_linker:
-        inputs.append(("linker", args.linker_dir, LINKER))
-    prefix = inputs[-1][0] + "-"
+        inputs.append(("linker", args.linker_dir, TOOL_LD if args.tool_images else LINKER))
+    suite = "tool-images" if args.tool_images else inputs[-1][0]
+    prefix = suite + "-"
     run = Path(tempfile.mkdtemp(prefix=prefix, dir=args.evidence_root)).resolve()
     print("Compiler evidence", run, flush=True)
     target = "+".join(pin["experiment"] for _, _, pin in inputs)
-    record = dict(run=run.name, target=target)
+    record = dict(run=run.name, target=target, suite=suite)
     missing = [f"{pin['file']} and manifest.json with {role.upper()}_DIR"
                for role, directory, pin in inputs
                if directory is None or not (directory / pin["file"]).is_file()]
@@ -178,7 +193,7 @@ def main():
             record["dirty"] = bool(subprocess.check_output(
                 ["git", "-C", ROOT, "status", "--porcelain"]))
         save(run, record, "pending")
-        qualify(args, run, record, images, inputs[-1][0])
+        qualify(args, run, record, images, suite)
     except Exception as exc:
         save(run, dict(record, error=str(exc)), "failed")
         raise
