@@ -95,6 +95,17 @@ class LinkageTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "wrong image membership.*count.c"):
             check_link(self.port(), "copy", inputs)
 
+    def test_compiler_output_uses_only_its_declared_functions(self):
+        generated = self.object("output", ".text\n.globl program_main\nprogram_main: call scale\n"
+                                "retq\n.globl scale\nscale: retq\n", language="assembler")
+        inputs = [self.program()[0], (Path("output.s"), generated)]
+        check_link(self.port(), "proof-scale", inputs)
+        for image in ("proof-shift", "proof-increments"):
+            with self.assertRaisesRegex(ValueError, "forbidden provider for scale"):
+                check_link(self.port(), image, inputs)
+        with self.assertRaisesRegex(ValueError, "wrong image membership"):
+            check_link(self.port(), "proof-scale", self.program())
+
     def test_renamed_object_still_carries_its_source_identity(self):
         inputs = self.program()
         src = self.work / "copy.c"

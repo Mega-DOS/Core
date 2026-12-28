@@ -208,7 +208,10 @@ linker for EFI, NVMe and each uploaded program. It checks referenced
 symbols against their defining objects and the explicit cross-module
 edges. A handwritten `extern` can compile but still fails when its
 provider is forbidden. Missing, duplicate, ambiguous and wrong-image
-inputs also fail. The builds pass ordinary objects to the linker today. The archive
+inputs also fail. For [compiler proofs](../test/compiler.md#check-the-translation)
+the only inputs are the ordinary entry stub and the exported `output.s`
+from that case. Require `program_main` and exactly the expected helper
+(`scale`, `shift` or none). The builds pass ordinary objects to the linker today. The archive
 fixture extracts a selected member and audits it as an ordinary input. Keep file-local helpers `static` so they can never become
 providers for another file.
 

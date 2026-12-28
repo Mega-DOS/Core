@@ -11,12 +11,12 @@ import re
 from struct import pack, unpack_from
 import time
 
-from monitor.tools.artifacts import export, upload
+from monitor.tools.artifacts import ACK, begin, export, packets, upload
 from test.q35.execution.check_arena import mapped_bytes
 from test.q35.execution.check_multipage import Layout, retired, walk
 from test.q35.execution.check_stack import PAGE, frames, register
 from test.q35.execution.check_streams import command, image_memory
-from test.q35.execution.compiler_output import examples, increments, proof_image
+from test.q35.execution.compiler_output import examples, increments, proof_image, proof_reply
 from test.q35.monitor.check_buffers import inventory as buffers, ram
 from test.q35.startup.check_frames import inventory
 from test.q35.startup.check_guest import require
@@ -48,10 +48,25 @@ def put(port, name, data):
 def get(port, name, destination, incomplete=False):
     if incomplete:
         command(port, "save " + name, "Incomplete output. Use dump")
+        command(port, "run CC " + name, "RUN refused Input requires a complete buffer")
     path, size = export(port, name, destination, diagnostic=incomplete)
     data = path.read_bytes()
     require(len(data) == size, f"Short export of {name}")
     return data
+
+
+def interrupt_export(port, expected):
+    # Interrupt SAVE after its first data frame, before acknowledging
+    # those bytes. A fresh SAVE must still start at byte zero.
+    before = port.line(b"buffers")
+    begin(port, b"SAVE", "ASSEMBLY", True)
+    stream = packets(expected)
+    port.expect(next(stream))
+    port.write(ACK)
+    port.expect(next(stream))
+    port.execute("chardev-send-break", id="com1")
+    port.recover()
+    require(port.line(b"buffers") == before, "Interrupted export changed buffer state")
 
 
 def present(snapshot, data):
@@ -138,7 +153,7 @@ def diagnostics(log, error, result):
 
 
 def exercise(port, out, image, initial, name, source, *, capacity=16384, error=b"",
-             action=None, baseline=b""):
+             action=None, baseline=b"", retry_export=False):
     folder = out / name
     folder.mkdir()
     (folder / "input.c").write_bytes(source)
@@ -167,6 +182,9 @@ def exercise(port, out, image, initial, name, source, *, capacity=16384, error=b
     after = frames(port)
     result["after"] = after._asdict()
     require(after == initial._replace(peak=CHARGE), f"Bad frame balance {after}")
+    if retry_export:
+        interrupt_export(port, baseline)
+        result["interrupted_export"] = True
     snapshot = ram(port, *image_memory(port))
     start = time.monotonic()
     asm = get(port, "ASSEMBLY", folder / "output.s", aborted or bool(error))
@@ -197,12 +215,12 @@ def check_compiler(port, out, image, parameters):
     report["pool_refusal"] = command(port, "create BIG 2M", "Not enough buffer RAM")
     require(port.line(b"buffers") == before and frames(port) == initial, "Pool refusal leaked")
 
-    def run(name, source, expected=None, **options):
+    def run(name, source, expected=None, target=None, **options):
         result, asm, log = exercise(port, out, image, initial, name, source, **options)
         if expected is not None:
-            proof = proof_image(out / name, asm)
+            proof = proof_image(out / name, asm, target)
             put(port, "PROOF", proof)
-            reply = command(port, "run PROOF", f"Running\r\nUser CS 33  exit {expected}")
+            reply = command(port, "run PROOF", proof_reply(expected))
             result.update(proof_sha256=sha256(proof).hexdigest(), expected=expected, proof_reply=reply)
             command(port, "drop PROOF")
         require(port.line(b"buffers") == before and frames(port) == initial._replace(peak=CHARGE),
@@ -224,7 +242,8 @@ def check_compiler(port, out, image, parameters):
     resumed = run("continue", *long, capacity=110000, action="cont", baseline=baseline[0])
     require(resumed == baseline, "Changed bytes after BREAK")
     run("abort", long.source, capacity=110000, action="abort", baseline=baseline[0])
-    require(run("retry", *linear, capacity=len(first[0])) == first, "Changed exact-fit retry")
+    retry = run("retry", *linear, capacity=len(first[0]), baseline=first[0], retry_export=True)
+    require(retry == first, "Changed exact-fit retry")
     require(get(port, "CC", out / "retained.exe") == image, "Changed compiler")
     command(port, "drop CC")
     require(port.line(b"buffers").decode() == buffers(POOL), "Monitor pool not restored")

@@ -70,6 +70,12 @@ class Translation(unittest.TestCase):
         self.assertIn(b"x * 3 + 6", linear.source)
         self.assertIn(b"(x + 6) * (x + 3) - 2", square.source)
 
+    def test_negative_long_exits_as_unsigned_rax(self):
+        from test.q35.execution.compiler_output import examples, proof_reply
+        square = examples(2, 2, 2, 9000)[1]
+        self.assertEqual(square.result, -44901)
+        self.assertEqual(proof_reply(square.result), "Running\r\nUser CS 33  exit 18446744073709506715")
+
     def test_only_expected_text_goes_to_the_assembler(self):
         from test.q35.execution.compiler_output import assembly_text
         good = b".text\n.globl program_main\nprogram_main:\n movq $29, %rax\n retq\n"

@@ -7,11 +7,11 @@ Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 
 import re
 from struct import unpack_from
-import subprocess
 from typing import NamedTuple
 
-from tools.build.build import linker, user_start
+from tools.build.build import link, user_start
 from tools.build.build_programs import ENTRY
+from tools.build.linkage import PROOF_SOURCE
 from tools.build.ports import CPUS, Port, check_object, check_program
 from tools.build.program import _image
 from tools.build.x86_native import assemble
@@ -20,6 +20,7 @@ from tools.build.x86_native import assemble
 class Example(NamedTuple):
     source: bytes
     result: int
+    image: str
 
 
 def examples(a, b, n, k):
@@ -41,13 +42,13 @@ long program_main(void) {{
 
     linear = loop("scale", f"x * {a} + {b}", k, n)
     square = loop("shift", f"(x + {b}) * (x + {a}) - {k}", 9, n + 3)
-    return (Example(linear, k + a * n * (n - 1) // 2 + b * n),
-            Example(square, 9 + sum((x + b) * (x + a) - k for x in range(n + 3))))
+    return (Example(linear, k + a * n * (n - 1) // 2 + b * n, "proof-scale"),
+            Example(square, 9 + sum((x + b) * (x + a) - k for x in range(n + 3)), "proof-shift"))
 
 
 def increments(count):
     return Example(b"long program_main(void) {\nlong x = 0;\n" +
-                   b"x = x + 1;\n" * count + b"return x;\n}\n", count)
+                   b"x = x + 1;\n" * count + b"return x;\n}\n", count, "proof-increments")
 
 
 # The reference compiler emits only text, global names, labels and these
@@ -67,18 +68,24 @@ def assembly_text(data):
     return text
 
 
-def proof_image(folder, data):
+def proof_reply(result):
+    # The exit trap preserves all of RAX. The monitor prints that word
+    # unsigned, even when program_main returned a negative signed long.
+    return f"Running\r\nUser CS 33  exit {result % (1 << 64)}"
+
+
+def proof_image(folder, data, target):
     """Link one text section at its final address, then apply the ordinary ABI."""
     port = Port(CPUS["x86_64"], "q35")
-    start, obj, link = (folder / name for name in ("start.obj", "proof.obj", "proof.linked"))
+    start, obj, linked = (folder / name for name in ("start.obj", "output.obj", "proof.linked"))
     text = assembly_text(data)
     user_start(port, ENTRY, start, "start", "program_main")
     assemble(port.cpu.compiler()[0], text, obj)
-    check_object("output.s", port.cpu, obj)
-    subprocess.run(linker() + ["/entry:start", "/nodefaultlib", "/fixed", "/base:0x40000000",
-                               "/subsystem:native", "/timestamp:0", "/out:" + str(link),
-                               start, obj], check=True)
-    raw = link.read_bytes()
+    check_object(PROOF_SOURCE, port.cpu, obj)
+    link(port, target, [ENTRY, PROOF_SOURCE], [start, obj],
+         ["/entry:start", "/nodefaultlib", "/fixed", "/base:0x40000000",
+          "/subsystem:native", "/timestamp:0", "/out:" + str(linked)])
+    raw = linked.read_bytes()
     pe, = unpack_from("<I", raw, 60)
     opt = pe + 24
     section = opt + 240

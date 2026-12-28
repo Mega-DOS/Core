@@ -6,7 +6,8 @@
 [ordinary program](../../monitor/docs/program.md). It reads one complete
 translation unit, parses it and writes x86-64 assembly in ring 3. The
 compiler has zero arguments and three counted streams. There is no
-preprocessor, file lookup, service process or swap.
+preprocessor, file lookup, service process or swap. This exercises the
+[first compilation contract](https://github.com/Mega-DOS/Design/blob/main/docs/specs/09-native-tools.md#stage-0--replacing-the-tools).
 
 ## Repeat the test
 
@@ -84,8 +85,12 @@ against monitor RAM and retained inputs. The [independent check](../../test/q35/
 computes two sums directly in Python. Only the exported assembly goes
 to the host assembler. Core adds the ABI marker, links the ordinary
 entry stub and uploads the result as PROOF. A second `run` on the same
-guest must return the predicted sum. No host C compiler sees the test
-input. Successful output and diagnostics must agree across boots.
+guest must return the predicted sum. The monitor prints the unsigned
+64-bit value of RAX. For example, parameters `2 2 2 9000` give a signed
+square result of −44,901 and an exit of `18446744073709506715`.
+The [link check](../tools/build.md#check-header-and-link-ownership)
+requires the entry stub and the declared functions for that case.
+No host C compiler sees the test input. Successful output and diagnostics must agree across boots.
 
 | Case | Source bytes | Assembly bytes | Expected observation |
 | --- | ---: | ---: | --- |
@@ -102,7 +107,9 @@ input. Successful output and diagnostics must agree across boots.
 The three compiler errors exit 1 with complete diagnostics and incomplete
 assembly. Abort makes both destinations incomplete. Ordinary `save`
 must refuse each incomplete buffer. Inspect one with `:dump`. The test
-exports the original source after every attempt, checks CC again at
+also interrupts a framed export of the exact-fit result before the
+first data acknowledgement, recovers the link and saves the complete
+assembly again. It exports the original source after every attempt, checks CC again at
 the end and releases every name.
 
 ## Account for the working set

@@ -34,6 +34,11 @@ NVME_API = {"driver_exit", "driver_order", "driver_relax"}
 PROGRAM_ENTRY = Path("test/guest/x86_64/start.S")
 PROGRAMS = {"copy": "examples", "count": "examples",
             "arena": "probes", "pause": "probes", "probe": "probes", "producer": "probes"}
+# Each cc65 proof links the exported file from one private case directory.
+# Only the chosen loop helper and program_main may come from that file.
+PROOF_SOURCE = Path("output.s")
+PROOFS = {"proof-scale": ("program_main", "scale"), "proof-shift": ("program_main", "shift"),
+          "proof-increments": ("program_main",)}
 EFI_ENTRY = Path("hal/firmware/uefi/loader.c")
 
 # Firmware belongs to HAL. Its links to CPU and board code are checked
@@ -233,6 +238,9 @@ def _membership(port, image):
         if image == "nvme":
             return (NVME_START, NVME, NVME_SUPPORT), {
                 "driver_start": NVME_START, "nvme_main": NVME, **dict.fromkeys(NVME_API, NVME_SUPPORT)}
+        if image in PROOFS:
+            return (PROGRAM_ENTRY, PROOF_SOURCE), {
+                "start": PROGRAM_ENTRY, **dict.fromkeys(PROOFS[image], PROOF_SOURCE)}
         if image in PROGRAMS:
             main = Path(f"test/guest/{PROGRAMS[image]}/{image}.c")
             return (PROGRAM_ENTRY, main), {"start": PROGRAM_ENTRY, "program_main": main}
