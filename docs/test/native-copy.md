@@ -7,7 +7,7 @@ comment in the C source. The program it helps build copies those
 same bytes, the NUL and the final `1D` without interpreting them.
 
 [Core #75](https://github.com/Mega-DOS/Core/issues/75) exercises the
-[stream compiler](https://github.com/Mega-DOS/Buildchain/tree/13897278204afd138409aa6b16c596a986ec02bc/experiments/ccstream)
+[stream compiler](https://github.com/Mega-DOS/Buildchain/tree/629a3e7497f09ce7750b04c66dd0ea613ddfbdc8/experiments/ccstream)
 from [Buildchain #5](https://github.com/Mega-DOS/Buildchain/issues/5).
 The host cross-builds the three seeds. Guest CC reads one C file and
 emits the stream routines in the same assembly unit as the C functions.
@@ -25,7 +25,7 @@ with two new sibling directories, run
 git clone https://github.com/Mega-DOS/Core.git ../Core-cc65
 git -C ../Core-cc65 switch --detach ac82d547e7a8ab3bd1ab0c38ef29e6761cb0c3ab
 git clone https://github.com/Mega-DOS/Buildchain.git ../Buildchain
-git -C ../Buildchain switch --detach 13897278204afd138409aa6b16c596a986ec02bc
+git -C ../Buildchain switch --detach 629a3e7497f09ce7750b04c66dd0ea613ddfbdc8
 make -C ../Buildchain stream-compiler test-stream-compiler assembler test-assembler linker test-linker MD_CORE=../Core-cc65
 make native-copy COMPILER_DIR=../Buildchain/.build/ccstream \
   ASSEMBLER_DIR=../Buildchain/.build/as LINKER_DIR=../Buildchain/.build/ld \

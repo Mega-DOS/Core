@@ -66,7 +66,7 @@ TOOL_LD = dict(LINKER, buildchain=TOOL_REVISION,
 
 
 # Keep cc65 and the capacity experiment independently reproducible.
-COPY_REVISION = "13897278204afd138409aa6b16c596a986ec02bc"
+COPY_REVISION = "629a3e7497f09ce7750b04c66dd0ea613ddfbdc8"
 COPY_SOURCE = "e77ca2fd70127447f16ce48a443c51851ffd538bcaf191855ba76c5a344d3006"
 COPY_CC = dict(REFERENCE, experiment="ccstream", buildchain=COPY_REVISION, bytes=16384,
                source_sha256="c34a95c557c643e07e822d9d03ffc0990cb3d0b502569488f1af9bb502fdcc19",
