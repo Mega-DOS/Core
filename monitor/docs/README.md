@@ -21,7 +21,7 @@ one of four paths.
 | `put` and `exam` | [Buffer commands](../buffers/commands.c) and [hex input](../buffers/hex.c) | [Buffer fixtures](../test/test_buffers.c) |
 | `load` and `save` | [Framing](../io/transfer.c), [byte output](../io/stream.c) and [formatting](../io/format.c) | [Transfer fixtures](../test/test_transfer.c) |
 | `read 1` | [Storage report](../storage/checks.c) and [boot identity](../storage/disk.c) | [Disk fixtures](../test/test_disk.c) |
-| `run`, `cont` and `abort` | [Program reservations](../run/lifecycle.c) and [image checks](../run/program.c) | [Command loop](../test/test_target.c) |
+| `run`, `cont` and `abort` | [Program reservations](../run/lifecycle.c) and [image checks](../run/program.c) | [Image cases](../test/test_program.c) and [command loop](../test/test_target.c) |
 
 ## What happens when you press Return?
 

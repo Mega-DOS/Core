@@ -1,16 +1,26 @@
-// monitor/include/private/program.h | Validate and copy the Stage 0 executable subset.
-// Validation stages bytes here before Process copies them to its RX page. The accepted
-// PE32+ subset is deliberately smaller than general Windows executable PE.
+// monitor/include/private/program.h  |  Describe the Stage 0 ordinary program subset.
+//
+// A complete buffer stays immutable through validation and copying.
 // See monitor/docs/program.md. Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
+
 #pragma once
-#include <stdint.h>
 #include "buffers.h"
 
-// A successful image borrows this module's staging page until the next load.
-// Process copies it into its own page before execution. A refusal clears out.
-struct program_image {
-    const uint8_t *code;
-    size_t length;
-    unsigned entry;
+enum program_access { PROGRAM_RX, PROGRAM_R, PROGRAM_RW };
+struct program_section {
+    uint32_t file_offset, initialized; // Copy exactly this many bytes.
+    uint32_t rva, extent;             // Zero the rest through the last mapped page.
+    enum program_access access;
 };
+
+enum { PROGRAM_SECTIONS = 4 };
+struct program_image {
+    uint64_t base, stack_bytes;
+    uint32_t image_bytes, entry_rva;
+    unsigned count;
+    struct program_section sections[PROGRAM_SECTIONS];
+};
+
+// On refusal count is zero. Only the first count entries are defined.
+// No pointer into the buffer escapes. Keep its reservation until copying ends.
 const char *program_load(buffer_id id, struct program_image *out);

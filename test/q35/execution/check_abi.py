@@ -16,8 +16,8 @@ from monitor.tools.artifacts import upload
 from test.q35.execution.check_streams import command
 from test.q35.monitor.check_billy import placed, raw_fixture
 from test.q35.startup.check_guest import physical, require
-from tools.build.ports import CPUS, check_pe
-from tools.build.program import executable
+from tools.build.ports import CPUS, check_program
+from tools.build.program import PE_OFFSET, executable
 
 USER = 0x40001000
 
@@ -83,7 +83,7 @@ def seed_context(port):
     command(port, "create SEED 4K")
     # Use an offset entry so this setup never matches USER in the trace.
     image = bytearray(executable(b"\x90" + code))
-    pack_into("<I", image, 0x98 + 16, 0x1001)
+    pack_into("<I", image, PE_OFFSET + 24 + 16, 0x1001)
     upload(port, "SEED", image)
     command(port, "run SEED", "Running\r\nUser CS 33  exit 42")
     command(port, "drop SEED")
@@ -127,7 +127,7 @@ def check_abi(guest, base, output, build_output):
         require(b"  CS 33\r\n*" in port.line(b"test nvme"), "Driver failed")
         seed_context(port)
         program = (build_output / "count.exe").read_bytes()
-        check_pe(program, CPUS["x86_64"], "count")
+        check_program(program, CPUS["x86_64"], "count")
         command(port, "create COUNT 4K")
         upload(port, "COUNT", program)
         command(port, "create INPUT 1")

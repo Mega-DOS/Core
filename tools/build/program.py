@@ -1,6 +1,6 @@
 """tools/build/program.py | Produce examples in the Stage 0 static PE32+ subset.
 
-The examples are small machine-code payloads inside one .text-only PE image.
+The upload profile is experimental ABI 0. The kernel and UEFI image use separate writers.
 They are for monitor image validation and operator experiments, not production.
 See ../../monitor/docs/program.md for launch constraints.
 Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
@@ -10,10 +10,27 @@ from pathlib import Path
 import argparse
 import struct
 
-if __package__:
-    from tools.build.x86_native import ABI
-else:
-    from x86_native import ABI
+# These assignments belong to the disposable x64 program experiment (#66).
+# Schema 1, size 32, generation 0, AMD64, LP64, SysV, program, no extensions.
+PE_OFFSET = 0xc0
+SUBSYSTEM = 0x444d
+PROGRAM_RECORD = struct.pack("<8s4H4B3I", b"Mega-DOS", 1, 32, 0, 0x8664, 1, 1, 1, 0, 0, 0, 0)
+
+
+def dos_header():
+    # A DOS loader sees a 64-byte header, six paragraphs of code and
+    # message, and a private 256-byte stack above them. DS starts at the
+    # PSP. Set it to CS to print the $-terminated message, then exit 1.
+    stub = bytes.fromhex("0e 1f ba0e00 b409 cd21 b8014c cd21")
+    message = b"This program requires Mega-DOS.\r\nYour DOS is insufficiently Mega.\r\n$"
+    header = bytearray(PE_OFFSET)
+    struct.pack_into("<2s13H", header, 0, b"MZ", 0xa0, 1, 0, 4, 16, 0xffff,
+                     6, 256, 0, 0, 0, 0x40, 0)
+    struct.pack_into("<I", header, 60, PE_OFFSET)
+    header[64:64+len(stub+message)] = stub + message
+    header[-32:] = PROGRAM_RECORD
+    return header
+
 
 SPIN = bytes.fromhex("48ffc0ebfb")  # inc rax; loop, leaving RSP untouched
 EXIT = bytes.fromhex("b82a000000cd80")  # exit status 42 through the Stage 0 trap
@@ -63,34 +80,52 @@ def mix():
     return bytes(code) + bytes.fromhex("89d8 cd80")
 
 
+def _image(sections, entry, stack):
+    """Lay out fixed x64 fixtures in section order, with no import or fixup tables."""
+    opt = PE_OFFSET + 24
+    table = opt + 240
+    headers = (table + 40 * len(sections) + 511) & ~511
+    pe = bytearray(headers)
+    pe[:PE_OFFSET] = dos_header()
+    struct.pack_into("<4sHHIIIHH", pe, PE_OFFSET, b"PE\0\0", 0x8664, len(sections),
+                     0, 0, 0, 240, 0x22)
+    rva = 4096
+    sizes = [0, 0, 0]
+    for i, (name, content, extent, flags) in enumerate(sections):
+        raw = (len(content) + 511) & ~511
+        struct.pack_into("<8sIIII12xI", pe, table + 40 * i, name, extent, rva,
+                         raw, len(pe) if raw else 0, flags)
+        if name == b".text":
+            sizes[0] += raw
+        elif name == b".bss":
+            sizes[2] += extent
+        else:
+            sizes[1] += raw
+        pe.extend(content)
+        pe.extend(bytes(raw - len(content)))
+        rva += (extent + 4095) & ~4095
+    struct.pack_into("<H2x5IQII", pe, opt, 0x20b, *sizes, entry, 4096, 0x40000000, 4096, 512)
+    struct.pack_into("<II", pe, opt + 56, rva, headers)
+    struct.pack_into("<H", pe, opt + 68, SUBSYSTEM)
+    struct.pack_into("<QQ", pe, opt + 72, stack, stack)
+    return bytes(pe)
+
+
 def executable(code):
-    """Wrap x86-64 code bytes in the exact one-section monitor PE subset."""
+    """Wrap the small examples that the current one-page mapper can run."""
     if not code or len(code) > 4096:
         raise ValueError("code must contain 1..4096 bytes")
-    pe = bytearray(512)
-    pe[:2] = b"MZ"
-    pe[0x24:0x34] = ABI
-    struct.pack_into("<I", pe, 0x3c, 0x80)
-    pe[0x80:0x84] = b"PE\0\0"
-    struct.pack_into("<HHIIIHH", pe, 0x84, 0x8664, 1, 0, 0, 0, 240, 0x22)
-    opt = 0x98
-    struct.pack_into("<H", pe, opt, 0x20b)
-    raw = (len(code) + 511) & ~511
-    struct.pack_into("<I", pe, opt + 4, raw)
-    struct.pack_into("<II", pe, opt + 16, 0x1000, 0x1000)
-    struct.pack_into("<H", pe, opt + 68, 1)  # Native subsystem, no OS imports.
-    struct.pack_into("<Q", pe, opt + 24, 0x40000000)
-    struct.pack_into("<II", pe, opt + 32, 4096, 512)
-    struct.pack_into("<II", pe, opt + 56, 8192, 512)
-    struct.pack_into("<QQ", pe, opt + 72, 4096, 4096)
-    struct.pack_into("<I", pe, opt + 108, 0)
-    section = opt + 240
-    pe[section:section + 8] = b".text\0\0\0"
-    struct.pack_into("<IIII", pe, section + 8, len(code), 4096, raw, 512)
-    struct.pack_into("<I", pe, section + 36, 0x60000020)
-    # The raw section is a whole file-alignment unit; zero padding must not
-    # be considered executable or used to validate the entry point.
-    return bytes(pe) + code + bytes(raw - len(code))
+    return _image([(b".text", code, len(code), 0x60000020)], 4096, 4096)
+
+
+def sample_image():
+    """Enter on the second code page. The 16 MiB arena costs no file bytes."""
+    text = b"\x90" * 4096 + EXIT
+    return _image([(b".text", text, len(text), 0x60000020),
+                   (b".rdata", b"hello", 5, 0x40000040),
+                   (b".data", b"abc", 3, 0xc0000040),
+                   (b".bss", b"", 16 * 1024 * 1024, 0xc0000080)],
+                  8192, 256 * 1024)
 
 
 def main():
@@ -98,6 +133,9 @@ def main():
     parser.add_argument("directory", nargs="?", type=Path, default=Path("."))
     args = parser.parse_args()
     args.directory.mkdir(parents=True, exist_ok=True)
+    sample = args.directory / "LAYOUT.EXE"
+    sample.write_bytes(sample_image())
+    print(f"Wrote {sample} (validation only)")
     for name, payload in (("SPIN.EXE", SPIN), ("EXIT.EXE", EXIT), ("HELLO.EXE", hello()),
                           ("MIX.EXE", mix())):
         path = args.directory / name

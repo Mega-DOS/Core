@@ -119,18 +119,35 @@ def check_object(source, cpu, obj):
         check_native(obj.read_bytes(), source)
 
 
-def check_pe(data, cpu, unit):
-    from tools.build.x86_native import ABI
+def pe_header(data, cpu, unit):
     # Verify the machine in the linked bytes before any image is embedded,
     # published or offered to firmware. The DOS header locates the PE header.
     if data[:2] == b"MZ" and len(data) >= 64:
         pe, = unpack_from("<I", data, 60)
         if (pe + 24 <= len(data) and data[pe:pe+4] == b"PE\0\0"
                 and unpack_from("<H", data, pe + 4)[0] == cpu.machine):
-            if cpu.arch == "x86_64" and data[0x24:0x34] != ABI:
-                raise ValueError(f"{unit}: incompatible native ABI")
-            return
+            return pe
     raise ValueError(f"{unit}: expected {cpu.arch} PE image")
+
+
+def check_pe(data, cpu, unit):
+    # Internal link products, including firmware, still carry the build marker.
+    from tools.build.x86_native import ABI
+    pe_header(data, cpu, unit)
+    if cpu.arch == "x86_64" and data[0x24:0x34] != ABI:
+        raise ValueError(f"{unit}: incompatible native ABI")
+
+
+def check_program(data, cpu, unit):
+    # Only the final monitor upload uses the ordinary program record.
+    from tools.build.program import PE_OFFSET, PROGRAM_RECORD, SUBSYSTEM
+    pe = pe_header(data, cpu, unit)
+    if (cpu.arch != "x86_64" or pe != PE_OFFSET or len(data) < pe + 24 + 240
+            or unpack_from("<4H", data, 2) != (pe-32, 1, 0, 4)
+            or data[0x24:0x34] != bytes(16) or data[pe-64:pe-56] == b"Mega-DOS"
+            or data[pe-32:pe] != PROGRAM_RECORD
+            or unpack_from("<H", data, pe + 24 + 68)[0] != SUBSYSTEM):
+        raise ValueError(f"{unit}: incompatible program ABI")
 
 
 def check_efi(data, cpu, unit):
@@ -160,7 +177,7 @@ def check_efi(data, cpu, unit):
 
 
 def publish(port, image):
-    verify = check_efi if image.suffix == ".efi" else check_pe
+    verify = check_efi if image.suffix == ".efi" else check_program
     verify(image.read_bytes(), port.cpu, image.name)
     path = port.output / image.name
     image.replace(path)

@@ -20,7 +20,8 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from tools.build.ports import ROOT
-from tools.build.program import executable
+from tools.build.program import PE_OFFSET, executable
+from tools.build.x86_native import ABI
 from test.host.test_virt import MACHINE_MAP, REFUSAL, REPORT
 
 
@@ -41,7 +42,9 @@ class Regression(unittest.TestCase):
         (self.root / "tools/build/build.py").write_text("")
         (self.root / "tools/build/build_programs.py").write_text("")
         self.image = bytearray(executable(bytes(8)))
-        pack_into("<H", self.image, 0x98 + 68, 10)  # PE32+ EFI application
+        self.image[PE_OFFSET-32:PE_OFFSET] = bytes(32)
+        self.image[0x24:0x34] = ABI
+        pack_into("<H", self.image, PE_OFFSET + 24 + 68, 10)  # PE32+ EFI application
         self.arm = self.root / ".build/aarch64-virt"
         self.arm.mkdir()
         self.engine = self.root / "test engine"
@@ -119,7 +122,7 @@ Path(sys.argv[sys.argv.index('--record') + 1]).write_text(json.dumps({proof!r}))
                 self.assertEqual(self.outcome("q35"), "pending")
 
     def test_missing_marker_and_unexpected_exit(self):
-        pack_into("<H", self.image, 0x84, 0xaa64)  # COFF machine is now AArch64
+        pack_into("<H", self.image, PE_OFFSET + 4, 0xaa64)  # COFF machine is now AArch64
         for script, expected in (("echo ArmVirt > serial.log; exec sleep 5", "Timed out"),
                                  ("exit 0", "QEMU exited")):
             with self.subTest(expected=expected):
@@ -130,7 +133,7 @@ Path(sys.argv[sys.argv.index('--record') + 1]).write_text(json.dumps({proof!r}))
                 self.assertEqual(self.outcome("q35"), "pending")
 
     def test_missed_marker_retains_the_failing_guest_inputs(self):
-        pack_into("<H", self.image, 0x84, 0xaa64)
+        pack_into("<H", self.image, PE_OFFSET + 4, 0xaa64)
         self.boot_arm("exit 0")
         details = json.loads((self.reports / "virt/report.json").read_text())
         self.assertEqual(details["outcome"], "failed")
@@ -158,7 +161,7 @@ os.kill(os.getpid(), signal.SIGKILL)
         self.assert_guest_stopped(int((self.root / "guest").read_text()))
 
     def test_command_timeout_reaps_guest_and_removes_private_flash(self):
-        pack_into("<H", self.image, 0x84, 0xaa64)
+        pack_into("<H", self.image, PE_OFFSET + 4, 0xaa64)
         child = self.root / "guest"
         error = self.boot_arm('echo "$$ $PWD" > "$(dirname "$0")/guest"\nexec sleep 10\n',
                               timeout="2")

@@ -11,7 +11,8 @@ CPU state and controls entry.
 
 The [target interface](../include/public/md/monitor/target.h) binds directly to the selected port.
 The [x64 implementation](../../hal/cpu/x86_64/presentation.c) supplies the PE
-machine, native subsystem, fixed base, text offset and entry alignment.
+machine, subsystem, data model, calling convention, fixed base, virtual
+window, text offset and entry alignment.
 The [parser](../run/program.c) checks these alongside the shared bounds before
 `run` pins anything. A port must also provide a working user entry ABI.
 An ARM64 machine field alone cannot enable execution.
@@ -28,43 +29,119 @@ uploads, BREAK and storage reports.
 
 ## Accepted image
 
-The validator accepts a native AMD64 PE32+ image with one `.text`
-section at RVA `0x1000`, image base `0x40000000`, image size 8192 bytes,
-section alignment 4096, file alignment 512 or 4096, and a 4096 byte initial
-stack reserve and commit. The aligned headers must fit below `.text` in memory.
-The optional header has zero data directories. The
-section is initialized, readable and executable, but not writable. Its raw
-extent is at most one page and can include file-alignment padding. The entry
-must fall inside the initialized virtual size, never in padding or zero-fill.
+The [reader](../run/program.c) implements a fixed subset of
+[04 A2](https://github.com/Mega-DOS/Design/blob/main/docs/specs/04-execution-abi.md#loading-a-fixed-image)
+for ordinary programs. It can describe a larger image than the current
+Q35 mapper can run. Rebuild old uploads with `make programs` or the
+[example writer](../../tools/build/program.py). The firmware, standalone
+kernel and driver have separate entry contracts.
 
-The [builder](../../tools/build/program.py) stores `MD0-SYSV-LP64-NR` in
-the reserved DOS header bytes at 0x24 through 0x33. The selected CPU
-profile requires all 16 bytes. This provisional ABI 0 marker detects
-stale inputs. It cannot establish provenance or make uploaded code trusted.
+### Recognize an x86-64 upload
 
-The validator stages the complete logical `.text` bytes in its own 4096 byte
-page. Process copies only a validated image into its private code page, which
-the HAL maps RX at `0x40001000`. The returned entry is an offset within that
-page. Process supplies `RDI = MDLP` and
-the record length in RSI (48 bytes plus 16 per supplied stream, up to 96).
-The initial stack top is `0x40006000`. The image base page is reserved
-for the image layout and the stack occupies the next usable page
-after its lower guard. Each uploaded program receives a cleared
-[physical frame](../../microkernel/docs/frames.md) for that stack. A shortage
-returns `Launch refused` and rolls back the provisional stream pins.
-The validator does not perform relocations, map pages,
-create a process or interpret imports, resources, TLS, exception metadata,
-additional sections or general Windows PE behavior. Those requirements are
-refused.
+The experimental ABI 0 writer emits an MZ stub that prints a message
+and exits with status 1 under DOS. Use a 64-byte MZ header without
+relocations. The DOS image occupies one partial sector ending at offset
+`0xa0`. The pointer at `0x3c` must select the PE signature at `0xc0`.
+Read the 32 bytes immediately before that signature. All multibyte
+fields are little-endian.
 
-`program_load` accepts a live buffer ID and returns a read-only view of its
-staging page, logical length and entry. It checks every file range before
-reading through the monitor's private buffer interface, returns a short printable reason
-on failure, and retains no buffer reference. Process copies the view before
-execution. A later load may reuse that staging page. The monitor must keep a source
-buffer in use for the duration of copying if concurrent buffer mutation is
-later introduced. Stage 0 is
-single-threaded, so the current monitor command loop supplies that exclusion.
+| Record offset | Required value |
+| --- | --- |
+| `00` | Eight ASCII bytes `Mega-DOS` |
+| `08`, `0a`, `0c`, `0e` | Four 16-bit words for schema 1, length 32, generation 0 and machine `0x8664` |
+| `10`, `11`, `12`, `13` | Four bytes for LP64 (1), System V AMD64 without a red zone (1), ordinary program (1) and flags (0) |
+| `14`, `18`, `1c` | Three zero 32-bit masks for required CPU, runtime and loader features |
+
+The PE machine must agree. The subsystem is `0x444d`. These numbers
+are provisional while [Design #23](https://github.com/Mega-DOS/Design/issues/23)
+is open. This integer-only profile accepts no extensions or additional
+roles. Leave the old marker slot at `0x24` clear. The declaration
+identifies a contract. It cannot establish who supplied the file.
+
+### Read the sections
+
+Use PE32+ with COFF characteristics `0x22`, a 240-byte optional header,
+base `0x40000000`, 4 KiB section alignment and 512-byte or 4 KiB file
+alignment. The aligned headers must cover the entire section table and
+end at or before the first code page. Omit directories, symbols, imports,
+TLS, heap requests and relocations. The reader never rebases a program.
+
+The first section is required. Include each of the others at most once,
+in this order. Omit empty sections. Advance from the end of the headers
+by each aligned raw size in the file. Advance independently from RVA
+`0x1000` by each virtual size rounded up to a page. A relative virtual
+address (RVA) is a byte offset from the image base. Both walks must end
+exactly at their respective file length and `SizeOfImage`.
+
+| Section | Characteristics | Bytes to copy | Final access |
+| --- | --- | --- | --- |
+| `.text` | `0x60000020` | Entire virtual size, including entry | Read and execute |
+| `.rdata` | `0x40000040` | Entire virtual size | Read |
+| `.data` | `0xc0000040` | Smaller of raw and virtual sizes | Read and write |
+| `.bss` | `0xc0000080` | None, raw size and file offset are zero | Read and write |
+
+The [description](../include/private/program.h) gives a file offset,
+initialized length, RVA, virtual extent and permissions for each section.
+Start with cleared pages. Copy only initialized bytes. This keeps file
+padding private and leaves zeros in the unused part of each exposed page.
+A linker can fold zero storage into a longer `.data` extent. It must
+write zeros for the part of that tail covered by raw file alignment.
+Headers stay unmapped. Entry must lie inside initialized code.
+
+Stack reserve and commit at optional header offsets 72 and 80 must be
+equal, positive multiples of 4 KiB. The whole image, usable stack, a
+lower guard page and one launch record page must fit the port's 1 GiB
+virtual window. The guard stays unmapped. Physical admission is a
+separate [working set check](../../microkernel/docs/frames.md#reserve-a-process-working-set).
+
+### Inspect a four-section image
+
+Run `make test-target` to build `.build/fixtures/LAYOUT.EXE` and check
+the reader without starting a process. The [independent header test](../../test/host/test_ports.py)
+reads the writer's fields directly. The 6,656-byte file has 1,024 bytes
+of headers and a 256 KiB stack declaration.
+
+| Section | File offset | Bytes copied | RVA | Virtual size |
+| --- | ---: | ---: | --- | ---: |
+| `.text` | 1,024 | 4,103 | `0x1000` | 4,103 B |
+| `.rdata` | 5,632 | 5 | `0x3000` | 5 B |
+| `.data` | 6,144 | 3 | `0x4000` | 3 B |
+| `.bss` | 0 | 0 | `0x5000` | 16 MiB |
+
+Entry is on the second code page at RVA `0x2000`. The arena costs
+4,096 frames and zero file bytes. Together with four other section
+pages, 64 stack pages and one launch record, that would require 4,165
+user frames before any new page tables.
+
+Try this in a fresh `make run` session.
+
+```text
+create LAYOUT 8K
+:load LAYOUT .build/fixtures/LAYOUT.EXE
+run LAYOUT
+```
+
+Expect `RUN refused Program needs multi-page execution`. The current
+[launch path](../run/lifecycle.c) stops before pinning the image or
+reserving any streams. [Mapping](https://github.com/Mega-DOS/Core/issues/68)
+and [launch integration](https://github.com/Mega-DOS/Core/issues/70)
+are separate steps.
+
+### Run a small image
+
+`program_load` reads at most 616 header bytes from a complete monitor
+buffer. It returns no pointer into that buffer and sets the section count
+to zero on failure. The single command loop prevents mutation through
+validation and copying. Keep that exclusion if commands become concurrent.
+
+Today `run` stages only a single `.text` of at most one page with a
+one-page stack. Process copies the initialized bytes into a cleared
+private page. The HAL maps it RX at `0x40001000`. Process supplies
+`RDI = MDLP` and the record length in RSI (48 bytes plus 16 per supplied
+stream, up to 96). The initial stack top is `0x40006000`. Each uploaded
+program receives a cleared [physical frame](../../microkernel/docs/frames.md)
+above the stack guard. A shortage returns `Launch refused` and rolls back
+the provisional stream pins.
 
 ## Choosing streams
 

@@ -58,8 +58,9 @@ Scratch is volatile. BREAK at the prompt discards a partial command.
 ## Run an uploaded program
 
 Rebuild older images before uploading them. Run `make programs` for the
-C tools. `RUN refused Unsupported native ABI` means the [Stage 0 marker](program.md)
-is missing or different. Recompile the source and reload the result.
+C tools. `RUN refused Unsupported native ABI` means the DOS layout or
+[ABI record](program.md#recognize-an-x86-64-upload) disagrees with the
+current profile. Recompile the source and reload the result.
 Editing the header cannot change a program's registers or C type widths.
 
 From Core, run `python3 -Bm tools.build.program .build` and `make run`

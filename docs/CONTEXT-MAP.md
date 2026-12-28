@@ -94,6 +94,9 @@ the [uploaded stack](../test/q35/execution/check_stack.py) and its
 Use the [placement walkthrough](../microkernel/docs/placement.md) to follow
 the reference frame budget through a proposed replacement.
 
+- Compare the [four-section upload](../monitor/docs/program.md#inspect-a-four-section-image)
+  with the [working set reservation](../microkernel/docs/frames.md#reserve-a-process-working-set).
+  Host tests exercise these independently.
 - `run copy source dest log` starts with [image validation](../monitor/docs/program.md).
   [Process](../microkernel/docs/README.md#follow-a-process-result) owns grants and
   execution. The [HAL](../hal/docs/user.md) installs mappings and enters

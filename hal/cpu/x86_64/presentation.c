@@ -11,7 +11,9 @@
 #include "cpu/x86_64/user.h"
 
 const struct program_target program_target = {
-    .abi = "MD0-SYSV-LP64-NR", .enabled = true, .machine = 0x8664, .subsystem = 1,
+    .model = 1, .convention = 1, .enabled = true, .machine = 0x8664, .subsystem = 0x444d,
+    // The process occupies slot 1 of the page directory pointer table.
+    .window_bytes = 0x40000000,
     .base = USER_TEXT - PAGE, .text_rva = PAGE, .entry_alignment = 1
 };
 

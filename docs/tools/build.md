@@ -75,10 +75,12 @@ toolchain remain outside this experiment.
 3. Check AMD64 COFF relocations before linking. Code uses REL32 and
    initialized data can carry ADDR64 pointers. A link-only `.mdabi`
    section declares `MD0-SYSV-LP64-NR` on each input. The linker drops it.
-   The builder writes the same identifier in the reserved DOS words at
-   0x24 of newly linked x64 images. The runner and monitor reject stale
-   images. This is a compatibility check for disposable ABI 0 builds.
-   A final record format and native subsystem assignment remain open.
+   The builder checks the same identifier in the reserved DOS words at
+   0x24 of linked x64 images, including the intermediate program link.
+4. Repack ordinary uploads with the [program writer](../../tools/build/program.py).
+   Only these files use the new [32-byte record](../../monitor/docs/program.md#recognize-an-x86-64-upload)
+   and provisional subsystem. The monitor rejects the earlier upload
+   format. Both checks belong to disposable ABI 0 builds.
 
 The tested tools are Apple Clang 21.0.0 and Zig 0.14.1's LLD 19.1.7.
 The translator depends on this assembly syntax and the LLVM option

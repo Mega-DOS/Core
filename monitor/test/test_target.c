@@ -19,7 +19,8 @@ struct machine { const char *model; };
 struct sample { uint8_t bank, accumulator; };
 
 const struct program_target program_target = {
-    .abi = "MD0-SYSV-LP64-NR", .enabled = true, .machine = 0x8664, .subsystem = 1,
+    .model = 1, .convention = 1, .enabled = true, .machine = 0x8664, .subsystem = 0x444d,
+    .window_bytes = 0x40000000,
     .base = 0x40000000, .text_rva = 4096, .entry_alignment = 1
 };
 
@@ -200,7 +201,7 @@ struct input console_read(void) {
         "help\rHELP\rHeLp\rtest FAIL\rtest fail\r"
         "create MiX 1K\rput MiX aBfF\rDrOp MiX\rpeek MiX 1\rpeek MIX 1\rdrop MiX\r"
         "load IMG FRAMES\rGO 0\rstatus\rregs\r"
-        "run IMG - A B\rregs\rregs\rcont\r"
+        "run BIG - A B\rdrop BIG\rrun IMG - A B\rregs\rregs\rcont\r"
         "run IMG - C D\rregs\rregs\rcont\r"
         "run IMG - E F\rregs\rcont\rregs\rabort\rregs\r"
         "create In 2\rput In 5859\r"
@@ -221,6 +222,7 @@ struct input console_read(void) {
         unknown, unknown, unknown, "FAIL  expected test failure",
         "OK\r\n*OK\r\n*", unknown, "MiX +1  FF", "No such buffer", "OK\r\n*",
         unknown, unknown, "TinyBoard", "Live bank",
+        "RUN refused Program needs multi-page execution", "OK",
         "BREAK  suspended", sample, sample, "Diagnostics incomplete", "TinyCPU done",
         "BREAK  suspended", sample, sample, "Output incomplete", "TinyCPU done",
         "Unsafe context  suspended", sample, "CONT refused Unsafe context", sample,
@@ -286,14 +288,19 @@ int serial_read(void) { abort(); }
 bool serial_write_data(uint8_t byte) { (void)byte; abort(); }
 int serial_after_reset(void) { abort(); }
 
-int main(int argc, char **argv) {
-    assert(argc == 2);
-    FILE *file = fopen(argv[1], "rb");
-    assert(file && !buffer_create("IMG", "8K"));
-    buffer_id id = buffer_find("IMG");
+static void load(const char *path, const char *name) {
+    FILE *file = fopen(path, "rb");
+    assert(file && !buffer_create(name, "8K"));
+    buffer_id id = buffer_find(name);
     assert(!buffer_begin(id, 1));
     for (int c; (c = fgetc(file)) != EOF;) assert(buffer_append(id, c));
     assert(!ferror(file) && !fclose(file) && buffer_finish(id, true));
+}
+
+int main(int argc, char **argv) {
+    assert(argc == 3);
+    load(argv[1], "IMG");
+    load(argv[2], "BIG");
     for (char name[] = "A"; name[0] <= 'M'; ++name[0]) assert(!buffer_create(name, name[0] < 'G' ? "1" : "2"));
     static const struct handoff boot = {.stride = 1};
     static const struct machine board = {"TinyBoard"};

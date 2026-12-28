@@ -1,126 +1,160 @@
-// monitor/run/program.c | Bounded Stage 0 PE32+ validator and text copier.
+// monitor/run/program.c  |  Decode the fixed Stage 0 PE32+ program profile.
 //
-// Input is an immutable complete monitor buffer. This module stages bytes
-// without libc or image-controlled pointers. Process owns the executable
-// page. See monitor/docs/program.md.
+// The single monitor loop owns the complete buffer until it can pin it.
+// Read only bounded headers. No section content or physical frame is
+// needed to describe the image. See monitor/docs/program.md.
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 
 #include "program.h"
 #include <md/monitor/target.h>
 
-static bool read_u8(buffer_id id, size_t length, size_t at, uint8_t *out) {
-    return at < length && buffer_read(id, at, out);
-}
-static bool read_u16(buffer_id id, size_t length, size_t at, uint16_t *out) {
-    uint8_t a, b;
-    if (at > length || length - at < 2 || !buffer_read(id, at, &a) ||
-        !buffer_read(id, at + 1, &b)) return false;
-    *out = (uint16_t)a | (uint16_t)((uint16_t)b << 8);
-    return true;
-}
-static bool read_u32(buffer_id id, size_t length, size_t at, uint32_t *out) {
-    uint16_t a, b;
-    if (!read_u16(id, length, at, &a) || !read_u16(id, length, at + 2, &b)) return false;
-    *out = (uint32_t)a | ((uint32_t)b << 16);
-    return true;
-}
-static bool read_u64(buffer_id id, size_t length, size_t at, uint64_t *out) {
-    uint32_t a, b;
-    if (!read_u32(id, length, at, &a) || !read_u32(id, length, at + 4, &b)) return false;
-    *out = (uint64_t)a | ((uint64_t)b << 32);
-    return true;
-}
-static bool bytes_equal(buffer_id id, size_t length, size_t at, const char *s, unsigned n) {
-    uint8_t byte;
-    for (unsigned i = 0; i < n; ++i)
-        if (!read_u8(id, length, at + i, &byte) || byte != (uint8_t)s[i]) return false;
-    return true;
-}
-static void clear_page(uint8_t *page) {
-    volatile uint8_t *p = page;
-    for (unsigned i = 0; i < 4096; ++i) p[i] = 0;
+// This writer places the 32-byte ABI 0 record after the DOS program.
+// Bound the entire table before following any image-controlled field.
+enum { PE = 0xc0, OPTIONAL = PE + 24, TABLE = OPTIONAL + 240, ROW = 40 };
+
+static uint16_t u16(const uint8_t *p) {
+    return p[0] | (uint16_t)p[1] << 8;
 }
 
-static uint8_t staged[4096];
+static uint32_t u32(const uint8_t *p) {
+    return u16(p) | (uint32_t)u16(p + 2) << 16;
+}
+
+static uint64_t u64(const uint8_t *p) {
+    return u32(p) | (uint64_t)u32(p + 4) << 32;
+}
+
+static bool zero(const uint8_t *p, unsigned bytes) {
+    for (unsigned i = 0; i < bytes; ++i)
+        if (p[i]) return false;
+    return true;
+}
+
+static bool name_is(const uint8_t *p, const char *name) {
+    for (unsigned i = 0; i < 8; ++i)
+        if (p[i] != (uint8_t)name[i]) return false;
+    return true;
+}
+
+static bool program_record(const uint8_t *header, const struct program_target *target) {
+    // A2 schema 1. The record must immediately precede PE. The DOS
+    // image ends at that record. A second record in the fixed slot
+    // just before it would be an unsupported extension. Never scan code.
+    const uint8_t *r = header + PE - 32;
+    // One partial DOS sector, no relocations, four 16-byte header paragraphs.
+    return u16(header + 2) == PE - 32 && u16(header + 4) == 1 &&
+           !u16(header + 6) && u16(header + 8) == 4 && zero(header + 0x24, 16) &&
+           !name_is(r - 32, "Mega-DOS") && name_is(r, "Mega-DOS") &&
+           u16(r + 8) == 1 && u16(r + 10) == 32 && u16(r + 12) == 0 &&
+           u16(r + 14) == target->machine && r[16] == target->model &&
+           r[17] == target->convention && r[18] == 1 && zero(r + 19, 13);
+}
+
+// File bytes and pages advance independently. Requiring packed ranges
+// in the declared order rules out both overlap and hidden trailing data.
+static bool sections(const uint8_t *table, unsigned count, uint32_t alignment,
+                     size_t offset, size_t length, struct program_image *out) {
+    uint64_t next = program_target.text_rva;
+    enum kind { NONE, CODE, CONSTANTS, DATA, BSS } previous = NONE;
+    for (unsigned i = 0; i < count; ++i) {
+        const uint8_t *row = table + ROW * i;
+        uint32_t extent = u32(row + 8), rva = u32(row + 12);
+        uint32_t raw = u32(row + 16), file = u32(row + 20), flags = u32(row + 36);
+        if (!extent || rva != next || !zero(row + 24, 12)) return false;
+
+        // Require exactly one .text, then at most one of each optional
+        // section. No combination grants write and execute on one page.
+        enum kind kind;
+        enum program_access access;
+        if (!i && name_is(row, ".text\0\0") && flags == 0x60000020) {
+            kind = CODE;
+            access = PROGRAM_RX;
+        } else if (i && name_is(row, ".rdata\0") && flags == 0x40000040) {
+            kind = CONSTANTS;
+            access = PROGRAM_R;
+        } else if (i && name_is(row, ".data\0\0") && flags == 0xc0000040) {
+            kind = DATA;
+            access = PROGRAM_RW;
+        } else if (i && name_is(row, ".bss\0\0\0") && flags == 0xc0000080) {
+            kind = BSS;
+            access = PROGRAM_RW;
+        } else return false;
+        if (kind <= previous) return false;
+        previous = kind;
+
+        uint64_t rounded = ((uint64_t)extent + alignment - 1) / alignment * alignment;
+        if (kind == BSS) {
+            if (file || raw) return false;
+        } else if (!raw || file != offset || raw % alignment || raw > length - offset ||
+                   raw > rounded || (kind != DATA && raw < extent)) return false;
+
+        struct program_section *section = &out->sections[i];
+        section->rva = rva;
+        section->extent = extent;
+        section->file_offset = file;
+        section->initialized = raw < extent ? raw : extent;
+        section->access = access;
+        offset += raw;
+        next += ((uint64_t)extent + PAGE - 1) / PAGE * PAGE;
+    }
+    return length == offset && next == out->image_bytes;
+}
 
 const char *program_load(buffer_id id, struct program_image *out) {
-    *out = (struct program_image){0};
+    out->count = 0;
     const struct program_target *target = &program_target;
     if (!target->enabled || !target->entry_alignment) return "No user entry ABI";
-    size_t length;
-    uint8_t byte;
-    uint16_t machine, sections, optional_bytes, magic, characteristics;
-    uint32_t pe, entry_rva, section_alignment, file_alignment, image_size, headers_size;
-    uint32_t section_rva, virtual_size, raw_size, raw_offset, section_flags, directories;
-    uint64_t image_base, stack_reserve, stack_commit;
     if (!id) return "No such buffer";
+    size_t length;
     const char *error = buffer_export(id, false, &length);
     if (error) return error;
-    clear_page(staged);
-    if (length < 64 || !read_u16(id, length, 0, &magic) || magic != 0x5a4d)
-        return "Missing DOS MZ header";
-    if (!read_u32(id, length, 0x3c, &pe) || pe < 64 || pe > length || length - pe < 24)
-        return "Truncated PE header";
-    if (!bytes_equal(id, length, pe, "PE\0\0", 4)) return "Invalid PE signature";
-    if (!read_u16(id, length, pe + 4, &machine) || machine != target->machine)
-        return "Unsupported PE machine";
-    if (!target->abi[0] || !bytes_equal(id, length, 0x24, target->abi, sizeof target->abi - 1))
-        return "Unsupported native ABI";
-    if (!read_u16(id, length, pe + 6, &sections) || sections != 1 ||
-        !read_u16(id, length, pe + 20, &optional_bytes) || optional_bytes != 240 ||
-        !read_u16(id, length, pe + 22, &characteristics)) return "Unsupported PE layout";
-    if (characteristics != 0x0022) return "Unsupported PE characteristics";
-    size_t opt = (size_t)pe + 24;
-    if (opt > length || length - opt < optional_bytes)
-        return "Truncated PE optional header";
-    if (!read_u16(id, length, opt, &magic) || magic != 0x20b ||
-        !read_u32(id, length, opt + 16, &entry_rva) ||
-        !read_u64(id, length, opt + 24, &image_base) ||
-        !read_u32(id, length, opt + 32, &section_alignment) ||
-        !read_u32(id, length, opt + 36, &file_alignment) ||
-        !read_u32(id, length, opt + 56, &image_size) ||
-        !read_u32(id, length, opt + 60, &headers_size) ||
-        !read_u64(id, length, opt + 72, &stack_reserve) ||
-        !read_u64(id, length, opt + 80, &stack_commit) ||
-        !read_u32(id, length, opt + 108, &directories)) return "Truncated PE fields";
-    // Only a static native image is executable here. Keep even the
-    // section table wholly inside the declared header extent.
-    uint16_t subsystem;
-    uint32_t relocations;
-    if (!read_u16(id, length, opt + 68, &subsystem) || subsystem != target->subsystem ||
-        headers_size < opt + optional_bytes + 40) return "Unsupported PE header";
-    if (image_base != target->base || section_alignment != 4096 ||
-        (file_alignment != 512 && file_alignment != 4096) || image_size != (uint64_t)target->text_rva + PAGE ||
-        !headers_size || headers_size > length || stack_reserve != 4096 ||
-        headers_size % file_alignment || stack_commit != 4096 || directories != 0)
-        return "Unsupported PE requirements";
-    size_t sh = opt + optional_bytes;
-    if (sh > length || length - sh < 40 || !read_u32(id, length, sh + 24, &relocations) || relocations ||
-        !read_u16(id, length, sh + 32, &machine) || machine ||
-        !read_u32(id, length, sh + 8, &virtual_size) ||
-        !read_u32(id, length, sh + 12, &section_rva) ||
-        !read_u32(id, length, sh + 16, &raw_size) ||
-        !read_u32(id, length, sh + 20, &raw_offset) ||
-        !read_u32(id, length, sh + 36, &section_flags)) return "Invalid .text section";
-    // File ranges alone cannot catch a header that crosses into
-    // the section once both are placed at their in-memory RVAs.
-    if (headers_size > section_rva) return "PE headers overlap code";
-    if (!bytes_equal(id, length, sh, ".text\0\0\0", 8) ||
-        !virtual_size || virtual_size > 4096 || section_rva != target->text_rva ||
-        !raw_size || raw_size > 4096 || raw_size < virtual_size ||
-        (raw_size & (file_alignment - 1)) || raw_offset != headers_size ||
-        raw_offset > length || raw_size > length - raw_offset ||
-        raw_offset + raw_size != length ||
-        section_flags != 0x60000020 || entry_rva < section_rva ||
-        entry_rva - section_rva >= virtual_size || entry_rva % target->entry_alignment)
-        return "Unsupported .text bounds or permissions";
-    // A file-aligned raw extent may exceed the logical code. Only initialized
-    // logical bytes are copied; all remaining page bytes stay zero.
-    for (uint32_t i = 0; i < virtual_size; ++i) {
-        if (!buffer_read(id, (size_t)raw_offset + i, &byte)) return "Truncated .text bytes";
-        staged[i] = byte;
-    }
-    *out = (struct program_image){staged, virtual_size, entry_rva - section_rva};
+
+    uint8_t header[TABLE + PROGRAM_SECTIONS * ROW];
+    if (length < TABLE) return "Truncated PE header";
+    for (unsigned i = 0; i < TABLE; ++i)
+        if (!buffer_read(id, i, &header[i])) return "Truncated PE header";
+    if (u16(header) != 0x5a4d) return "Missing DOS MZ header";
+    if (u32(header + 60) != PE || u32(header + PE) != 0x4550) return "Invalid PE signature";
+    const uint8_t *coff = header + PE + 4;
+    if (u16(coff) != target->machine) return "Unsupported PE machine";
+    if (!program_record(header, target)) return "Unsupported native ABI";
+    unsigned count = u16(coff + 2);
+    if (!count || count > PROGRAM_SECTIONS || u16(coff + 16) != 240 ||
+        u16(coff + 18) != 0x22 || !zero(coff + 8, 8)) return "Unsupported PE layout";
+
+    const uint8_t *opt = header + OPTIONAL;
+    uint32_t alignment = u32(opt + 36), headers = u32(opt + 60);
+    unsigned end = TABLE + ROW * count;
+    if (u16(opt) != 0x20b || u16(opt + 68) != target->subsystem ||
+        u32(opt + 20) != target->text_rva || u64(opt + 24) != target->base ||
+        u32(opt + 32) != PAGE || u32(opt + 52) ||
+        (alignment != 512 && alignment != PAGE) || headers < end || headers > length ||
+        headers % alignment || headers > target->text_rva ||
+        u16(opt + 70) || !zero(opt + 88, 240 - 88)) return "Unsupported PE requirements";
+
+    // Check the whole virtual window first. In addition to this image
+    // and the usable stack, leave a page for MDLP and an unmapped guard.
+    // No stack size is narrowed before the subtraction-based fit check.
+    uint32_t image = u32(opt + 56);
+    uint64_t stack = u64(opt + 72);
+    if (target->base > UINT64_MAX - target->window_bytes ||
+        target->window_bytes < 2 * PAGE || image > target->window_bytes - 2 * PAGE ||
+        !stack || stack % PAGE || stack != u64(opt + 80) ||
+        stack > target->window_bytes - 2 * PAGE - image) return "Invalid program or stack size";
+
+    for (unsigned i = TABLE; i < end; ++i)
+        if (!buffer_read(id, i, &header[i])) return "Truncated section table";
+    out->image_bytes = image;
+    if (!sections(header + TABLE, count, alignment, headers, length, out))
+        return "Invalid program sections";
+    uint32_t entry = u32(opt + 16);
+    const struct program_section *code = &out->sections[0];
+    if (entry < code->rva || entry - code->rva >= code->initialized ||
+        entry % target->entry_alignment) return "Invalid program entry";
+    out->entry_rva = entry;
+    out->base = target->base;
+    out->stack_bytes = stack;
+    out->count = count;
     return NULL;
 }

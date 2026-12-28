@@ -19,10 +19,13 @@ def check_program_image(port):
     if not result.startswith("RUN refused "):
         raise RuntimeError(f"Malformed image was not refused by the loader: {result!r}")
     print(result.rstrip())
-    from tools.build.program import EXIT, executable
+    from tools.build.program import EXIT, executable, sample_image
     from test.q35.startup.check_guest import require
-    for offset, value in ((0x24, 0), (0x84, 0), (0x98+80, 1), (0x98+108, 1),
-                          (0x98+16, len(EXIT)), (0x188+39, 0xe0)):
+    from struct import pack_into, unpack_from
+    pe, = unpack_from("<I", executable(EXIT), 60)
+    opt = pe + 24
+    for offset, value in ((pe-32, 0), (pe+4, 0), (opt+80, 1), (opt+108, 1),
+                          (opt+16, len(EXIT)), (opt+240+39, 0xe0)):
         # Stale ABI, wrong CPU, unaligned stack, import directories, padding entry,
         # or writable code. A completed upload alone gives no authority.
         broken = bytearray(executable(EXIT))
@@ -35,7 +38,7 @@ def check_program_image(port):
     # A well-formed image for another CPU must fail before the monitor
     # acquires a pin or starts either destination.
     foreign = bytearray(executable(EXIT))
-    foreign[0x84:0x86] = b"\x64\xaa"
+    foreign[pe+4:pe+6] = foreign[pe-18:pe-16] = b"\x64\xaa"
     port.line(b"drop BADIMAGE")
     port.line(b"create BADIMAGE 4K")
     upload(port, "BADIMAGE", bytes(foreign))
@@ -45,16 +48,30 @@ def check_program_image(port):
     require(port.line(b"run BADIMAGE - OUTCPU LOGCPU") == b"RUN refused Unsupported PE machine\r\n*",
             "Wrong machine reached RUN")
     require(port.line(b"buffers") == before, "Wrong machine changed reservations")
+    # A valid multi-page image passes validation but cannot be truncated
+    # to the single page the current mapper can run. No pin or stack yet.
+    def frames():
+        return next(line for line in port.line(b"status").splitlines()
+                    if line.startswith(b"Frames before "))
+
+    require(port.line(b"create LAYOUT 8K") == b"OK\r\n*", "Create sample")
+    upload(port, "LAYOUT", sample_image())
+    before = port.line(b"buffers"), frames()
+    require(port.line(b"run LAYOUT - OUTCPU LOGCPU")
+            == b"RUN refused Program needs multi-page execution\r\n*", "Layout reached RUN")
+    require((port.line(b"buffers"), frames()) == before, "Layout changed grants or frames")
+    check_bytes(port, "LAYOUT", sample_image())
+    require(port.line(b"drop LAYOUT") == b"OK\r\n*", "Sample remained pinned")
+    print("LAYOUT four sections validated, single-page RUN refused, buffers and frames intact")
     for name in (b"OUTCPU", b"LOGCPU"):
         require(port.line(b"drop " + name) == b"OK\r\n*", "Destination remained pinned")
     print("Arm machine rejected with both destinations intact")
 
     # Keep the file extents consistent while extending the in-memory
     # header into the first page of executable code (RVA 0x1000).
-    from struct import pack_into
     overlapping = bytearray(executable(EXIT))
     overlapping[512:512] = bytes(4096)
-    for offset in (0x98 + 60, 0x188 + 20):
+    for offset in (opt + 60, opt + 240 + 20):
         pack_into("<I", overlapping, offset, 4608)
     port.line(b"drop BADIMAGE")
     port.line(b"create BADIMAGE 8K")

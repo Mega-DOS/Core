@@ -73,11 +73,11 @@ test-display:
 test-target:
 	python3 -B tools/build/program.py .build/fixtures
 	$(HOST_CC) monitor/test/test_target.c $(MONITOR_SOURCES) -o .build/test-target
-	.build/test-target .build/fixtures/EXIT.EXE
+	.build/test-target .build/fixtures/EXIT.EXE .build/fixtures/LAYOUT.EXE
 	for enabled in 0 1; do \
 		$(HOST_CC) -DENABLE_ENTRY=$$enabled \
 		monitor/test/test_program.c monitor/run/program.c monitor/buffers/buffers.c -o .build/test-program && \
-		.build/test-program .build/fixtures/EXIT.EXE || exit 1; \
+		.build/test-program .build/fixtures/EXIT.EXE .build/fixtures/LAYOUT.EXE || exit 1; \
 	done
 
 test-virt:

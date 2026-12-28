@@ -93,6 +93,20 @@ signatures and source links offline. After changing a command, update
 the expected reply and its manual entry together, then repeat both checks.
 A page build alone cannot establish that a guest answered.
 
+## Check image validation and frame ownership separately
+
+Run `make test-target test-memory test-process`. The [reader tests](../../monitor/test/test_program.c)
+exercise the [four-section sample](../../monitor/docs/program.md#inspect-a-four-section-image),
+including malformed declarations and the last stack page that fits.
+The [working set tests](../../microkernel/test/test_working_set.c) use
+a separate synthetic layout with [known charges](../../microkernel/docs/frames.md#check-the-charges).
+
+On Q35, [native execution](../../test/q35/execution/check_program_image.py)
+uploads LAYOUT with two empty destinations. It checks the specific
+refusal, the buffer list, frame counts and all uploaded bytes, then
+drops the image. The existing stack tests exercise the shared reservation
+path with a real one-page stack. Larger launches still need a mapper.
+
 ## How to check program diagnostics
 
 `make native` runs the [MIX walkthrough](../../monitor/docs/program.md#keeping-diagnostics-separate)

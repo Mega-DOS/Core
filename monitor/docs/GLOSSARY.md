@@ -26,6 +26,12 @@ Export a complete artifact from a **monitor buffer**.
 
 Extract an explicitly incomplete result from a **monitor buffer** for diagnosis. Successful transfer leaves that result incomplete.
 
+**Program image**
+
+A [linked executable](program.md#accepted-image) in a complete monitor
+buffer. Its sections describe which bytes to copy, which bytes to clear
+and which pages a process may read, write or execute.
+
 **run**
 
 Launch a supervised program in an isolated process. A serial [BREAK](../../hal/docs/GLOSSARY.md) can suspend the test.

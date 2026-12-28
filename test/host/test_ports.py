@@ -89,19 +89,22 @@ class PortSelection(unittest.TestCase):
                              or p.parts[0] in ("drivers", "monitor") for p in sources))
 
     def test_efi_requires_an_initialized_aligned_entry_and_firmware_subsystem(self):
-        from tools.build.program import executable
+        from tools.build.program import PE_OFFSET, executable
+        from tools.build.x86_native import ABI
         from tools.build.ports import check_efi
         from struct import pack_into
         # Reuse the one-section PE builder. No instruction is executed.
         image = bytearray(executable(bytes(8)))
+        image[PE_OFFSET-32:PE_OFFSET] = bytes(32)
+        image[0x24:0x34] = ABI
         stale = bytearray(image)
-        pack_into("<H", stale, 0x98 + 68, 10)
+        pack_into("<H", stale, PE_OFFSET + 24 + 68, 10)
         check_efi(stale, CPUS["x86_64"], "fixture")
         stale[0x24:0x34] = bytes(16)
         with self.assertRaisesRegex(ValueError, "native ABI"):
             check_efi(stale, CPUS["x86_64"], "fixture")
-        pack_into("<H", image, 0x84, 0xaa64)
-        opt = 0x98
+        pack_into("<H", image, PE_OFFSET + 4, 0xaa64)
+        opt = PE_OFFSET + 24
         with self.assertRaisesRegex(ValueError, "EFI application"):
             check_efi(image, CPUS["aarch64"], "fixture")
         pack_into("<H", image, opt + 68, 10)
@@ -178,13 +181,63 @@ class PortSelection(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "stack entry"):
             check_takeover(source.replace("mov %rdx", "mov %r8"))
 
+    def test_program_identity_is_an_ordinary_abi_zero_image(self):
+        from tools.build.program import EXIT, executable
+        from struct import unpack_from
+        data = executable(EXIT)
+        pe, = unpack_from("<I", data, 60)
+        self.assertEqual(pe, 0xc0)
+        self.assertEqual(data[pe-32:pe], b"Mega-DOS" + bytes.fromhex(
+            "0100 2000 0000 6486 01 01 01 00") + bytes(12))
+        self.assertEqual(data[0x24:0x34], bytes(16))
+        self.assertEqual(unpack_from("<H", data, pe + 24 + 68)[0], 0x444d)
+        self.assertIn(b"This program requires Mega-DOS.", data[64:pe-32])
+
+    def test_large_program_headers_and_file_bytes(self):
+        from struct import unpack_from
+        from tools.build.program import sample_image, EXIT
+        data = sample_image()
+        self.assertEqual(len(data), 6656)
+        self.assertEqual(unpack_from("<I", data, 60), (192,))
+        self.assertEqual(unpack_from("<4sHH", data, 192), (b"PE\0\0", 0x8664, 4))
+        self.assertEqual(unpack_from("<I", data, 216 + 16), (0x2000,))
+        self.assertEqual(unpack_from("<QII", data, 216 + 24), (0x40000000, 4096, 512))
+        self.assertEqual(unpack_from("<II", data, 216 + 56), (0x1005000, 1024))
+        self.assertEqual(unpack_from("<QQ", data, 216 + 72), (262144, 262144))
+        # Check the wire bytes independently of both the writer and Monitor.
+        for i, row in enumerate((
+                (b".text", 4103, 4096, 4608, 1024, 0x60000020),
+                (b".rdata", 5, 12288, 512, 5632, 0x40000040),
+                (b".data", 3, 16384, 512, 6144, 0xc0000040),
+                (b".bss", 16777216, 20480, 0, 0, 0xc0000080))):
+            name, *fields = unpack_from("<8sIIII12xI", data, 456 + i * 40)
+            self.assertEqual((name.rstrip(b"\0"), *fields), row)
+        self.assertEqual(data[5120:5632], EXIT + bytes(505))
+        self.assertEqual(data[5632:6144], b"hello" + bytes(507))
+        self.assertEqual(data[6144:], b"abc" + bytes(509))
+
+    def test_program_identity_rejects_stale_and_conflicting_records(self):
+        from tools.build.program import EXIT, executable
+        from tools.build.ports import check_program
+        data = executable(EXIT)
+        for offset, replacement in ((8, bytes(2)), (0x24, b"MD0-SYSV-LP64-NR"),
+                                    (128, data[160:192]),
+                                    (160, bytes(32)), (178, b"\x08"), (284, b"\x01\x00")):
+            with self.subTest(offset=offset):
+                altered = bytearray(data)
+                altered[offset:offset + len(replacement)] = replacement
+                with self.assertRaisesRegex(ValueError, "fixture.*program ABI"):
+                    check_program(altered, CPUS["x86_64"], "fixture")
+        with self.assertRaisesRegex(ValueError, "fixture.*program ABI"):
+            check_program(data[:280], CPUS["x86_64"], "fixture")
+
     def test_reject_wrong_machine_before_running(self):
         from tools.build.program import EXIT, executable
-        from tools.build.ports import check_pe
+        from tools.build.ports import check_program
         data = executable(EXIT)
-        check_pe(data, CPUS["x86_64"], "fixture")
+        check_program(data, CPUS["x86_64"], "fixture")
         with self.assertRaisesRegex(ValueError, "fixture.*aarch64"):
-            check_pe(data, CPUS["aarch64"], "fixture")
+            check_program(data, CPUS["aarch64"], "fixture")
 
 
 if __name__ == "__main__":
