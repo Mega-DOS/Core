@@ -42,7 +42,7 @@ bool pool_import(struct frame_pool *pool, bool retired, const struct frame_set *
 }
 
 static bool valid_owner(enum frame_owner owner) {
-    return owner == BASELINE || owner == PRESSURE || owner == UPLOAD_STACK;
+    return owner == BASELINE || owner == PRESSURE || owner == UPLOAD_STACK || owner == PROCESS_PAGE;
 }
 
 bool pool_take(struct frame_pool *pool, enum frame_owner owner, unsigned *frame) {

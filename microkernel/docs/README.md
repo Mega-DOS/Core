@@ -35,6 +35,9 @@ operations. A failure such as an unknown device prevents the later calls.
 
 ## Follow a Process result
 
+[Frame ownership](frames.md#reserve-a-process-working-set) covers both the
+single uploaded stack and the larger working sets exercised on the host.
+
 [Process](../process.c) owns one Stage 0 slot. On `run`, the Monitor checks
 the uploaded image and pins the named buffers. Process copies the code
 and writes only the supplied [stream grants](../../monitor/docs/program.md#choosing-streams)

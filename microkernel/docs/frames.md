@@ -1,4 +1,4 @@
-# From firmware ownership to an uploaded stack
+# From firmware ownership to a process working set
 
 *Co-authored by Mega-DOS contributors and OpenAI Codex.*
 
@@ -81,6 +81,72 @@ mapping but keeps the frame, even across a refused continuation. A
 successful continuation maps the same backing. Exit, fault and abort
 return it once the old root and stack leaf have retired. The privileged
 raw handoff transfers the machine and has no such return path.
+
+## Reserve a process working set
+
+The [private frame interface](../include/private/frame_pool.h) serves
+one launch at a time. The current Q35 upload uses the same reservation
+and clearing path for its single stack page. The [host test](../test/test_working_set.c)
+supplies larger requests directly. Mapping a larger image and launching
+it through the monitor belong to [#68](https://github.com/Mega-DOS/Core/issues/68)
+and [#70](https://github.com/Mega-DOS/Core/issues/70).
+
+1. Call `working_reserve` with page counts for code, constants, writable
+   storage, usable stack and additional page tables. Include the arena
+   in writable storage. Where initialized data and zero fill share a
+   page, count it once. Add no backing for the unmapped guard. The
+   [kernel](../frames.c) includes one launch record automatically.
+2. The kernel counts in 64 bits, checks the installed limit and claims
+   frames from the pool. A shortage returns every provisional frame,
+   restores the allocation cursor and gives the caller zero. Only a
+   complete reservation reaches the CPU clearing window. Every frame
+   gets zeroed before the caller receives a nonzero launch number.
+3. Start a cursor at zero and call `working_next` until it returns zero.
+   This walks the physical frames in ascending order. Assign them to
+   code, constants, writable data, stack, launch record and tables in
+   that order. Repeating the walk gives the same backing. The caller
+   keeps the region sizes. Only physical backing belongs to the pool.
+4. Take a `working_hold` before installing references. One CPU hold
+   covers the whole CPU mapping lifetime and a separate device hold
+   covers any device access. Call `working_retire` only after the HAL
+   has removed the last reference in that class. The flags record the
+   caller's evidence. Hardware retirement still belongs to the HAL.
+5. A suspended launch keeps its reservation even with both holds clear.
+   On final teardown, including failure during image setup, call
+   `working_release`. A live hold, a stale launch number or a second
+   release fails. Launch numbers never wrap into use again.
+
+### Check the charges
+
+Read `working_status` alongside `frame_status`. The former reports the
+latest reservation attempt that reached the pool. The latter includes
+pressure allocations and the high-water mark for the entire boot.
+
+| Working count | Meaning |
+| --- | --- |
+| `initial_free` | Pool capacity before the attempt, in frames |
+| `user` | Active process pages taken from the pool |
+| `system` | Additional active table pages taken from the pool |
+| `in_image` | Active process pages already charged to the boot image |
+| `peak` | Most frames claimed from the pool during this attempt, including provisional ones |
+| `holds` | Outstanding CPU and device references by class |
+
+After rollback or release only `initial_free` and `peak` persist.
+A malformed request or a second launch while busy leaves the counts
+alone. The current upload has one pool page and two pages in the image
+for code and the launch record. Its page tables also remain in the image.
+The existing owner bytes identify the single launch's frames. Six 32-bit
+counts and a 64-bit launch number add 32 bytes of static state on x64.
+The walk uses a cursor without allocating a temporary frame list.
+
+The host fixture uses 3 code pages, 2 constant pages, 2 data pages, a
+16 MiB zero-filled arena, a 256 KiB stack and the launch record. That
+costs 4,168 user frames. Ten synthetic table pages bring the peak to
+4,178. A withheld frame separates each pair of available frames. Test
+an exact fit, then ask for an extra stack page. Pressure also forces
+the first, middle and final claims to fail. Check the original inventory,
+balance, refusal during live holds, suspension under pressure and cleared
+reuse after a failed load.
 
 ## Repeat the capacity test
 

@@ -74,6 +74,13 @@ static void invalid_transitions_leave_the_ledger_unchanged(void) {
     assert(!pool_return(&pool, PRESSURE, frame));
     assert(pool_return(&pool, UPLOAD_STACK, frame));
     assert(!pool_return(&pool, UPLOAD_STACK, frame));
+    assert(pool_take(&pool, PROCESS_PAGE, &frame));
+    assert(!pool_return(&pool, UPLOAD_STACK, frame));
+    assert(!pool_return(&pool, BASELINE, frame));
+    assert(!pool_return(&pool, PRESSURE, frame));
+    assert(pool_return(&pool, PROCESS_PAGE, frame));
+    assert(!pool_return(&pool, PROCESS_PAGE, frame));
+    assert(pool.free == 4);
 }
 
 static void exhausted_pool_restores_every_frame(void) {

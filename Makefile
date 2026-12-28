@@ -94,6 +94,8 @@ test-memory:
 	.build/test-memory
 	$(HOST_CC) microkernel/test/test_frame_pool.c microkernel/frame_pool.c -o .build/test-frame-pool
 	.build/test-frame-pool
+	$(HOST_CC) microkernel/test/test_working_set.c microkernel/frames.c microkernel/frame_pool.c -o .build/test-working-set
+	.build/test-working-set
 
 test-placement:
 	$(HOST_CC) microkernel/test/test_placement.c microkernel/placement.c -o .build/test-placement

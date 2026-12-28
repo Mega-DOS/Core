@@ -44,6 +44,12 @@ validation, reservations and live claims. See [the Q35 release rule](frames.md).
 The live owner of each installed frame after takeover. The pool can issue
 a free frame once, then accept its return only from the recorded owner.
 
+**Process working set**
+
+The [resident pages for a single Stage 0 launch](frames.md#reserve-a-process-working-set).
+Count the process's pages and the additional kernel pages needed to map
+them separately. Suspension preserves the reservation.
+
 **Handoff directory**
 
 The A4 `MDBH` record describing the selected startup path, physical memory
