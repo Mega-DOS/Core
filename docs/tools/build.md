@@ -86,8 +86,9 @@ The tested tools are Apple Clang 21.0.0 and Zig 0.14.1's LLD 19.1.7.
 The translator depends on this assembly syntax and the LLVM option
 `-no-x86-call-frame-opt`. That option keeps outgoing arguments in the
 fixed frame recorded by `-fstack-usage`. Use `-Os` throughout to avoid
-temporary push/pop pairs for small constants. Unknown helpers, recursion,
-unverified stack frames and indirect C calls stop the build. Run
+temporary push/pop pairs for small constants. Unknown helpers stop any
+link. Recursion, unverified stack frames and indirect C calls stop a
+[restricted build](#stage-0-critical-programs). Run
 `make portable`, `make test` and `make regression` before changing tools.
 Inspect the [native entry traces](../test/regression.md#trace-native-entry)
 as well as the build reports.
@@ -324,6 +325,31 @@ switches stacks when the driver enters the kernel. The build reports
 the longest path for each output and stops before replacing the working
 image if a bound is unknown or exceeds its budget. The operator's
 uploaded examples have no device authority and are ordinary programs.
+
+### An ordinary recursive program
+
+The [program builder](../../tools/build/build_programs.py) selects
+[arena.c](../../test/guest/probes/arena.c) explicitly before compilation.
+This target uses the [ordinary program rules](https://github.com/Mega-DOS/Design/blob/main/docs/specs/06-base-languages.md#c1--what-the-bootstrap-must-build).
+It requests a resident stack of 256 KiB and can call itself. The five
+small uploads keep their existing one-page stack check. A failed
+restricted proof still stops the build.
+
+For the recursive target, [compile_unit](../../tools/build/portable.py)
+checks the same x64 model, native calling convention, no-red-zone
+attribute, object machine, ABI marker and relocation types. Only the
+verified `start` stub and the selected C object may enter the link.
+There is no C runtime or default library. An unresolved helper fails
+the [ownership check](../../tools/build/linkage.py). The
+[writer](../../tools/build/program.py) checks that the linker placed
+code, constants and data at the expected addresses and preserved the
+stack declaration before repacking the upload.
+
+Run `PYTHONPATH=. python3 -B test/host/test_arena.py`. Its
+[restricted case](../../test/host/test_arena.py) submits the same C source
+to the restricted compiler path. The recursive edge must fail that build.
+See the [guest guide](../test/guest-programs.md#build-the-recursive-arena-guest)
+for the two ordinary images and their expected results.
 
 ## How the file reaches firmware
 

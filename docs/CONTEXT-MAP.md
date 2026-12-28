@@ -25,7 +25,7 @@ describes responsibilities. Follow these links to the current implementation.
 | Executive | Groups future services for objects, streams and namespaces in one job. Its first reusable library renders text into a surface checked and mapped by HAL. | [Display library](../executive/lib/display/text.c) · [Executive guide](../executive/docs/README.md) |
 | Drivers | Own device protocols and device-specific request handling in isolated programs. | [`drivers/nvme/nvme.c`](../drivers/nvme/nvme.c) · [driver guide](../drivers/docs/README.md) |
 | Monitor | Stage 0's privileged developer and recovery interface. It can inspect and operate the current machine before user-space services exist. | [`monitor/monitor.c`](../monitor/monitor.c) · [monitor guide](../monitor/docs/README.md) · [serial protocol](../monitor/docs/serial-protocol.md) |
-| Guest fixtures | Exercise the upload and execution path as ordinary user programs. | [COPY example](../test/guest/examples/copy.c) · [guest program notes](test/guest-programs.md) |
+| Guest fixtures | Exercise the upload and execution path as ordinary user programs. | [COPY example](../test/guest/examples/copy.c) · [guest program notes](test/guest-programs.md) · [recursive arena guest](test/guest-programs.md#build-the-recursive-arena-guest) |
 | Host tools and tests | Build, launch, inspect and verify the guest from the host. | [Q35 runner](../tools/qemu/q35.py) · [combined boot-disk check](../test/host/test_boot_disk.c) · [host tools](tools/README.md) · [regression suites](test/regression.md) |
 
 ### Module layout

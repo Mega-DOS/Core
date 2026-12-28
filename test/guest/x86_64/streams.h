@@ -58,8 +58,13 @@ struct transfer {
 
 // RDX carries up to eight octets, first byte in the least significant
 // bits. R8 is the requested count on entry and confirmed count on return.
+#if __STDC_HOSTED__
+// A host fixture supplies the same counted transfer contract over stdio.
+struct transfer raw(uint64_t op, uint32_t handle, uint64_t bytes, uint64_t count);
+#else
 static inline struct transfer raw(uint64_t op, uint32_t handle, uint64_t bytes, uint64_t count) {
     register uint64_t amount __asm__("r8") = count;
     __asm__ volatile("int $0x81" : "+a"(op), "+d"(bytes), "+r"(amount) : "c"((uint64_t)handle));
     return (struct transfer){op, amount, bytes};
 }
+#endif

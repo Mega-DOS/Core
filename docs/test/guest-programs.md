@@ -64,16 +64,19 @@ source without writing a result. `run count source` should exit 0.
 
 [The host builder](../../tools/build/build_programs.py) cross-compiles each tool
 and test fixture separately. Each image contains its C unit and the x64
-entry stub. The builder checks the C call graph, stack frames and
+entry stub. For the five small uploads, the builder checks the C call
+graph, stack frames and
 [object ownership](../tools/build.md#check-header-and-link-ownership)
 before linking at the guest's fixed address. It verifies one
 read-execute page with no dependencies and wraps it in the same
 [PE envelope](../../tools/build/program.py) as the assembly examples.
-The monitor receives these programs as uploaded files.
+The monitor receives these programs as uploaded files. The
+[recursive guest](#build-the-recursive-arena-guest) uses the same entry
+stub with a larger stack and three separate sections.
 
 [The entry stub](../../test/guest/x86_64/start.S) receives the read-only launch record in RDI
 and its byte length in RSI. RSP starts aligned to 16. The call to
-`program_main` pushes the first eight bytes on the 4 KiB stack.
+`program_main` pushes the first eight bytes on the stack (4 KiB for the small uploads).
 On return the stub exits through
 `int 80h` with the result in RAX.
 
@@ -117,3 +120,95 @@ two builds of `copy.exe` matched byte for byte. The image occupied 1,536
 bytes, including 688 bytes of code and constants before padding. The
 build charged 136 bytes against the 4 KiB stack. These measurements cover
 the cross-built tool and emulated guest only.
+
+## Build the recursive arena guest
+
+[ARENA](../../test/guest/probes/arena.c) reads binary input, reverses
+the bytes and writes uppercase hexadecimal digits without a newline.
+For example, three bytes `00 0D FF` give the six characters `FF0D00`.
+The program takes no arguments. It checks the initialized counter and
+the first byte of every arena page, marks those bytes and reads the
+input into the arena. TINY builds the same source with just one arena
+page so a short input can exhaust it.
+
+From the Core root, build the uploads and generate an 8 KiB input
+with its expected 16 KiB output.
+
+```sh
+make programs
+PYTHONPATH=. python3 -B test/host/test_arena.py
+python3 -B - <<'PY'
+from pathlib import Path
+p = Path(".build/arena-69")
+p.mkdir(exist_ok=True)
+source = bytes((17*i + 31*(i//256)) % 256 for i in range(8192))
+(p / "source.bin").write_bytes(source)
+(p / "expected.hex").write_bytes(source[::-1].hex().upper().encode())
+PY
+make run
+```
+
+At a fresh Q35 prompt, load both files and reserve the streams.
+
+```text
+create ARENA 12K
+:load ARENA .build/arena.exe
+create TINY 12K
+:load TINY .build/tiny.exe
+create SOURCE 8K
+:load SOURCE .build/arena-69/source.bin
+create RESULT 16K
+create LOG 32
+buffers
+```
+
+These five reservations cost 52 KiB of monitor RAM, including one page
+for LOG. A serial Q35 check at Core `692636c` loaded and exported all
+three files byte for byte with 2,043,904 bytes left in the monitor pool.
+The [host adapter](../../test/host/arena_io.c) runs the C code with
+counted stdio transfers in place of the trap. Live execution and stream
+qualification belong to [#70](https://github.com/Mega-DOS/Core/issues/70).
+This fixture exercises an ordinary tool's memory and I/O needs. It does
+not translate C.
+
+| Command for the integration check | Expected exit | Expected result | Expected log |
+| --- | ---: | --- | --- |
+| `run ARENA SOURCE RESULT LOG` | 0 | Matches `expected.hex` | `done` plus CR LF |
+| `run TINY SOURCE RESULT LOG` | 4 | Empty, incomplete | `arena full` plus CR LF |
+
+Use fresh destinations for each command. TINY accepts exactly 4,096
+bytes. The next byte fails before any output. A short result write
+returns 5 and reports `write failed` plus CR LF. The longest message
+is 16 bytes. Losing diagnostics leaves the exit status unchanged.
+
+### File bytes and resident pages
+
+With Apple Clang 21.0.0 and Zig 0.14.1's LLD, each file occupies 10,752
+bytes including 1,024 bytes of headers. The [independent checks](../../test/host/test_arena.py)
+read the experimental [ABI 0 record](../../monitor/docs/program.md#recognize-an-x86-64-upload),
+stack fields, entry stub and section contents directly from the files.
+The [fixed link](../tools/build.md#an-ordinary-recursive-program) keeps
+the virtual addresses while removing file padding from the copy ranges.
+
+| Region | Start RVA | File allocation | ARENA pages | TINY pages |
+| --- | --- | ---: | ---: | ---: |
+| RX code | `0x1000` | 8,704 B | 3 | 3 |
+| Read-only constants | `0x4000` | 512 B | 1 | 1 |
+| Writable counter and alignment | `0x5000` | 512 B | 1 | 1 |
+| Zero-filled tail of writable data | `0x6000` | 0 B | 4,096 | 1 |
+| Usable stack | Set at launch | 0 B | 64 | 64 |
+| Launch record | Set at launch | 0 B | 1 | 1 |
+| **Total user pages** | | | **4,166** | **71** |
+
+The 16 MiB arena crosses eight 2 MiB boundaries. Charge additional
+mapping tables separately. The lower guard consumes no frame. Both
+stack fields specify 256 KiB.
+
+The first code page calls `program_main` on the second. The aligned
+`reverse` routine on the third saves 512 bytes at a time on the
+stack and recurses on the suffix. Each 8 KiB block uses sixteen
+simultaneous chunks, then emits the chunks in reverse order as calls
+return. Larger inputs visit whole blocks starting at the end. Clang
+reported a 552-byte local frame for each recursive call in this build.
+The [restricted build check](../tools/build.md#an-ordinary-recursive-program)
+rejects the same cycle before linking.

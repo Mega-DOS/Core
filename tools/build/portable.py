@@ -16,9 +16,10 @@ from tools.build.headers import check_headers, checked_flags
 from tools.build.ports import CPUS, ROOT, check_object
 
 
-def compile_unit(source, cpu, obj):
+def compile_unit(source, cpu, obj, *, defines=()):
     target = CPUS[cpu]
     command = [*target.compiler(), *target.flags(), "-Os"]
+    command.extend("-D" + name for name in defines)
     command.extend(checked_flags(source, cpu, command))
     if cpu == "x86_64":
         from tools.build.x86_native import assemble, native_assembly, native_ir

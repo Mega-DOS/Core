@@ -198,6 +198,7 @@ endif
 	python3 -B drivers/test/test_driver_objects.py
 	python3 -B test/host/test_linkage.py
 	python3 -B test/host/test_ports.py
+	python3 -B test/host/test_arena.py
 	python3 -B hal/test/cpu/aarch64/test_arm_stack.py
 	python3 -B test/host/test_virt.py
 	python3 -B test/host/test_engine.py

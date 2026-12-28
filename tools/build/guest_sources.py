@@ -231,6 +231,7 @@ EXCEPTIONS = {
         "Receives RDI/RSI, calls native C and exits via int 0x80.",
         "Program entry and exit stubs remain native to each CPU ABI.",
     ),
+    "test/guest/probes/arena.c": _STREAM_CALL,
     "test/guest/probes/pause.c": _STREAM_CALL,
     "test/guest/probes/probe.c": _STREAM_CALL,
     "test/guest/probes/producer.c": _STREAM_CALL,

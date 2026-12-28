@@ -32,7 +32,8 @@ NVME = Path("drivers/nvme/nvme.c")
 NVME_SUPPORT = Path("drivers/nvme/cpu/x86_64/support.c")
 NVME_API = {"driver_exit", "driver_order", "driver_relax"}
 PROGRAM_ENTRY = Path("test/guest/x86_64/start.S")
-PROGRAMS = {"copy": "examples", "count": "examples", "pause": "probes", "probe": "probes", "producer": "probes"}
+PROGRAMS = {"copy": "examples", "count": "examples",
+            "arena": "probes", "pause": "probes", "probe": "probes", "producer": "probes"}
 EFI_ENTRY = Path("hal/firmware/uefi/loader.c")
 
 # Firmware belongs to HAL. Its links to CPU and board code are checked

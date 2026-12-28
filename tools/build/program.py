@@ -111,6 +111,49 @@ def _image(sections, entry, stack):
     return bytes(pe)
 
 
+def linked_arena(data, stack, arena):
+    """Keep the fixed addresses and zero tail of the ordinary C fixture."""
+    pe, = struct.unpack_from("<I", data, 60)
+    opt = pe + 24
+    table = opt + 240
+    # The trusted builder has checked the CPU and internal link marker.
+    # Reject any link whose dependencies or layout the new header would lose.
+    if (table + 3 * 40 > len(data)
+            or struct.unpack_from("<H12xHH", data, pe + 6) != (3, 240, 0x23)
+            or struct.unpack_from("<H", data, opt)[0] != 0x20b
+            or struct.unpack_from("<IIQII", data, opt + 16)
+            != (4096, 4096, 0x40000000, 4096, 512)
+            or struct.unpack_from("<H", data, opt + 68)[0] != 1
+            or struct.unpack_from("<QQ", data, opt + 72) != (stack, stack)
+            or struct.unpack_from("<I", data, opt + 108)[0] != 16
+            or any(data[opt+112:table])):
+        raise ValueError("Expected a fixed three-section arena link with no dependencies")
+    image, offset = struct.unpack_from("<II", data, opt + 56)
+    if offset < table + 120 or offset % 512:
+        raise ValueError("Invalid arena header length")
+    sections = []
+    next_rva = 4096
+    for i, (name, flags) in enumerate(((b".text", 0x60000020), (b".rdata", 0x40000040),
+                                       (b".data", 0xc0000040))):
+        row = table + 40 * i
+        size, rva, raw, file = struct.unpack_from("<IIII", data, row + 8)
+        if (data[row:row+8] != name.ljust(8, b"\0") or any(data[row+24:row+36])
+                or struct.unpack_from("<I", data, row + 36)[0] != flags
+                or not size or rva != next_rva or file != offset or offset + raw > len(data)
+                or not raw or raw % 512 or raw > (size + 511) // 512 * 512
+                or (i < 2 and raw < size)):
+            raise ValueError(f"Unexpected linked section {name}")
+        sections.append((name, data[file:file+min(raw, size)], size, flags))
+        offset += raw
+        next_rva += (size + 4095) // 4096 * 4096
+    # The counter begins .data. lld folds the page-aligned uninitialized
+    # array into its virtual tail. Keep that tail out of the file.
+    if (offset != len(data) or image != next_rva or sections[0][2] <= 4096
+            or sections[2][2] != 4096 + arena or len(sections[2][1]) > 4096):
+        raise ValueError("Expected multi-page code and a zero-filled arena")
+    return _image(sections, 4096, stack)
+
+
 def executable(code):
     """Wrap the small examples that the current one-page mapper can run."""
     if not code or len(code) > 4096:
@@ -135,7 +178,7 @@ def main():
     args.directory.mkdir(parents=True, exist_ok=True)
     sample = args.directory / "LAYOUT.EXE"
     sample.write_bytes(sample_image())
-    print(f"Wrote {sample} (validation only)")
+    print(f"Wrote {sample} (multi-page sample)")
     for name, payload in (("SPIN.EXE", SPIN), ("EXIT.EXE", EXIT), ("HELLO.EXE", hello()),
                           ("MIX.EXE", mix())):
         path = args.directory / name
