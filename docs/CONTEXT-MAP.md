@@ -26,7 +26,7 @@ describes responsibilities. Follow these links to the current implementation.
 | Drivers | Own device protocols and device-specific request handling in isolated programs. | [`drivers/nvme/nvme.c`](../drivers/nvme/nvme.c) · [driver guide](../drivers/docs/README.md) |
 | Monitor | Stage 0's privileged developer and recovery interface. It can inspect and operate the current machine before user-space services exist. | [`monitor/monitor.c`](../monitor/monitor.c) · [monitor guide](../monitor/docs/README.md) · [serial protocol](../monitor/docs/serial-protocol.md) |
 | Guest fixtures | Exercise the upload and execution path as ordinary user programs. | [COPY example](../test/guest/examples/copy.c) · [guest program notes](test/guest-programs.md) · [recursive arena guest](test/guest-programs.md#build-the-recursive-arena-guest) |
-| Host tools and tests | Build, launch, inspect and verify the guest from the host. | [Q35 runner](../tools/qemu/q35.py) · [combined boot-disk check](../test/host/test_boot_disk.c) · [host tools](tools/README.md) · [regression suites](test/regression.md) |
+| Host tools and tests | Build, launch, inspect and verify the guest from the host. | [Q35 runner](../tools/qemu/q35.py) · [combined boot-disk check](../test/host/test_boot_disk.c) · [host tools](tools/README.md) · [regression suites](test/regression.md) · [external compiler](../test/compiler.py) · [translation guide](test/compiler.md) |
 
 ### Module layout
 
@@ -102,6 +102,8 @@ the reference frame budget through a proposed replacement.
 - [Run the recursive C tool](test/guest-programs.md#retry-a-refused-launch)
   and follow [three BREAKs](test/regression.md#interrupt-a-recursive-c-program)
   through computation, input and output.
+- [Translate C on Q35](test/compiler.md) and follow the [guest observations](../test/q35/execution/check_compiler.py)
+  and [independent assembly check](../test/q35/execution/compiler_output.py).
 - `run copy source dest log` starts with [image validation](../monitor/docs/program.md).
   [Process](../microkernel/docs/README.md#follow-a-process-result) owns grants and
   execution. The [HAL](../hal/docs/user.md) installs mappings and enters

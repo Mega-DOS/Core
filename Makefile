@@ -12,7 +12,7 @@ export ARCH PLATFORM CLANG
 HOST_CC = python3 -B tools/build/host.py
 export PYTHONPATH := .
 
-.PHONY: build arm portable programs run display keyboard recovery artifacts dma native billy test regression test-host test-display test-keys test-buffers test-transfer test-process test-handoff test-target test-memory test-placement test-virt test-discovery test-apic test-cpu test-console test-route test-windows test-remapping
+.PHONY: build arm portable programs run display keyboard recovery artifacts dma native billy test regression compiler test-host test-display test-keys test-buffers test-transfer test-process test-handoff test-target test-memory test-placement test-virt test-discovery test-apic test-cpu test-console test-route test-windows test-remapping
 
 build:
 	python3 -B tools/build/build.py
@@ -201,6 +201,7 @@ endif
 	python3 -B test/host/test_linkage.py
 	python3 -B test/host/test_ports.py
 	python3 -B test/host/test_arena.py
+	python3 -B test/host/test_compiler.py
 	python3 -B hal/test/cpu/aarch64/test_arm_stack.py
 	python3 -B test/host/test_virt.py
 	python3 -B test/host/test_engine.py
@@ -209,7 +210,11 @@ endif
 	python3 -B test/host/test_regression.py
 	python3 -B monitor/test/test_serial_protocol.py
 
+compiler:
+	python3 -Bu -m test.compiler $(if $(COMPILER_DIR),--compiler-dir "$(COMPILER_DIR)") $(COMPILER_ARGS)
+
 regression:
+	@echo "External compiler unexercised by Core regression. See make compiler in docs/test/compiler.md."
 	python3 -Bu test/regression.py $(REGRESSION_ARGS)
 
 test: test-host build programs

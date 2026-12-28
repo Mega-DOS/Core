@@ -18,7 +18,8 @@ uploaded program’s stack with memory recovered from firmware. Try
 The [monitor](../monitor/docs/program.md#accepted-image) can run a
 [recursive C program](test/guest-programs.md#build-the-recursive-arena-guest)
 with a 16 MiB arena and a 256 KiB stack. Try [a refused launch and retry](test/guest-programs.md#retry-a-refused-launch).
-[Translation by a real compiler](https://github.com/Mega-DOS/Core/issues/65) remains open.
+The same path runs [a small C compiler](test/compiler.md) from Buildchain.
+Translate a new program, interrupt a long write and run the assembled result on Q35.
 
 [Follow the code in execution order](CONTEXT-MAP.md), from the host compiler to a command on COM1.
 The [glossary map](GLOSSARY-MAP.md) lists the terms each component owns.

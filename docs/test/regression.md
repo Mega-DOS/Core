@@ -115,6 +115,11 @@ and VGA stack tests still force one-page reuse under pressure.
 
 ## Interrupt a recursive C program
 
+This Core-only check qualifies the launch path without an external tool.
+Use [the compiler test](compiler.md) separately to translate C. The
+[host admission tests](../../test/host/test_compiler.py) in `make test` and `make regression`
+exercise missing and mismatched artifacts without a Buildchain checkout.
+
 Run `make native` or `make regression` and inspect `arena-serial` and
 `arena-vga` under each Q35 suite's `scenarios/`. The [test](../../test/q35/execution/check_arena.py)
 loads the [same ARENA and TINY programs](guest-programs.md#build-the-recursive-arena-guest)

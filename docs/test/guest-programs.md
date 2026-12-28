@@ -166,8 +166,8 @@ These five reservations cost 52 KiB of monitor RAM, including one page
 for LOG. Check for 2,043,904 bytes free. The [host adapter](../../test/host/arena_io.c)
 can exercise the transformation with counted stdio transfers. The
 [Q35 check](../../test/q35/execution/check_arena.py) runs the uploaded
-binaries in ring 3 with real stream grants. A compiler must still
-demonstrate [C translation](https://github.com/Mega-DOS/Core/issues/65).
+binaries in ring 3 with real stream grants. The [external compiler test](compiler.md)
+uses that path to translate a new C source into assembly.
 
 ### Retry a refused launch
 
@@ -248,8 +248,8 @@ shows the same free count and a peak of 4,175 frames. Measure this
 before `test frames`, which drives the boot peak to the whole pool.
 Even including tables, the 16,700 KiB charge leaves 16,068 KiB of
 the [32 MiB planning allowance](https://github.com/Mega-DOS/Design/blob/main/research/workstation-memory.md#inside-the-build-job).
-This measures one fixture. Compiler storage, other tools and services
-still need their own measurements.
+Compare [the measured compiler](compiler.md#account-for-the-working-set).
+Other tools and services still need their own measurements.
 
 The five monitor reservations use 52 KiB of a separate fixed 2 MiB
 pool in the boot image. [Process](../../microkernel/process.c) reuses
