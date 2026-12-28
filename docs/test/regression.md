@@ -113,6 +113,42 @@ enters the second code page, expects exit 42, compares the exported
 file and checks that the free balance returns. The separate serial
 and VGA stack tests still force one-page reuse under pressure.
 
+## Interrupt a recursive C program
+
+Run `make native` or `make regression` and inspect `arena-serial` and
+`arena-vga` under each Q35 suite's `scenarios/`. The [test](../../test/q35/execution/check_arena.py)
+loads the [same ARENA and TINY programs](guest-programs.md#build-the-recursive-arena-guest)
+and deterministic source as the manual example. It uses the shorter
+names SRC and BIN and limits the first log to exactly six bytes.
+
+1. Read `arena.json` for the image, input and result hashes, the first
+   run's peak, its command-to-prompt time and the saved registers.
+   Upload, export and the later pressure tests fall outside this time.
+   The first run's 1,024 eight-byte reads, EOF check, 2,048 eight-byte
+   writes and six single-byte log writes use the existing stream gate.
+2. Follow `qmp.jsonl` and `com1.bin`. QMP freezes the emulator for a
+   coherent walk of the live tables and a byte comparison, including
+   MDLP. The host resumes the emulator before sending serial BREAK.
+   A prefix of marked arena pages shows where the timer interrupted
+   computation. Subsequent BREAKs follow the first visible input and
+   output bytes. The input count is the prefix already in the arena.
+   One more transfer can be waiting in registers. Both the resumed
+   and uninterrupted exports must match the independent expectation.
+3. Holding every other frame forces the next launch onto the identical
+   physical pages. Check the absent old log grant, cleared deep stack,
+   zero tail, and the incomplete prefix retained after abort. The test
+   then shortens each destination independently. COUNT reads the full
+   result with a truncated log. A copy with a one-page stack reaches
+   its guard during recursion. A separate fixture verifies that an
+   unsafe continuation preserves all four pins until abort.
+4. Compare [the refusal and retry](guest-programs.md#retry-a-refused-launch)
+   with the final COM1 exchange. The [host layout test](../../hal/test/cpu/x86_64/test_layout.c)
+   withholds the final leaf and checks the partial directory. The
+   [Process test](../../microkernel/test/test_process.c) checks the charge,
+   CPU hold and backing on late refusal. The [Monitor test](../../monitor/test/test_target.c)
+   checks both pins and reuses the two empty writers. These injected
+   failures run on the host only.
+
 ## How to check program diagnostics
 
 `make native` runs the [MIX walkthrough](../../monitor/docs/program.md#keeping-diagnostics-separate)

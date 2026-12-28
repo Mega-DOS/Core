@@ -50,7 +50,7 @@ serial writer stays in the monitor.
 control channels. See [console input](../tools/console/keyboard.py) for
 host keyboard handling and the [monitor file client](../monitor/tools/artifacts.py)
 for serial framing. The [combined runner](../test/regression.py) checks
-the [named Q35 suite](../test/q35/suite.py) and the
+the [named Q35 suite](../test/q35/suite.py), including the [recursive program](../test/q35/execution/check_arena.py), and the
 [ArmVirt checkpoint](../test/virt/checkpoint.py).
 
 Shared host build utilities live in `tools/build/`. HAL keeps both CPU
@@ -99,6 +99,9 @@ the reference frame budget through a proposed replacement.
   Follow [the larger mapping](../hal/docs/user.md#map-a-larger-image)
   from the [validated sections](../microkernel/include/public/md/microkernel/image.h)
   to the [QMP checks](../test/q35/execution/check_multipage.py).
+- [Run the recursive C tool](test/guest-programs.md#retry-a-refused-launch)
+  and follow [three BREAKs](test/regression.md#interrupt-a-recursive-c-program)
+  through computation, input and output.
 - `run copy source dest log` starts with [image validation](../monitor/docs/program.md).
   [Process](../microkernel/docs/README.md#follow-a-process-result) owns grants and
   execution. The [HAL](../hal/docs/user.md) installs mappings and enters

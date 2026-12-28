@@ -15,11 +15,10 @@ On Q35, the [frame allocator](../microkernel/docs/frames.md) can back an
 uploaded program’s stack with memory recovered from firmware. Try
 [counting the frames](https://mega-dos.dev/docs/reclaimed-ram/) or
 [running two small programs](https://mega-dos.dev/docs/copy-and-count/).
-The [compiler-sized process](https://github.com/Mega-DOS/Core/issues/65)
-is still a milestone. The [monitor](../monitor/docs/program.md#accepted-image)
-can launch multi-section images with [a private stack and arena](../hal/docs/user.md#map-a-larger-image).
-The [recursive C guest](test/guest-programs.md#build-the-recursive-arena-guest)
-is available for the next integration checks.
+The [monitor](../monitor/docs/program.md#accepted-image) can run a
+[recursive C program](test/guest-programs.md#build-the-recursive-arena-guest)
+with a 16 MiB arena and a 256 KiB stack. Try [a refused launch and retry](test/guest-programs.md#retry-a-refused-launch).
+[Translation by a real compiler](https://github.com/Mega-DOS/Core/issues/65) remains open.
 
 [Follow the code in execution order](CONTEXT-MAP.md), from the host compiler to a command on COM1.
 The [glossary map](GLOSSARY-MAP.md) lists the terms each component owns.

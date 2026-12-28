@@ -72,7 +72,14 @@ enum { STREAM_OK, STREAM_INVALID, STREAM_FULL, STREAM_END };
 enum { INPUT_HANDLE = 10, OUTPUT_HANDLE = 11, DIAGNOSTIC_HANDLE = 12 };
 enum { READABLE_VIEW = 0x00010100, WRITABLE_VIEW = 0x00080100 };
 
-static void bind_streams(struct program_streams streams) {
+static bool bind_streams(struct program_streams streams, uint64_t users, unsigned tables) {
+    // Stage 0 admits one fixed working set. Check the actual reservation
+    // before granting anything. Count static user pages once and keep
+    // the CPU's additional tables outside the MDLP job guarantee.
+    struct working_counts charge = working_status();
+    uint64_t admitted = (uint64_t)charge.user + charge.in_image;
+    if (admitted != users || charge.system != tables) return false;
+    record.minimum = record.maximum = admitted * PAGE;
     input = streams.input;
     cursor = 0;
     if (input)
@@ -84,6 +91,7 @@ static void bind_streams(struct program_streams streams) {
     if (streams.diagnostics)
         record.stream[record.grants++] = (struct stream_grant){3, DIAGNOSTIC_HANDLE, 2, WRITABLE_VIEW};
     record.length = record.header + record.grants * sizeof(struct stream_grant);
+    return true;
 }
 
 // One counted call carries up to eight bytes. Compare full-width arguments
@@ -282,12 +290,15 @@ struct process_result process_run(const struct machine *state, const uint8_t *co
         || !distinct(streams))
         return (struct process_result){.outcome = REFUSED};
     if (!stack_acquire()) return (struct process_result){.outcome = REFUSED};
+    if (!bind_streams(streams, 3, 0)) {
+        reclaim();
+        return (struct process_result){.outcome = REFUSED};
+    }
     // Only a validated image reaches this point. The Monitor's staging
     // page remains its own, while Process owns the executable copy.
     clear(user_code, PAGE);
     volatile uint8_t *page = user_code;
     for (size_t i = 0; i < length; ++i) page[i] = code[i];
-    bind_streams(streams);
     prepare(entry, record.length, length);
     return execute(state, UPLOADED);
 }
@@ -364,11 +375,9 @@ struct process_result process_run_image(const struct machine *state, uint64_t so
         || !describe(image, &pages)) return (struct process_result){.outcome = REFUSED};
     resident = working_reserve(pages);
     if (!resident) return (struct process_result){.outcome = REFUSED};
-    bind_streams(streams);
-    // The guard is absent and the kernel pays separately for page tables.
-    record.minimum = record.maximum =
-        (1ULL + pages.code + pages.constants + pages.writable + pages.stack) * PAGE;
-    if (!populate(source, image, pages.stack)) {
+    // The record follows the sections. The lower guard has no backing.
+    uint64_t users = (layout.record - layout.text) / PAGE + 1 + pages.stack;
+    if (!bind_streams(streams, users, pages.tables) || !populate(source, image, pages.stack)) {
         reclaim();
         return (struct process_result){.outcome = REFUSED};
     }

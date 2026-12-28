@@ -324,7 +324,13 @@ static void driver_return(struct cpu_event event, enum outcome expected) {
     released();
 }
 
-static bool large, held, refuse_map;
+static bool large, held, refuse_map, missing_table;
+
+struct working_counts working_status(void) {
+    if (large) return (struct working_counts){.user = 4, .system = !missing_table};
+    assert(frame_owned);
+    return (struct working_counts){.user = 1, .in_image = 2};
+}
 static unsigned copied;
 
 [[noreturn]] void stop(const char *reason) { puts(reason); abort(); }
@@ -396,6 +402,12 @@ static void multi_page(void) {
     assert(process_run_image(&host, 1, &image, none).outcome == REFUSED);
     assert(!large && !live && !mapped && !held);
     sink[0].length = 2;
+    // Admission must agree with the declared layout before loading a
+    // byte or publishing grants. The final table is a system charge.
+    missing_table = true;
+    assert(process_run_image(&host, 1, &image, (struct program_streams){.output=2}).outcome == REFUSED);
+    assert(!large && !live && !mapped && !held && !copied);
+    missing_table = false;
     refuse_map = true;
     assert(process_run_image(&host, 1, &image, none).outcome == REFUSED);
     assert(!large && !live && !mapped && !held);

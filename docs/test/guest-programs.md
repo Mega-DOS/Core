@@ -127,7 +127,7 @@ the cross-built tool and emulated guest only.
 the bytes and writes uppercase hexadecimal digits without a newline.
 For example, three bytes `00 0D FF` give the six characters `FF0D00`.
 The program takes no arguments. It checks the initialized counter and
-the first byte of every arena page, marks those bytes and reads the
+every byte of each arena page, marks the first byte and reads the
 input into the arena. TINY builds the same source with just one arena
 page so a short input can exhaust it.
 
@@ -163,22 +163,59 @@ buffers
 ```
 
 These five reservations cost 52 KiB of monitor RAM, including one page
-for LOG. A serial Q35 check at Core `692636c` loaded and exported all
-three files byte for byte with 2,043,904 bytes left in the monitor pool.
-The [host adapter](../../test/host/arena_io.c) runs the C code with
-counted stdio transfers in place of the trap. Live execution and stream
-qualification belong to [#70](https://github.com/Mega-DOS/Core/issues/70).
-This fixture exercises an ordinary tool's memory and I/O needs. It does
-not translate C.
+for LOG. Check for 2,043,904 bytes free. The [host adapter](../../test/host/arena_io.c)
+can exercise the transformation with counted stdio transfers. The
+[Q35 check](../../test/q35/execution/check_arena.py) runs the uploaded
+binaries in ring 3 with real stream grants. A compiler must still
+demonstrate [C translation](https://github.com/Mega-DOS/Core/issues/65).
 
-| Command for the integration check | Expected exit | Expected result | Expected log |
+### Retry a refused launch
+
+Keep the five buffers above. This transcript uses the reference
+OVMF pair with COM1. `test frames` takes all available physical
+frames for a diagnostic. It leaves the named buffers alone.
+The frame count can differ with another firmware pair or build.
+
+```text
+*test frames
+Held 30361 frames
+*run ARENA SOURCE RESULT LOG
+Running
+Launch refused
+*test release
+Returned 30361 frames
+*run ARENA SOURCE RESULT LOG
+Running
+User CS 33  exit 0
+*exam LOG 0
+00000000  64 6F 6E 65 0D 0A                                 |done..          |
+```
+
+Try `buffers` after the refusal. Both destinations are still empty
+and the three uploaded files are complete. After the retry, RESULT
+holds 16,384 complete bytes and LOG holds six. On a slower run the
+host can offer `:break` before the program finishes. If you catch it,
+use `regs`, `buffers` and `cont`. The automated [suspension checks](regression.md#interrupt-a-recursive-c-program)
+can stop this short program more reliably.
+
+At the prompt, use `:save RESULT .build/arena-69/result.hex` with
+a fresh output path. After `:quit`, compare the bytes on the host.
+
+```sh
+cmp .build/arena-69/expected.hex .build/arena-69/result.hex
+```
+
+To try TINY in the same session, before quitting use `drop RESULT`,
+`create RESULT 16K`, `drop LOG` and `create LOG 32` to supply fresh
+destinations. The input and both executables survive each run.
+
+| Command | Exit | Result | Log |
 | --- | ---: | --- | --- |
 | `run ARENA SOURCE RESULT LOG` | 0 | Matches `expected.hex` | `done` plus CR LF |
 | `run TINY SOURCE RESULT LOG` | 4 | Empty, incomplete | `arena full` plus CR LF |
 
-Use fresh destinations for each command. TINY accepts exactly 4,096
-bytes. The next byte fails before any output. A short result write
-returns 5 and reports `write failed` plus CR LF. The longest message
+TINY accepts exactly 4,096 bytes. The next byte fails before any
+output. A short result write returns 5 and reports `write failed` plus CR LF. The longest message
 is 16 bytes. Losing diagnostics leaves the exit status unchanged.
 
 ### File bytes and resident pages
@@ -200,9 +237,28 @@ the virtual addresses while removing file padding from the copy ranges.
 | Launch record | Set at launch | 0 B | 1 | 1 |
 | **Total user pages** | | | **4,166** | **71** |
 
-The 16 MiB arena crosses eight 2 MiB boundaries. Charge additional
-mapping tables separately. The lower guard consumes no frame. Both
-stack fields specify 256 KiB.
+The 16 MiB arena crosses eight 2 MiB boundaries. Both stack fields
+specify 256 KiB. The lower guard consumes no frame. ARENA's read-only
+MDLP reports 17,063,936 bytes at both offsets 16 and 24, exactly
+4,166 user pages. Nine more frames pay for leaf tables. TINY needs
+one table for a total of 72 frames.
+
+On a fresh boot, `status` before and after an ordinary ARENA run
+shows the same free count and a peak of 4,175 frames. Measure this
+before `test frames`, which drives the boot peak to the whole pool.
+Even including tables, the 16,700 KiB charge leaves 16,068 KiB of
+the [32 MiB planning allowance](https://github.com/Mega-DOS/Design/blob/main/research/workstation-memory.md#inside-the-build-job).
+This measures one fixture. Compiler storage, other tools and services
+still need their own measurements.
+
+The five monitor reservations use 52 KiB of a separate fixed 2 MiB
+pool in the boot image. [Process](../../microkernel/process.c) reuses
+a 4 KiB staging page and a separate launch record page already
+in the kernel image. The [HAL](../../hal/docs/user.md#map-a-larger-image) reuses
+one static 4 KiB leaf to build each table and a temporary supervisor
+mapping to copy bytes. The launch needs no additional pool frames for
+temporary storage. The forced-reuse check runs with exactly 4,175
+frames available.
 
 The first code page calls `program_main` on the second. The aligned
 `reverse` routine on the third saves 512 bytes at a time on the

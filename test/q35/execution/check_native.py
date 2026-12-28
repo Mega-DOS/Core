@@ -6,6 +6,7 @@ Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """
 
 from test.q35.execution.check_abi import check_abi
+from test.q35.execution.check_arena import check_arena
 from test.q35.execution.check_multipage import check_multipage
 from test.q35.execution.check_process import check_cpus, check_process, check_timer
 from test.q35.execution.check_program_image import (check_control, check_diagnostics, check_exit,
@@ -32,6 +33,9 @@ def check_native(guest, base, vga, scenario, *, build_output, program_hashes):
         check_abi(guest, base, output, build_output)
     with scenario("program-streams") as output, guest(*base, extra=vga) as port:
         check_streams(port, output, build_output, program_hashes)
+    for name, extra in (("arena-serial", ()), ("arena-vga", vga)):
+        with scenario(name) as output, guest(*base, extra=extra) as port:
+            check_arena(port, output, build_output, program_hashes)
     check_cpus(guest, base, vga, scenario)
     with scenario("native-execution") as output, guest(*base, extra=vga) as port:
         check_process(port)

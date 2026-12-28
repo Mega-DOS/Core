@@ -39,8 +39,13 @@ operations. A failure such as an unknown device prevents the later calls.
 single uploaded stack and the [larger Q35 mappings](../../hal/docs/user.md#map-a-larger-image).
 
 [Process](../process.c) owns one Stage 0 slot. On `run`, the Monitor checks
-the uploaded image and pins the named buffers. Process copies the code
-and writes only the supplied [stream grants](../../monitor/docs/program.md#choosing-streams)
+the uploaded image and pins the named buffers. Before publishing any
+grants, Process compares the layout with the admitted user pages and
+the CPU table charge. The two MDLP byte limits count all user pages,
+including any backed by the image. The kernel accounts for tables
+separately. Follow [the measured example](../../docs/test/guest-programs.md#file-bytes-and-resident-pages).
+
+Process copies the code and writes only the supplied [stream grants](../../monitor/docs/program.md#choosing-streams)
 into the read-only launch page. It keeps the buffer identities, source
 cursor and two independent writer records private. Its
 [Stage 0 stream adapter](../../monitor/include/public/md/monitor/stage0_streams.h)

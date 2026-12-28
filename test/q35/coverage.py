@@ -16,7 +16,7 @@ DMA = (
     "iommu-device-iotlb", "iommu-scalable-mode",
 )
 NATIVE = (
-    "frames-serial", "frames-vga", "native-abi", "program-streams",
+    "frames-serial", "frames-vga", "native-abi", "program-streams", "arena-serial", "arena-vga",
     "cpu-no-nx", "cpu-no-clflush", "cpu-no-sep", "cpu-no-syscall",
     "cpu-no-sse2", "cpu-westmere", "native-execution", "storage-changed-entry-crc",
 )

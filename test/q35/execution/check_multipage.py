@@ -43,7 +43,20 @@ def table(port, address):
     return unpack("<512Q", ram(port, address, PAGE))
 
 
-def walk(port, registers, pool):
+class Layout(NamedTuple):
+    # Independently worked virtual bounds. Both fixtures use one
+    # constant page, a launch record and one absent lower guard.
+    constants: int
+    record: int
+    top: int
+    users: int
+    tables: int
+
+
+PAGES = Layout(BASE + 0x3000, RECORD, TOP, USER_PAGES, 4)
+
+
+def walk(port, registers, pool, layout=PAGES):
     # Walk both halves of the live address space. A detached loading
     # window is as important as read-only code at the user address.
     root = register(registers, "CR3") & FRAME_MASK
@@ -75,7 +88,8 @@ def walk(port, registers, pool):
                 supervisor.add(frame)
                 continue
             # Ignore only the hardware accessed and dirty bits.
-            rights = 5 if va < BASE + 0x3000 else NX | (5 if va in (BASE + 0x3000, RECORD) else 7)
+            readonly = va in (layout.constants, layout.record)
+            rights = 5 if va < layout.constants else NX | (5 if readonly else 7)
             require(entry & ~0x60 == frame | rights, f"Wrong permissions at {va:X}: {entry:X}")
             backing[va] = frame
     bar, size = region_range(port, "nvme-bar0")
@@ -83,13 +97,11 @@ def walk(port, registers, pool):
     require(supervisor.isdisjoint(range(bar, bar + size, PAGE)) and unit.base not in supervisor,
             "Controller or remapper still mapped")
     check_vtd(port, unit, retired=True)
-    expected = set(range(BASE + PAGE, TOP, PAGE)) - {GUARD}
-    require(directory and len(leaves) == 4 and set(backing) == expected, "Wrong virtual coverage")
+    expected = set(range(BASE + PAGE, layout.top, PAGE)) - {layout.record + PAGE}
+    require(directory and len(leaves) == layout.tables and set(backing) == expected, "Wrong virtual coverage")
     owned = set(backing.values()) | set(leaves)
-    require(len(owned) == CHARGE and owned <= pool and not owned & supervisor
+    require(len(owned) == layout.users + layout.tables and owned <= pool and not owned & supervisor
             and not tables.intersection(backing.values()), "Shared or unowned backing")
-    data = set(backing.values())
-    require(max(data) - min(data) >= USER_PAGES * PAGE, "Fixture did not exercise scattered RAM")
     return Mapping(directory, tuple(leaves), backing)
 
 
@@ -127,10 +139,10 @@ def contents(port, mapping, marked):
         va = end
 
 
-def retired(port, mapping, root):
+def retired(port, mapping, root, layout=PAGES):
     regs = port.hmp("info registers")
     require("CPL=0" in regs and register(regs, "CR3") == root, "Monitor root not restored")
-    for address in (BASE + PAGE, 0x40200000, RECORD, DEEP):
+    for address in (BASE + PAGE, 0x40200000, layout.record, layout.top - 0x1010):
         require(port.hmp(f"gva2gpa {address:#x}").strip() == "Unmapped",
                 f"Stale translation at {address:X}")
     for address in (mapping.directory, *mapping.leaves):
@@ -223,6 +235,7 @@ def check_multipage(port):
     print("Upload SHA-256 PAGES", sha256(payload).hexdigest())
     live, first = spin(port, "run PAGES - PAIR", pool, root, True)
     backing = {address // PAGE for address in live.backing.values()}
+    require(max(backing) - min(backing) >= USER_PAGES, "Fixture did not exercise scattered RAM")
     require(backing & ordinary and backing & reclaimed, "Expected both conventional and reclaimed RAM")
     held = initial.free - CHARGE
     report = frames(port)

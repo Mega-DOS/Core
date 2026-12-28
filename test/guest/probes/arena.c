@@ -55,12 +55,14 @@ uint64_t program_main(const struct launch *record, size_t length) {
     if (!discover(record, length, &s)) return 1;
     if (!s.input || !s.output) return report(s.diagnostics, 1, "missing stream\r\n");
 
-    // Check the initialized counter and touch the entire zero-filled
-    // range, even when input is smaller than a page table's coverage.
+    // Read every byte before marking each page. A short input still
+    // checks the full zero tail. The first store on each page records
+    // progress through a CPU-only phase with no stream calls.
     if (remaining != sizeof arena) return report(s.diagnostics, 2, "bad counter\r\n");
     for (unsigned i = 0; i < sizeof arena; i += PAGE) {
         volatile uint8_t *first = arena + i;
-        if (*first) return report(s.diagnostics, 2, "dirty arena\r\n");
+        for (unsigned j = 0; j < PAGE; ++j)
+            if (first[j]) return report(s.diagnostics, 2, "dirty arena\r\n");
         *first = 0xa5;
     }
     for (;;) {

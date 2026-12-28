@@ -101,8 +101,11 @@ struct process_result process_run_image(const struct machine *state, uint64_t so
     (void)state;
     assert(image->count == 4 && image->entry_rva == 8192 && image->stack_bytes == 262144);
     assert(source == buffer_find("BIG") && buffer_drop(source));
-    assert(!streams.input && streams.output && streams.diagnostics);
-    // A late map failure must unwind both writers. The next run uses them.
+    assert(streams.input == buffer_find("IMG") && buffer_drop(streams.input));
+    assert(streams.output == buffer_find("A") && buffer_drop(streams.output));
+    assert(streams.diagnostics == buffer_find("B") && buffer_drop(streams.diagnostics));
+    // On a late map failure drop BIG and reuse its input as the next
+    // executable. Neither pin nor either writer may remain busy.
     return (struct process_result){.outcome = REFUSED};
 }
 
@@ -211,7 +214,7 @@ struct input console_read(void) {
         "help\rHELP\rHeLp\rtest FAIL\rtest fail\r"
         "create MiX 1K\rput MiX aBfF\rDrOp MiX\rpeek MiX 1\rpeek MIX 1\rdrop MiX\r"
         "load IMG FRAMES\rGO 0\rstatus\rregs\r"
-        "run BIG - A B\rdrop BIG\rrun IMG - A B\rregs\rregs\rcont\r"
+        "run BIG IMG A B\rdrop BIG\rrun IMG - A B\rregs\rregs\rcont\r"
         "run IMG - C D\rregs\rregs\rcont\r"
         "run IMG - E F\rregs\rcont\rregs\rabort\rregs\r"
         "create In 2\rput In 5859\r"
