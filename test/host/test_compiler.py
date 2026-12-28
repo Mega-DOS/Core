@@ -98,6 +98,28 @@ class Admission(unittest.TestCase):
         self.assert_identity(TOOL_AS, LINKER)
         self.assert_identity(TOOL_LD, ASSEMBLER)
 
+    def test_native_copy_needs_matching_seeds_and_source(self):
+        from test.compiler import COPY_AS, COPY_CC, COPY_LD, REFERENCE, TOOL_AS, TOOL_LD, artifact
+        status, report = self.invoke("--native-copy")
+        self.assertEqual((status, report["suite"], report["outcome"]), (0, "native-copy", "unexercised"))
+        self.assertEqual(report["target"], "ccstream+as+ld")
+        for name in ("CC.EXE", "AS.EXE", "LD.EXE", "COPY_SOURCE"):
+            self.assertIn(name, report["reason"])
+        for pin, old in ((COPY_CC, REFERENCE), (COPY_AS, TOOL_AS), (COPY_LD, TOOL_LD)):
+            with self.subTest(tool=pin["file"]):
+                (self.work / pin["file"]).write_bytes(b"stub")
+                (self.work / "manifest.json").write_text(json.dumps(old))
+                with self.assertRaisesRegex(ValueError, "experiment|buildchain"):
+                    artifact(self.work, self.work / "evidence", pin)
+        status, report = self.invoke("--native-copy", "--compiler-dir", self.work,
+                                     "--assembler-dir", self.work, "--linker-dir", self.work)
+        self.assertNotEqual(status, 0)
+        self.assertIn("COPY_SOURCE", report["reason"])
+        self.assertNotIn("boots", report)
+        self.assert_identity(COPY_CC, TOOL_AS)
+        self.assert_identity(COPY_AS, TOOL_LD)
+        self.assert_identity(COPY_LD, REFERENCE)
+
     def test_assembler_identity_is_separate(self):
         from test.compiler import ASSEMBLER, REFERENCE
         self.assert_identity(ASSEMBLER, REFERENCE)

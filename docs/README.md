@@ -23,6 +23,7 @@ Translate a new program, interrupt a long write and [assemble the result on Q35]
 Then [link and run the program in guest memory](test/linker.md).
 With the new assembler and linker, [try a tool-sized program](test/tool-images.md)
 and keep the old one running when its replacement needs one more page.
+Then [build COPY from C](test/native-copy.md) and use it to copy raw bytes.
 
 [Follow the code in execution order](CONTEXT-MAP.md), from the host compiler to a command on COM1.
 The [glossary map](GLOSSARY-MAP.md) lists the terms each component owns.

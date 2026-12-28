@@ -1,7 +1,7 @@
 """test/compiler.py  |  Qualify CC, CC and AS, or the full CC, AS and LD handoff.
 
 This is a separate host command. The Core suite never needs a Buildchain
-checkout or an external tool. See docs/test/{compiler,assembler,linker,tool-images}.md.
+checkout or an external tool. See docs/test/{compiler,assembler,linker,tool-images,native-copy}.md.
 Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """
 
@@ -65,6 +65,18 @@ TOOL_LD = dict(LINKER, buildchain=TOOL_REVISION,
                sha256="62939cb7039081f213eff901d4b29072dc72766c1b90e16790181ac274e93f13")
 
 
+# Keep cc65 and the capacity experiment independently reproducible.
+COPY_REVISION = "13897278204afd138409aa6b16c596a986ec02bc"
+COPY_SOURCE = "e77ca2fd70127447f16ce48a443c51851ffd538bcaf191855ba76c5a344d3006"
+COPY_CC = dict(REFERENCE, experiment="ccstream", buildchain=COPY_REVISION, bytes=16384,
+               source_sha256="c34a95c557c643e07e822d9d03ffc0990cb3d0b502569488f1af9bb502fdcc19",
+               sha256="41d8a5d056da04b39602dc526b131a3965ae3e237db0b0dab0497da8a864f2e0")
+COPY_AS = dict(TOOL_AS, buildchain=COPY_REVISION, bytes=11264,
+               source_sha256="78b968efb9dfa8baec39c0810c261ca2aa87a8bf5b52963d023867aaf725f396",
+               sha256="85e0e365c416700fc5d7f761bd766efdb54cf025f57d0e8d4148a20bcabed3f7")
+COPY_LD = dict(TOOL_LD, buildchain=COPY_REVISION)
+
+
 def artifact(directory, run, reference):
     filename = reference["file"]
     raw = (directory / "manifest.json").read_bytes()
@@ -92,14 +104,22 @@ def qualify(args, run, record, images, role):
     from test.q35.execution.check_assembler import check_assembler
     from test.q35.execution.check_linker import check_linker
     from test.q35.execution.check_tool_images import check_tool_images
+    from test.q35.execution.check_native_copy import check_native_copy
     observe = {"compiler": check_compiler, "assembler": check_assembler,
-               "linker": check_linker, "tool-images": check_tool_images}[role]
-    # Choose the two computations only once every requested tool is fixed.
-    a, b, n, k = args.parameters or [2 + secrets.randbelow(limit) for limit in (8999, 8999, 15, 8999)]
-    if not (2 <= n <= 16 and all(2 <= value <= 9000 for value in (a, b, k))):
-        raise ValueError("Supply A B N K in 2..9000 with N in 2..16")
-    record["parameters"] = [a, b, n, k]
-    print("Replay with --parameters", a, b, n, k)
+               "linker": check_linker, "tool-images": check_tool_images,
+               "native-copy": check_native_copy}[role]
+    if role == "native-copy":
+        example = args.copy_source.read_bytes()
+        if sha256(example).hexdigest() != COPY_SOURCE:
+            raise ValueError("Unexpected COPY source sha256")
+        record["copy_source_sha256"] = COPY_SOURCE
+    else:
+        # Choose the two computations only once every requested tool is fixed.
+        a, b, n, k = args.parameters or [2 + secrets.randbelow(limit) for limit in (8999, 8999, 15, 8999)]
+        if not (2 <= n <= 16 and all(2 <= value <= 9000 for value in (a, b, k))):
+            raise ValueError("Supply A B N K in 2..9000 with N in 2..16")
+        example = record["parameters"] = [a, b, n, k]
+        print("Replay with --parameters", a, b, n, k)
     fixtures = json.loads((ROOT / "tools/qemu/ovmf.json").read_text())
     pairs = {name: firmware(args, name) for name in PAIRS}
     for name, pair in pairs.items():
@@ -126,7 +146,7 @@ def qualify(args, run, record, images, role):
                 status = port.line(b"status")
                 if (b"GOP " in status) != bool(extra) or b"RAM pages 32768 " not in status:
                     raise ValueError(f"Unexpected {key} display or memory")
-                boot = observe(port, folder, *images, record["parameters"])
+                boot = observe(port, folder, *images, example)
             verify_pair((code, variables), fixtures[name])
             # Abort intentionally stops at a different prefix on each boot.
             outputs = {case: {k: v for k, v in item.items() if k.endswith("_sha256")}
@@ -144,7 +164,10 @@ def main():
     parser.add_argument("--with-assembler", action="store_true", help="require both CC and AS")
     parser.add_argument("--assembler-dir", type=Path, help="directory with AS.EXE and manifest.json")
     parser.add_argument("--with-linker", action="store_true", help="require CC, AS and LD")
-    parser.add_argument("--tool-images", action="store_true", help="qualify tool-sized storage and stacks")
+    suite_options = parser.add_mutually_exclusive_group()
+    suite_options.add_argument("--native-copy", action="store_true", help="compile and exercise a stream client")
+    parser.add_argument("--copy-source", type=Path, help="Buildchain experiments/ccstream/copy.c")
+    suite_options.add_argument("--tool-images", action="store_true", help="qualify tool-sized storage and stacks")
     parser.add_argument("--linker-dir", type=Path, help="directory with LD.EXE and manifest.json")
     parser.add_argument("--evidence-root", type=Path, default=REPORTS)
     parser.add_argument("--parameters", type=int, nargs=4, metavar=("A", "B", "N", "K"))
@@ -155,13 +178,23 @@ def main():
         parser.add_argument(f"--{prefix}-vars")
     args = parser.parse_args()
     args.evidence_root.mkdir(parents=True, exist_ok=True)
-    needs_linker = args.with_linker or args.linker_dir is not None or args.tool_images
-    inputs = [("compiler", args.compiler_dir, REFERENCE)]
-    if needs_linker or args.with_assembler or args.assembler_dir is not None:
-        inputs.append(("assembler", args.assembler_dir, TOOL_AS if args.tool_images else ASSEMBLER))
-    if needs_linker:
-        inputs.append(("linker", args.linker_dir, TOOL_LD if args.tool_images else LINKER))
-    suite = "tool-images" if args.tool_images else inputs[-1][0]
+    if args.copy_source is not None and not args.native_copy:
+        parser.error("--copy-source requires --native-copy")
+    if args.native_copy and args.parameters is not None:
+        parser.error("--parameters selects arithmetic examples only")
+    if args.native_copy:
+        suite = "native-copy"
+        inputs = [("compiler", args.compiler_dir, COPY_CC),
+                  ("assembler", args.assembler_dir, COPY_AS),
+                  ("linker", args.linker_dir, COPY_LD)]
+    else:
+        needs_linker = args.with_linker or args.linker_dir is not None or args.tool_images
+        inputs = [("compiler", args.compiler_dir, REFERENCE)]
+        if needs_linker or args.with_assembler or args.assembler_dir is not None:
+            inputs.append(("assembler", args.assembler_dir, TOOL_AS if args.tool_images else ASSEMBLER))
+        if needs_linker:
+            inputs.append(("linker", args.linker_dir, TOOL_LD if args.tool_images else LINKER))
+        suite = "tool-images" if args.tool_images else inputs[-1][0]
     prefix = suite + "-"
     run = Path(tempfile.mkdtemp(prefix=prefix, dir=args.evidence_root)).resolve()
     print("Compiler evidence", run, flush=True)
@@ -170,11 +203,13 @@ def main():
     missing = [f"{pin['file']} and manifest.json with {role.upper()}_DIR"
                for role, directory, pin in inputs
                if directory is None or not (directory / pin["file"]).is_file()]
+    if args.native_copy and (args.copy_source is None or not args.copy_source.is_file()):
+        missing.append("experiments/ccstream/copy.c with COPY_SOURCE")
     if missing:
         record["reason"] = "Supply " + ", ".join(missing)
         save(run, record, "unexercised")
         print(record["target"], "integration unexercised.", record["reason"])
-        return int(any(directory is not None for _, directory, _ in inputs))
+        return int(args.copy_source is not None or any(directory is not None for _, directory, _ in inputs))
     try:
         images = []
         for role, directory, pin in inputs:
@@ -186,7 +221,7 @@ def main():
                 record[role + "_build"] = "https://github.com/Mega-DOS/Buildchain/tree/" + pin["buildchain"]
         record["build_instructions"] = (
             "https://github.com/Mega-DOS/Buildchain/blob/" + record["compiler"]["buildchain"]
-            + "/README.md#build-the-first-experiment")
+            + ("/experiments/ccstream/README.md" if args.native_copy else "/README.md#build-the-first-experiment"))
         if (ROOT / ".git").exists():
             record["revision"] = subprocess.check_output(
                 ["git", "-C", ROOT, "rev-parse", "HEAD"], text=True).strip()
