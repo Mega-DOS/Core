@@ -213,7 +213,10 @@ the link inputs are the ordinary entry stub and one object from the case's
 `output.s`. The compiler test uses the host assembler. In the
 [guest assembler test](../test/assembler.md) AS supplies the exact
 `output.obj` and the host checks it before the same link. Require `program_main` and exactly the expected helper
-(`scale`, `shift` or none). The builds pass ordinary objects to the linker today. The archive
+(`scale`, `shift` or none). In the [guest linker check](../test/linker.md)
+the monitor first runs PROGRAM directly. The checked host link then
+provides an independent comparison for the code-only cases.
+The builds pass ordinary objects to the linker today. The archive
 fixture extracts a selected member and audits it as an ordinary input. Keep file-local helpers `static` so they can never become
 providers for another file.
 

@@ -1,7 +1,7 @@
-"""test/compiler.py  |  Qualify external cc65 and optionally AS on both Q35 pairs.
+"""test/compiler.py  |  Qualify CC, CC and AS, or the full CC, AS and LD handoff.
 
 This is a separate host command. The Core suite never needs a Buildchain
-checkout, compiler or guest input. See docs/test/compiler.md and docs/test/assembler.md.
+checkout or an external tool. See docs/test/{compiler,assembler,linker}.md.
 Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """
 
@@ -44,6 +44,16 @@ ASSEMBLER = {
 }
 
 
+LINKER = {
+    "experiment": "ld", "file": "LD.EXE", "target": "x86_64-q35", "dirty": False,
+    "core": REFERENCE["core"],
+    "buildchain": "9be8ab0128ef23b081ff3a18d286f55c770f99c4",
+    "source_sha256": "b2f416733318246144ac30144d3001f1954937ce92c37ea8a16804235a724dfa",
+    "bytes": 8704,
+    "sha256": "3297a53f93ec6e9ce621e7bf708919b863400a91658f0398247ba7e6443c7a16",
+}
+
+
 def artifact(directory, run, reference):
     filename = reference["file"]
     raw = (directory / "manifest.json").read_bytes()
@@ -67,8 +77,11 @@ def artifact(directory, run, reference):
     return image, manifest
 
 
-def qualify(args, run, record, image, assembler=None):
-    # Choose the two computations only once the compiler bytes are fixed.
+def qualify(args, run, record, images, role):
+    from test.q35.execution.check_assembler import check_assembler
+    from test.q35.execution.check_linker import check_linker
+    observe = {"compiler": check_compiler, "assembler": check_assembler, "linker": check_linker}[role]
+    # Choose the two computations only once every requested tool is fixed.
     a, b, n, k = args.parameters or [2 + secrets.randbelow(limit) for limit in (8999, 8999, 15, 8999)]
     if not (2 <= n <= 16 and all(2 <= value <= 9000 for value in (a, b, k))):
         raise ValueError("Supply A B N K in 2..9000 with N in 2..16")
@@ -100,13 +113,10 @@ def qualify(args, run, record, image, assembler=None):
                 status = port.line(b"status")
                 if (b"GOP " in status) != bool(extra) or b"RAM pages 32768 " not in status:
                     raise ValueError(f"Unexpected {key} display or memory")
-                if assembler is None:
-                    boot = check_compiler(port, folder, image, record["parameters"])
-                else:
-                    from test.q35.execution.check_assembler import check_assembler
-                    boot = check_assembler(port, folder, image, assembler, record["parameters"])
+                boot = observe(port, folder, *images, record["parameters"])
             verify_pair((code, variables), fixtures[name])
-            outputs = {case: (item["assembly_sha256"], item["log_sha256"], item.get("object_sha256"))
+            # Abort intentionally stops at a different prefix on each boot.
+            outputs = {case: {k: v for k, v in item.items() if k.endswith("_sha256")}
                        for case, item in boot["cases"].items() if case != "abort"}
             if previous is not None and outputs != previous:
                 raise ValueError(f"Firmware or display changed output in {key}")
@@ -120,6 +130,8 @@ def main():
     parser.add_argument("--compiler-dir", type=Path, help="directory with CC.EXE and manifest.json")
     parser.add_argument("--with-assembler", action="store_true", help="require both CC and AS")
     parser.add_argument("--assembler-dir", type=Path, help="directory with AS.EXE and manifest.json")
+    parser.add_argument("--with-linker", action="store_true", help="require CC, AS and LD")
+    parser.add_argument("--linker-dir", type=Path, help="directory with LD.EXE and manifest.json")
     parser.add_argument("--evidence-root", type=Path, default=REPORTS)
     parser.add_argument("--parameters", type=int, nargs=4, metavar=("A", "B", "N", "K"))
     parser.add_argument("--qemu")
@@ -129,28 +141,34 @@ def main():
         parser.add_argument(f"--{prefix}-vars")
     args = parser.parse_args()
     args.evidence_root.mkdir(parents=True, exist_ok=True)
-    both = args.with_assembler or args.assembler_dir is not None
-    prefix = "assembler-" if both else "compiler-"
+    needs_linker = args.with_linker or args.linker_dir is not None
+    inputs = [("compiler", args.compiler_dir, REFERENCE)]
+    if needs_linker or args.with_assembler or args.assembler_dir is not None:
+        inputs.append(("assembler", args.assembler_dir, ASSEMBLER))
+    if needs_linker:
+        inputs.append(("linker", args.linker_dir, LINKER))
+    prefix = inputs[-1][0] + "-"
     run = Path(tempfile.mkdtemp(prefix=prefix, dir=args.evidence_root)).resolve()
     print("Compiler evidence", run, flush=True)
-    record = dict(run=run.name, target="cc65+as" if both else "cc65")
-    inputs = [(args.compiler_dir, "CC.EXE", "COMPILER_DIR")]
-    if both:
-        inputs.append((args.assembler_dir, "AS.EXE", "ASSEMBLER_DIR"))
-    missing = [f"{filename} and manifest.json with {variable}" for directory, filename, variable in inputs
-               if directory is None or not (directory / filename).is_file()]
+    target = "+".join(pin["experiment"] for _, _, pin in inputs)
+    record = dict(run=run.name, target=target)
+    missing = [f"{pin['file']} and manifest.json with {role.upper()}_DIR"
+               for role, directory, pin in inputs
+               if directory is None or not (directory / pin["file"]).is_file()]
     if missing:
         record["reason"] = "Supply " + ", ".join(missing)
         save(run, record, "unexercised")
         print(record["target"], "integration unexercised.", record["reason"])
-        return int(any(directory is not None for directory, _, _ in inputs))
+        return int(any(directory is not None for _, directory, _ in inputs))
     try:
-        image, record["compiler"] = artifact(args.compiler_dir, run, REFERENCE)
-        assembler = None
-        if both:
-            assembler, record["assembler"] = artifact(args.assembler_dir, run / "assembler", ASSEMBLER)
-            record["assembler_build"] = (
-                "https://github.com/Mega-DOS/Buildchain/tree/" + record["assembler"]["buildchain"])
+        images = []
+        for role, directory, pin in inputs:
+            # Existing CC evidence keeps its manifest beside the report.
+            dest = run if role == "compiler" else run / role
+            image, record[role] = artifact(directory, dest, pin)
+            images.append(image)
+            if dest != run:
+                record[role + "_build"] = "https://github.com/Mega-DOS/Buildchain/tree/" + pin["buildchain"]
         record["build_instructions"] = (
             "https://github.com/Mega-DOS/Buildchain/blob/" + record["compiler"]["buildchain"]
             + "/README.md#build-the-first-experiment")
@@ -160,7 +178,7 @@ def main():
             record["dirty"] = bool(subprocess.check_output(
                 ["git", "-C", ROOT, "status", "--porcelain"]))
         save(run, record, "pending")
-        qualify(args, run, record, image, assembler)
+        qualify(args, run, record, images, inputs[-1][0])
     except Exception as exc:
         save(run, dict(record, error=str(exc)), "failed")
         raise

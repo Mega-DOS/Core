@@ -96,16 +96,20 @@ def check_image(port, mapping, image, folder, layout):
 
 
 def interrupt(port, folder, image, baseline, initial, result, *, run=RUN, layout=CC,
-              destination="ASSEMBLY"):
+              destination="ASSEMBLY", prefix_bytes=32):
     charge = layout.users + layout.tables
     memory = image_memory(port)
     ordinary, released = inventory(port.line(b"map").decode(), port.line(b"status").decode())
     pool = {i * PAGE for i in ordinary | released}
     root = register(port.hmp("info registers"), "CR3")
+    # Executable headers share an MZ prefix with the tools already in
+    # memory. LD must wait for bytes that uniquely identify its output.
+    prefix = baseline[:prefix_bytes]
+    require(not present(ram(port, *memory), prefix), f"Stale {destination} prefix")
     port.write(run.encode() + b"\r\n")
     port.expect(b"Running\r\n")
     deadline = time.monotonic() + 5
-    while not present(ram(port, *memory), baseline[:32]):
+    while not present(ram(port, *memory), prefix):
         require(time.monotonic() < deadline, f"No {destination} in monitor RAM")
 
     # Freeze only to observe a coherent mapping. The user root stays
@@ -129,7 +133,7 @@ def interrupt(port, folder, image, baseline, initial, result, *, run=RUN, layout
     match = re.search(rb"^" + destination.encode() + rb" +(\d+) +\d+  IN USE\r$", status, re.M)
     require(match and status.count(b"IN USE") == 4, f"Unpinned streams {status!r}")
     progress = int(match[1])
-    require(0 < progress < len(baseline) and present(ram(port, *memory), baseline[:progress]),
+    require(len(prefix) <= progress < len(baseline) and present(ram(port, *memory), baseline[:progress]),
             f"Expected partial {destination} at BREAK, got {progress} bytes")
     stack = mapped_bytes(port, mapping, layout.top - STACK, STACK)
     live = frames(port)

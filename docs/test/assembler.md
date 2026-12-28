@@ -15,7 +15,8 @@ run AS ASSEMBLY OBJECT ASLOG
 AS emits an AMD64 COFF object. The host checks and links it with
 Core's ordinary entry stub. The resulting program runs back on Q35.
 This demonstrates the [Stage 0 tool handoff](https://github.com/Mega-DOS/Design/blob/main/docs/specs/09-native-tools.md#stage-0--replacing-the-tools).
-The native linker and clean self-build remain ahead.
+For the next step, [link the object in guest memory](linker.md).
+The clean self-build remains ahead.
 
 ## Reproduce the four boots
 

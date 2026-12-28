@@ -49,19 +49,41 @@ class Admission(unittest.TestCase):
         self.assertIn("AS.EXE", report["reason"])
         self.assertNotIn("boots", report)
 
-    def test_assembler_identity_is_separate(self):
-        from test.compiler import ASSEMBLER, REFERENCE, artifact
-        image = bytes(ASSEMBLER["bytes"])
-        (self.work / "AS.EXE").write_bytes(image)
-        for metadata, field in [(REFERENCE, "experiment"), (dict(ASSEMBLER, dirty=True), "dirty"),
-                                (dict(ASSEMBLER, buildchain=REFERENCE["buildchain"]), "buildchain"),
-                                (dict(ASSEMBLER, source_sha256="0"*64), "source_sha256"),
-                                (ASSEMBLER, "sha256")]:
+    def test_linker_needs_a_complete_chain(self):
+        status, report = self.invoke("--with-linker")
+        self.assertEqual(status, 0)
+        self.assertEqual(report["target"], "cc65+as+ld")
+        self.assertEqual(report["outcome"], "unexercised")
+        for name in ("CC.EXE", "AS.EXE", "LD.EXE"):
+            self.assertIn(name, report["reason"])
+        for name in ("CC.EXE", "AS.EXE"):
+            (self.work / name).write_bytes(b"stub")
+        status, report = self.invoke("--with-linker", "--compiler-dir", self.work,
+                                     "--assembler-dir", self.work)
+        self.assertNotEqual(status, 0)
+        self.assertIn("LD.EXE", report["reason"])
+        self.assertNotIn("boots", report)
+
+    def assert_identity(self, pin, other):
+        from test.compiler import artifact
+        (self.work / pin["file"]).write_bytes(bytes(pin["bytes"]))
+        for metadata, field in [(other, "experiment"), (dict(pin, dirty=True), "dirty"),
+                                (dict(pin, buildchain=other["buildchain"]), "buildchain"),
+                                (dict(pin, source_sha256="0"*64), "source_sha256"),
+                                (pin, "sha256")]:
             raw = dict(metadata, clang="test", lld="test")
             (self.work / "manifest.json").write_text(json.dumps(raw))
             with self.subTest(field=field), self.assertRaisesRegex(ValueError, field):
-                artifact(self.work, self.work / "evidence", ASSEMBLER)
+                artifact(self.work, self.work / "evidence", pin)
             self.assertFalse((self.work / "evidence").exists())
+
+    def test_linker_rejects_substitution_before_boot(self):
+        from test.compiler import ASSEMBLER, LINKER
+        self.assert_identity(LINKER, ASSEMBLER)
+
+    def test_assembler_identity_is_separate(self):
+        from test.compiler import ASSEMBLER, REFERENCE
+        self.assert_identity(ASSEMBLER, REFERENCE)
 
     def test_incomplete_or_substituted_artifact_fails_before_boot(self):
         compiler = bytes(9216)
