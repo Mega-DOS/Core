@@ -15,10 +15,11 @@ run PROGRAM
 ```
 
 The example assumes the tools and SOURCE are already loaded. Reserve
-fresh empty destinations and separate logs for each tool. Each process
-gets [counted streams](../../monitor/docs/program.md#counted-raw-transfers)
-and no arguments. Keep its input complete. A failed program destination
-can be examined with `dump`. The monitor refuses to run it.
+fresh empty destinations and separate logs for each tool. CC, AS and
+LD each receive three [counted streams](../../monitor/docs/program.md#counted-raw-transfers).
+Keep each input complete. Bare `run PROGRAM` grants no streams.
+All four processes start without arguments. Inspect a failed program
+destination with `dump`. The monitor refuses to run it.
 
 ## Repeat the four boots
 
@@ -83,7 +84,8 @@ one CPU and 128 MiB from reset.
    [Host fixtures](../../test/host/test_linker.py) exercise both comparisons.
 4. A failed assembly cannot feed LD. Independently reject an unresolved
    symbol, a complete empty object, a bad ABI marker, truncation and
-   out-of-range REL32 and ADDR64 values. Only deliberate rejection cases upload objects.
+   out-of-range REL32 and ADDR64 values. Only deliberate rejection
+   cases upload objects.
    A one-byte shortage leaves the correct 1,023-byte incomplete prefix.
    Retrying with 1,024 bytes reproduces the program.
 

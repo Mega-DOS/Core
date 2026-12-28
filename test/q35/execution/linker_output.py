@@ -13,8 +13,12 @@ from tools.build.ports import CPUS, check_program
 from tools.build.program import _image
 from tools.build.x86_native import ABI
 
-# .rdata begins at 0x40002000. Follow its relocated pointer to the
-# second word of cell. Return zero if either half was not zero-filled.
+# The entry stub calls program_main with the launch pointer and length
+# in RDI and RSI. Save the caller's RBP on the stack before using it
+# to follow the pointer at .rdata (0x40002000) to cell's second word.
+# Both paths restore RBP before RET so the return address is on top.
+# The stub exits through INT 80h with RAX, zero if either word was
+# nonzero and 42 otherwise. No program state is live after that trap.
 POINTERS = b"""\
 .text
 .globl program_main
