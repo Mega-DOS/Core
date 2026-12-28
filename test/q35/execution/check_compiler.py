@@ -55,11 +55,11 @@ def get(port, name, destination, incomplete=False):
     return data
 
 
-def interrupt_export(port, expected):
+def interrupt_export(port, expected, name="ASSEMBLY"):
     # Interrupt SAVE after its first data frame, before acknowledging
     # those bytes. A fresh SAVE must still start at byte zero.
     before = port.line(b"buffers")
-    begin(port, b"SAVE", "ASSEMBLY", True)
+    begin(port, b"SAVE", name, True)
     stream = packets(expected)
     port.expect(next(stream))
     port.write(ACK)
@@ -74,63 +74,66 @@ def present(snapshot, data):
     return any(snapshot.startswith(data, i) for i in range(0, len(snapshot), PAGE))
 
 
-def check_image(port, mapping, image, folder):
+def check_image(port, mapping, image, folder, layout):
     # Compare both immutable sections and their zero tails with the
     # actual input. The reference file's section headers start at 456.
-    for header, va, pages in ((456, 0x40001000, 2), (496, CC.constants, 1)):
+    code_pages = (layout.constants - 0x40001000) // PAGE
+    for header, va, pages in ((456, 0x40001000, code_pages), (496, layout.constants, 1)):
         extent, _, _, offset = unpack_from("<IIII", image, header + 8)
         expected = image[offset:offset + extent].ljust(pages * PAGE, b"\0")
         require(mapped_bytes(port, mapping, va, pages * PAGE) == expected,
                 f"Wrong code or constants at {va:X}")
     # The entry stub receives this read-only page and its length in
     # RDI and RSI. No arguments, one read grant and two write grants.
-    size = CC.users * PAGE
+    size = layout.users * PAGE
     record = pack("<4sHHIIQQIIQ", b"MDLP", 1, 48, 96, 0, size, size, 3, 0, 0)
     record += pack("<IIII", 1, 10, 1, 0x00010100)
     record += pack("<IIII", 2, 11, 2, 0x00080100)
     record += pack("<IIII", 3, 12, 2, 0x00080100)
-    page = ram(port, mapping.backing[CC.record], PAGE)
+    page = ram(port, mapping.backing[layout.record], PAGE)
     require(page == record.ljust(PAGE, b"\0"), "Wrong launch record or padding")
     (folder / "mdlp.bin").write_bytes(page)
 
 
-def interrupt(port, folder, image, baseline, initial, result):
+def interrupt(port, folder, image, baseline, initial, result, *, run=RUN, layout=CC,
+              destination="ASSEMBLY"):
+    charge = layout.users + layout.tables
     memory = image_memory(port)
     ordinary, released = inventory(port.line(b"map").decode(), port.line(b"status").decode())
     pool = {i * PAGE for i in ordinary | released}
     root = register(port.hmp("info registers"), "CR3")
-    port.write(RUN.encode() + b"\r\n")
+    port.write(run.encode() + b"\r\n")
     port.expect(b"Running\r\n")
     deadline = time.monotonic() + 5
     while not present(ram(port, *memory), baseline[:32]):
-        require(time.monotonic() < deadline, "No assembly in monitor RAM")
+        require(time.monotonic() < deadline, f"No {destination} in monitor RAM")
 
     # Freeze only to observe a coherent mapping. The user root stays
     # installed across a stream trap. Resume before sending UART BREAK.
     port.execute("stop")
     try:
         registers = port.hmp("info registers")
-        require(register(registers, "CR3") != root, "Missed live compiler")
-        mapping = walk(port, registers, pool, CC)
-        check_image(port, mapping, image, folder)
+        require(register(registers, "CR3") != root, f"Missed {run}")
+        mapping = walk(port, registers, pool, layout)
+        check_image(port, mapping, image, folder, layout)
     finally:
         port.execute("cont")
     require(port.send_break() == b"BREAK  suspended\r\n*", "Missed BREAK")
-    retired(port, mapping, root, CC)
+    retired(port, mapping, root, layout)
     saved = port.line(b"regs")
     status = port.line(b"buffers")
     (folder / "suspended.txt").write_bytes(saved + status)
     context = re.match(rb"User CS 33  RIP ([0-9A-F]+)  RSP ([0-9A-F]+) ", saved)
-    require(context and 0x40001000 <= int(context[1], 16) < CC.constants
-            and CC.top - STACK <= int(context[2], 16) < CC.top, f"Bad context {saved!r}")
-    match = re.search(rb"^ASSEMBLY +(\d+) +\d+  IN USE\r$", status, re.M)
+    require(context and 0x40001000 <= int(context[1], 16) < layout.constants
+            and layout.top - STACK <= int(context[2], 16) < layout.top, f"Bad context {saved!r}")
+    match = re.search(rb"^" + destination.encode() + rb" +(\d+) +\d+  IN USE\r$", status, re.M)
     require(match and status.count(b"IN USE") == 4, f"Unpinned streams {status!r}")
     progress = int(match[1])
     require(0 < progress < len(baseline) and present(ram(port, *memory), baseline[:progress]),
-            f"Expected partial assembly at BREAK, got {progress} bytes")
-    stack = mapped_bytes(port, mapping, CC.top - STACK, STACK)
+            f"Expected partial {destination} at BREAK, got {progress} bytes")
+    stack = mapped_bytes(port, mapping, layout.top - STACK, STACK)
     live = frames(port)
-    require(live == initial._replace(free=initial.free - CHARGE, owned=CHARGE, peak=CHARGE),
+    require(live == initial._replace(free=initial.free - charge, owned=charge, peak=max(initial.peak, charge)),
             f"Bad suspended ledger {live}")
     result.update(progress=progress, live=live._asdict(), user_pages=len(mapping.backing),
                   leaf_pages=len(mapping.leaves), stack_nonzero_span=len(stack.lstrip(b"\0")))
@@ -207,6 +210,13 @@ def exercise(port, out, image, initial, name, source, *, capacity=16384, error=b
     return result, asm, log
 
 
+def run_proof(port, image, expected, result):
+    put(port, "PROOF", image)
+    reply = command(port, "run PROOF", proof_reply(expected))
+    result.update(proof_sha256=sha256(image).hexdigest(), expected=expected, proof_reply=reply)
+    command(port, "drop PROOF")
+
+
 def check_compiler(port, out, image, parameters):
     initial = frames(port)
     require(initial.owned == initial.peak == 0, f"Not a fresh boot {initial}")
@@ -219,10 +229,7 @@ def check_compiler(port, out, image, parameters):
         result, asm, log = exercise(port, out, image, initial, name, source, **options)
         if expected is not None:
             proof = proof_image(out / name, asm, target)
-            put(port, "PROOF", proof)
-            reply = command(port, "run PROOF", proof_reply(expected))
-            result.update(proof_sha256=sha256(proof).hexdigest(), expected=expected, proof_reply=reply)
-            command(port, "drop PROOF")
+            run_proof(port, proof, expected, result)
         require(port.line(b"buffers") == before and frames(port) == initial._replace(peak=CHARGE),
                 f"Leaked resources after {name}")
         (out / name / "result.json").write_text(json.dumps(result, indent=2) + "\n")

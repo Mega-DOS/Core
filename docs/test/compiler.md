@@ -9,6 +9,8 @@ compiler has zero arguments and three counted streams. There is no
 preprocessor, file lookup, service process or swap. This exercises the
 [first compilation contract](https://github.com/Mega-DOS/Design/blob/main/docs/specs/09-native-tools.md#stage-0--replacing-the-tools).
 
+For a second guest process, [pass the same buffer to AS](assembler.md).
+
 ## Repeat the test
 
 Prepare [QEMU, both OVMF pairs and the host tools](../tools/qemu.md#prepare-the-host).

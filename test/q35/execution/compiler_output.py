@@ -75,12 +75,17 @@ def proof_reply(result):
 
 
 def proof_image(folder, data, target):
-    """Link one text section at its final address, then apply the ordinary ABI."""
+    """The compiler-only check uses the host assembler on exported text."""
+    text = assembly_text(data)
+    assemble(CPUS["x86_64"].compiler()[0], text, folder / "output.obj")
+    return link_proof(folder, target)
+
+
+def link_proof(folder, target):
+    """Link the existing output.obj. Only the entry stub is assembled here."""
     port = Port(CPUS["x86_64"], "q35")
     start, obj, linked = (folder / name for name in ("start.obj", "output.obj", "proof.linked"))
-    text = assembly_text(data)
     user_start(port, ENTRY, start, "start", "program_main")
-    assemble(port.cpu.compiler()[0], text, obj)
     check_object(PROOF_SOURCE, port.cpu, obj)
     link(port, target, [ENTRY, PROOF_SOURCE], [start, obj],
          ["/entry:start", "/nodefaultlib", "/fixed", "/base:0x40000000",

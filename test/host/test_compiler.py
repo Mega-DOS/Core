@@ -37,6 +37,32 @@ class Admission(unittest.TestCase):
         self.assertNotEqual(status, 0)
         self.assertEqual(report["outcome"], "unexercised")
 
+    def test_assembler_requires_both_tools(self):
+        status, report = self.invoke("--with-assembler")
+        self.assertEqual(status, 0)
+        self.assertEqual(report["outcome"], "unexercised")
+        self.assertIn("AS.EXE", report["reason"])
+        (self.work / "CC.EXE").write_bytes(b"stub")
+        status, report = self.invoke("--compiler-dir", self.work, "--assembler-dir", self.work)
+        self.assertNotEqual(status, 0)
+        self.assertEqual(report["outcome"], "unexercised")
+        self.assertIn("AS.EXE", report["reason"])
+        self.assertNotIn("boots", report)
+
+    def test_assembler_identity_is_separate(self):
+        from test.compiler import ASSEMBLER, REFERENCE, artifact
+        image = bytes(ASSEMBLER["bytes"])
+        (self.work / "AS.EXE").write_bytes(image)
+        for metadata, field in [(REFERENCE, "experiment"), (dict(ASSEMBLER, dirty=True), "dirty"),
+                                (dict(ASSEMBLER, buildchain=REFERENCE["buildchain"]), "buildchain"),
+                                (dict(ASSEMBLER, source_sha256="0"*64), "source_sha256"),
+                                (ASSEMBLER, "sha256")]:
+            raw = dict(metadata, clang="test", lld="test")
+            (self.work / "manifest.json").write_text(json.dumps(raw))
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, field):
+                artifact(self.work, self.work / "evidence", ASSEMBLER)
+            self.assertFalse((self.work / "evidence").exists())
+
     def test_incomplete_or_substituted_artifact_fails_before_boot(self):
         compiler = bytes(9216)
         (self.work / "CC.EXE").write_bytes(compiler)

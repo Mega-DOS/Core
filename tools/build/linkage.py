@@ -38,7 +38,8 @@ PROGRAMS = {"copy": "examples", "count": "examples",
 # Only the chosen loop helper and program_main may come from that file.
 PROOF_SOURCE = Path("output.s")
 PROOFS = {"proof-scale": ("program_main", "scale"), "proof-shift": ("program_main", "shift"),
-          "proof-increments": ("program_main",)}
+          "proof-increments": ("program_main",), "proof-hand": ("program_main",),
+          "proof-locals": ("program_main",)}
 EFI_ENTRY = Path("hal/firmware/uefi/loader.c")
 
 # Firmware belongs to HAL. Its links to CPU and board code are checked

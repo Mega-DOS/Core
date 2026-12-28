@@ -1,7 +1,7 @@
-"""test/compiler.py  |  Qualify an identified, external cc65 on both Q35 pairs.
+"""test/compiler.py  |  Qualify external cc65 and optionally AS on both Q35 pairs.
 
 This is a separate host command. The Core suite never needs a Buildchain
-checkout, compiler or guest input. See docs/test/compiler.md.
+checkout, compiler or guest input. See docs/test/compiler.md and docs/test/assembler.md.
 Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """
 
@@ -34,28 +34,40 @@ REFERENCE = {
 }
 
 
-def compiler(directory, run):
+ASSEMBLER = {
+    "experiment": "as", "file": "AS.EXE", "target": "x86_64-q35", "dirty": False,
+    "core": REFERENCE["core"],
+    "buildchain": "10d9426680ef92a399cf477eb96cb45e294a63fa",
+    "source_sha256": "234ab8ff19115812f3773ad7505f9496c9dbff4571cd15a896261d9cab1f8daa",
+    "bytes": 10752,
+    "sha256": "8986d5a10973a571f6f9faf0ee1b69a39232155c84747b6921eb44a859190995",
+}
+
+
+def artifact(directory, run, reference):
+    filename = reference["file"]
     raw = (directory / "manifest.json").read_bytes()
     manifest = json.loads(raw)
     if not isinstance(manifest, dict):
-        raise ValueError("Expected a compiler manifest.json object")
-    for key, expected in REFERENCE.items():
+        raise ValueError(f"Expected a manifest.json object for {filename}")
+    for key, expected in reference.items():
         actual = manifest.get(key)
         if type(actual) is not type(expected) or actual != expected:
             raise ValueError(f"Unsupported manifest.json {key}, expected {expected!r}")
     for key in ("clang", "lld"):
         if not isinstance(manifest.get(key), str) or not manifest[key].strip():
             raise ValueError(f"Missing manifest.json {key} version")
-    image = (directory / "CC.EXE").read_bytes()
+    image = (directory / filename).read_bytes()
     if len(image) != manifest["bytes"] or sha256(image).hexdigest() != manifest["sha256"]:
-        raise ValueError("CC.EXE bytes or sha256 mismatch")
-    check_program(image, CPUS["x86_64"], "CC.EXE")
+        raise ValueError(f"{filename} bytes or sha256 mismatch")
+    check_program(image, CPUS["x86_64"], filename)
+    run.mkdir(exist_ok=True)
     (run / "manifest.json").write_bytes(raw)
-    (run / "CC.EXE").write_bytes(image)
+    (run / filename).write_bytes(image)
     return image, manifest
 
 
-def qualify(args, run, record, image):
+def qualify(args, run, record, image, assembler=None):
     # Choose the two computations only once the compiler bytes are fixed.
     a, b, n, k = args.parameters or [2 + secrets.randbelow(limit) for limit in (8999, 8999, 15, 8999)]
     if not (2 <= n <= 16 and all(2 <= value <= 9000 for value in (a, b, k))):
@@ -88,9 +100,13 @@ def qualify(args, run, record, image):
                 status = port.line(b"status")
                 if (b"GOP " in status) != bool(extra) or b"RAM pages 32768 " not in status:
                     raise ValueError(f"Unexpected {key} display or memory")
-                boot = check_compiler(port, folder, image, record["parameters"])
+                if assembler is None:
+                    boot = check_compiler(port, folder, image, record["parameters"])
+                else:
+                    from test.q35.execution.check_assembler import check_assembler
+                    boot = check_assembler(port, folder, image, assembler, record["parameters"])
             verify_pair((code, variables), fixtures[name])
-            outputs = {case: (item["assembly_sha256"], item["log_sha256"])
+            outputs = {case: (item["assembly_sha256"], item["log_sha256"], item.get("object_sha256"))
                        for case, item in boot["cases"].items() if case != "abort"}
             if previous is not None and outputs != previous:
                 raise ValueError(f"Firmware or display changed output in {key}")
@@ -102,6 +118,8 @@ def qualify(args, run, record, image):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--compiler-dir", type=Path, help="directory with CC.EXE and manifest.json")
+    parser.add_argument("--with-assembler", action="store_true", help="require both CC and AS")
+    parser.add_argument("--assembler-dir", type=Path, help="directory with AS.EXE and manifest.json")
     parser.add_argument("--evidence-root", type=Path, default=REPORTS)
     parser.add_argument("--parameters", type=int, nargs=4, metavar=("A", "B", "N", "K"))
     parser.add_argument("--qemu")
@@ -111,17 +129,28 @@ def main():
         parser.add_argument(f"--{prefix}-vars")
     args = parser.parse_args()
     args.evidence_root.mkdir(parents=True, exist_ok=True)
-    run = Path(tempfile.mkdtemp(prefix="compiler-", dir=args.evidence_root)).resolve()
+    both = args.with_assembler or args.assembler_dir is not None
+    prefix = "assembler-" if both else "compiler-"
+    run = Path(tempfile.mkdtemp(prefix=prefix, dir=args.evidence_root)).resolve()
     print("Compiler evidence", run, flush=True)
-    record = dict(run=run.name, target="cc65")
-    directory = args.compiler_dir
-    if directory is None or not (directory / "CC.EXE").is_file():
-        record["reason"] = "Supply CC.EXE and manifest.json with COMPILER_DIR"
+    record = dict(run=run.name, target="cc65+as" if both else "cc65")
+    inputs = [(args.compiler_dir, "CC.EXE", "COMPILER_DIR")]
+    if both:
+        inputs.append((args.assembler_dir, "AS.EXE", "ASSEMBLER_DIR"))
+    missing = [f"{filename} and manifest.json with {variable}" for directory, filename, variable in inputs
+               if directory is None or not (directory / filename).is_file()]
+    if missing:
+        record["reason"] = "Supply " + ", ".join(missing)
         save(run, record, "unexercised")
-        print("Compiler integration unexercised.", record["reason"])
-        return int(directory is not None)
+        print(record["target"], "integration unexercised.", record["reason"])
+        return int(any(directory is not None for directory, _, _ in inputs))
     try:
-        image, record["compiler"] = compiler(directory, run)
+        image, record["compiler"] = artifact(args.compiler_dir, run, REFERENCE)
+        assembler = None
+        if both:
+            assembler, record["assembler"] = artifact(args.assembler_dir, run / "assembler", ASSEMBLER)
+            record["assembler_build"] = (
+                "https://github.com/Mega-DOS/Buildchain/tree/" + record["assembler"]["buildchain"])
         record["build_instructions"] = (
             "https://github.com/Mega-DOS/Buildchain/blob/" + record["compiler"]["buildchain"]
             + "/README.md#build-the-first-experiment")
@@ -131,12 +160,12 @@ def main():
             record["dirty"] = bool(subprocess.check_output(
                 ["git", "-C", ROOT, "status", "--porcelain"]))
         save(run, record, "pending")
-        qualify(args, run, record, image)
+        qualify(args, run, record, image, assembler)
     except Exception as exc:
         save(run, dict(record, error=str(exc)), "failed")
         raise
     save(run, record, "passed")
-    print("cc65 passed on both OVMF pairs, serial and VGA")
+    print(record["target"], "passed on both OVMF pairs, serial and VGA")
     return 0
 
 
