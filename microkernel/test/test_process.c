@@ -6,6 +6,9 @@
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 
 #include <assert.h>
+#include <stdlib.h>
+#include "frame_pool.h"
+#include <md/hal/console.h>
 #include <stdio.h>
 #include <string.h>
 #include <md/microkernel/process.h>
@@ -36,7 +39,8 @@ static void queue(struct cpu_event event) {
 bool user_ready(const struct machine *state) { return state->ready; }
 bool cpu_safe(void) { return safe; }
 
-void cpu_prepare(unsigned entry, uint32_t record_bytes) {
+void cpu_prepare(unsigned entry, uint32_t record_bytes, size_t code_bytes) {
+    assert(code_bytes && code_bytes <= PAGE);
     assert(!live && (entry == 3 || entry == 0) && record_bytes >= 48);
     live = true;
 }
@@ -320,7 +324,97 @@ static void driver_return(struct cpu_event event, enum outcome expected) {
     released();
 }
 
+static bool large, held, refuse_map;
+static unsigned copied;
+
+[[noreturn]] void stop(const char *reason) { puts(reason); abort(); }
+
+unsigned cpu_user_tables(const struct user_layout *p) {
+    assert(p->entry == 0x40001000 && p->text_end == p->text + 2);
+    assert(p->record == 0x40002000 && p->stack == p->record + 2*PAGE && p->top == p->stack + 2*PAGE);
+    return 1;
+}
+uint64_t working_reserve(struct working_pages pages) {
+    assert(!large && !held && !frame_owned);
+    assert(pages.code == 1 && pages.stack == 2 && pages.tables == 1);
+    copied = 0;
+    large = true;
+    return 7;
+}
+uintptr_t working_next(uint64_t launch, unsigned *cursor) {
+    assert(launch == 7 && large && *cursor < 5);
+    return (10 + 2 * (*cursor)++) * PAGE;
+}
+bool working_hold(uint64_t launch, enum working_hold hold) {
+    assert(launch == 7 && large && !held && hold == WORKING_CPU);
+    held = true;
+    return true;
+}
+bool working_retire(uint64_t launch, enum working_hold hold) {
+    assert(launch == 7 && large && held && hold == WORKING_CPU && !mapped);
+    held = false;
+    return true;
+}
+bool working_release(uint64_t launch) {
+    assert(launch == 7 && large && !held && !mapped);
+    large = false;
+    return true;
+}
+void cpu_write_frame(uintptr_t frame, const void *data, size_t n) {
+    assert(large && !mapped);
+    if (!copied++) {
+        assert(frame == 10*PAGE && n == 2 && !memcmp(data, "AB", 2));
+    } else {
+        assert(frame == 16*PAGE && n == 48);
+        uint64_t limits[2];
+        memcpy(limits, (const uint8_t *)data + 16, sizeof limits);
+        assert(limits[0] == 4*PAGE && limits[1] == 4*PAGE);
+    }
+}
+void cpu_prepare_layout(const struct user_layout *p, uint32_t bytes) {
+    assert(large && !live && bytes == 48 && p->record == 0x40002000);
+    live = true;
+}
+bool user_map_resident(const struct machine *state, const struct user_layout *p, uint64_t launch) {
+    assert(user_ready(state) && p->record == 0x40002000 && live && !mapped && held);
+    assert(large && launch == 7 && copied == 2);
+    if (refuse_map) return false;
+    stack = frame_stack;
+    mapped = true;
+    return true;
+}
+
+static void multi_page(void) {
+    const struct program_streams none = {};
+    struct program_image image = {
+        .base = 0x40000000, .image_bytes = 8192, .entry_rva = PAGE, .stack_bytes = 8192,
+        .count = 1, .sections = {{0, 2, PAGE, 2, PROGRAM_RX}}
+    };
+    sink[0].bytes[0] = 'A';
+    sink[0].bytes[1] = 'B';
+    sink[0].length = 1;
+    assert(process_run_image(&host, 1, &image, none).outcome == REFUSED);
+    assert(!large && !live && !mapped && !held);
+    sink[0].length = 2;
+    refuse_map = true;
+    assert(process_run_image(&host, 1, &image, none).outcome == REFUSED);
+    assert(!large && !live && !mapped && !held);
+    refuse_map = false;
+    memset(frame_stack, 0, PAGE);
+    queue((struct cpu_event){.reason = CPU_PREEMPT});
+    queue((struct cpu_event){.reason = CPU_EXIT, .status = 42});
+    pending = true;
+    assert(process_run_image(&host, 1, &image, none).outcome == SUSPENDED);
+    assert(large && live && !mapped && !held);
+    refuse_map = true;
+    assert(process_continue(&host).outcome == REFUSED && large && live && !held);
+    refuse_map = false;
+    assert(process_continue(&host).status == 42 && !large && !live && !held);
+    next = turns = 0;
+}
+
 int main(void) {
+    multi_page();
     uploaded_frame_is_retained_until_terminal_unmap();
     depletion_refuses_before_staging_or_mapping();
     timer_probe();

@@ -40,7 +40,6 @@ struct working_counts {
 // cursor = 0. Consume pages in request order, launch record before tables.
 // The physical order remains stable even if pressure claims all other RAM.
 uint64_t working_reserve(struct working_pages pages);
-uintptr_t working_next(uint64_t launch, unsigned *cursor);
 // One hold per class. Take it before making the first reference live.
 // Only retire it after HAL has withdrawn the last reference of that class.
 enum working_hold { WORKING_CPU = 1, WORKING_DEVICE = 2 };

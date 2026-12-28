@@ -17,8 +17,9 @@ uploaded program’s stack with memory recovered from firmware. Try
 [running two small programs](https://mega-dos.dev/docs/copy-and-count/).
 The [compiler-sized process](https://github.com/Mega-DOS/Core/issues/65)
 is still a milestone. The [monitor](../monitor/docs/program.md#accepted-image)
-validates multi-section programs. Execution still requires one code
-page and one stack page.
+can launch multi-section images with [a private stack and arena](../hal/docs/user.md#map-a-larger-image).
+The [recursive C guest](test/guest-programs.md#build-the-recursive-arena-guest)
+is available for the next integration checks.
 
 [Follow the code in execution order](CONTEXT-MAP.md), from the host compiler to a command on COM1.
 The [glossary map](GLOSSARY-MAP.md) lists the terms each component owns.

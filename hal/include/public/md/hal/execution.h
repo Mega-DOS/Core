@@ -12,6 +12,8 @@ struct machine;
 // Clear an owned frame. For pressure tests, then stamp each word with
 // its physical address. Restore the supervisor window before returning.
 void cpu_prepare_frame(uintptr_t address, bool stamp);
+// Copy at most one page to owned RAM and withdraw the temporary alias.
+void cpu_write_frame(uintptr_t address, const void *data, size_t length);
 enum fixture { SIMPLE, DENIED, SPINNER };
 enum cpu_reason { CPU_EXIT, CPU_CALL, CPU_PREEMPT, CPU_FAULT };
 enum stream_operation { WRITE_BYTE = 1, RAW_WRITE = 2, RAW_READ = 3 };
@@ -33,6 +35,15 @@ struct cpu_event {
 // It is never an input to entry or resume.
 struct cpu_diagnostics { uint8_t bytes[80]; };
 
+// Linked addresses, independent of the file format and physical placement.
+// Code ends at the first uninitialized byte. Read-only pages follow it,
+// then writable pages, the record, one guard page and a downward stack.
+struct user_layout {
+    uintptr_t text, text_end, entry, writable, record, stack, top;
+};
+// Zero means that the layout cannot be mapped on this target.
+unsigned cpu_user_tables(const struct user_layout *layout);
+
 extern uint8_t user_code[PAGE];
 bool user_ready(const struct machine *state);
 void user_map(const struct machine *state, const void *record, uintptr_t stack);
@@ -43,7 +54,9 @@ void driver_unbind(const struct machine *state);
 // Consume any pending console BREAK once, after completing the current call.
 bool process_break(void);
 
-void cpu_prepare(unsigned entry, uint32_t record_bytes);
+void cpu_prepare(unsigned entry, uint32_t record_bytes, size_t code_bytes);
+void cpu_prepare_layout(const struct user_layout *layout, uint32_t record_bytes);
+bool user_map_resident(const struct machine *state, const struct user_layout *layout, uint64_t launch);
 struct cpu_event cpu_step(void);
 void cpu_answer(uint64_t status, uint64_t transferred, uint64_t bytes);
 bool cpu_safe(void);

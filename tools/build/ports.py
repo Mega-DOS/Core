@@ -43,7 +43,7 @@ CPUS = {
     "x86_64": CPU("x86_64", 0x8664, (
         "hal/firmware/uefi/x86_64/efi.S", "hal/cpu/x86_64/takeover.S", "hal/cpu/x86_64/entry.S",
         "hal/cpu/x86_64/switch.S", "hal/cpu/x86_64/handoff.S", "hal/cpu/x86_64/cpu.c",
-        "hal/cpu/x86_64/window.c", "hal/cpu/x86_64/execution.c", "hal/cpu/x86_64/presentation.c",
+        "hal/cpu/x86_64/window.c", "hal/cpu/x86_64/layout.c", "hal/cpu/x86_64/execution.c", "hal/cpu/x86_64/presentation.c",
         "hal/cpu/x86_64/protection.c", "microkernel/cpu/x86_64/kernel_start.S",
     ), 16384),
     "aarch64": CPU("aarch64", 0xaa64, (

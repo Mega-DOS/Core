@@ -71,8 +71,8 @@ the supervisor identity mapping and invalidates again. The window is
 writable and non-executable. Interrupt handlers never use it. A returned
 frame may contain old bytes until the next allocation clears it.
 
-[Process](../process.c) prefers a recovered frame for an uploaded
-program and can fall back to conventional RAM. Only the physical backing
+[Process](../process.c) prefers a recovered frame for the stack of a
+single-page upload and can fall back to conventional RAM. Only the physical backing
 changes. The private stack remains at `0x40005000`, above an unmapped
 guard, with initial stack pointer `0x40006000`. Timer and driver fixtures
 use their original static stack. A depleted launch refuses before
@@ -85,11 +85,10 @@ raw handoff transfers the machine and has no such return path.
 ## Reserve a process working set
 
 The [private frame interface](../include/private/frame_pool.h) serves
-one launch at a time. The current Q35 upload uses the same reservation
-and clearing path for its single stack page. The [host test](../test/test_working_set.c)
-supplies larger requests directly. Mapping a larger image and launching
-it through the monitor belong to [#68](https://github.com/Mega-DOS/Core/issues/68)
-and [#70](https://github.com/Mega-DOS/Core/issues/70).
+one launch at a time. For a [larger image](../../hal/docs/user.md#map-a-larger-image),
+Process supplies the user page counts and asks the CPU for its table
+charge. The [host test](../test/test_working_set.c) supplies synthetic
+sizes independently of the CPU. Both paths use the same pool.
 
 1. Call `working_reserve` with page counts for code, constants, writable
    storage, usable stack and additional page tables. Include the arena
@@ -133,11 +132,19 @@ pressure allocations and the high-water mark for the entire boot.
 
 After rollback or release only `initial_free` and `peak` persist.
 A malformed request or a second launch while busy leaves the counts
-alone. The current upload has one pool page and two pages in the image
+alone. The small upload has one pool page and two pages in the image
 for code and the launch record. Its page tables also remain in the image.
 The existing owner bytes identify the single launch's frames. Six 32-bit
 counts and a 64-bit launch number add 32 bytes of static state on x64.
 The walk uses a cursor without allocating a temporary frame list.
+
+For larger uploads, the [read-only frame walk](../include/public/md/microkernel/frames.h)
+lets the CPU map pages from one launch without giving it allocation or
+release operations. The launch record reports the user charge in bytes.
+The CPU reuses the original root, pointer table and directory, plus the
+idle static leaf as temporary workspace. The additional leaf tables
+belong to the working set until final release. Suspension wipes their
+translations and keeps the frames available for rebuilding on `cont`.
 
 The host fixture uses 3 code pages, 2 constant pages, 2 data pages, a
 16 MiB zero-filled arena, a 256 KiB stack and the launch record. That

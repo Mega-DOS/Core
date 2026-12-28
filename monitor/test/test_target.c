@@ -96,6 +96,16 @@ bool process_snapshot(const struct machine *state, struct process_result *out) {
     return true;
 }
 
+struct process_result process_run_image(const struct machine *state, uint64_t source,
+                                        const struct program_image *image, struct program_streams streams) {
+    (void)state;
+    assert(image->count == 4 && image->entry_rva == 8192 && image->stack_bytes == 262144);
+    assert(source == buffer_find("BIG") && buffer_drop(source));
+    assert(!streams.input && streams.output && streams.diagnostics);
+    // A late map failure must unwind both writers. The next run uses them.
+    return (struct process_result){.outcome = REFUSED};
+}
+
 struct process_result process_run(const struct machine *state, const uint8_t *code,
                                   size_t length, unsigned entry, struct program_streams streams) {
     (void)state;
@@ -222,7 +232,7 @@ struct input console_read(void) {
         unknown, unknown, unknown, "FAIL  expected test failure",
         "OK\r\n*OK\r\n*", unknown, "MiX +1  FF", "No such buffer", "OK\r\n*",
         unknown, unknown, "TinyBoard", "Live bank",
-        "RUN refused Program needs multi-page execution", "OK",
+        "Launch refused", "OK",
         "BREAK  suspended", sample, sample, "Diagnostics incomplete", "TinyCPU done",
         "BREAK  suspended", sample, sample, "Output incomplete", "TinyCPU done",
         "Unsafe context  suspended", sample, "CONT refused Unsafe context", sample,

@@ -63,6 +63,10 @@ bool process_snapshot(const struct machine *s, struct process_result *out) {
 }
 bool process_abort(void) { abort(); }
 struct process_result process_continue(const struct machine *s) { (void)s; abort(); }
+struct process_result process_run_image(const struct machine *state, uint64_t source,
+                                        const struct program_image *image, struct program_streams streams) {
+    (void)state; (void)source; (void)image; (void)streams; abort();
+}
 struct process_result process_run(const struct machine *s, const uint8_t *code,
                                   size_t length, unsigned entry, struct program_streams streams) {
     (void)s; (void)code; (void)length; (void)entry; (void)streams; abort();

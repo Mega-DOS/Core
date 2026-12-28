@@ -142,6 +142,11 @@ EXCEPTIONS = {
         "x64 CPU", "Validates CPUID, MSRs and four-level paging before flushing tables.",
         "Native register encodings and cache maintenance stay with the CPU.",
     ),
+    "hal/cpu/x86_64/layout.c": (
+        "x64 CPU",
+        "Builds the 4 KiB user leaves and checks the saved x64 return frame.",
+        "Keep paging geometry and IRETQ validation with the CPU port.",
+    ),
     "hal/cpu/x86_64/window.c": (
         "x64 CPU", "Walks four-level x86 page tables and sets MMIO access bits.",
         "Keep descriptors and transient page ownership in the CPU adapter.",

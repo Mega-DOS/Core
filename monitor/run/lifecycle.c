@@ -75,20 +75,12 @@ static const char *reserve_streams(const char *input, const char *output, const 
     return error;
 }
 
-// Only the original single-page execution path exists today. Larger
-// layouts must never enter it with truncated code or a smaller stack.
-// Process clears its private page and copies just the initialized bytes.
+// The small mapper has one static code page and one borrowed stack.
+// A larger layout is read page by page from the pinned source instead.
 static uint8_t staged[PAGE];
 
-static const char *stage_program(buffer_id id, struct program_image *image) {
-    const char *error = program_load(id, image);
-    if (error) return error;
-    const struct program_section *code = &image->sections[0];
-    if (image->count != 1 || code->extent > PAGE || image->stack_bytes != PAGE)
-        return "Program needs multi-page execution";
-    for (unsigned i = 0; i < code->initialized; ++i)
-        if (!buffer_read(id, code->file_offset + i, &staged[i])) return "Truncated code";
-    return NULL;
+static bool small(const struct program_image *image) {
+    return image->count == 1 && image->sections[0].extent <= PAGE && image->stack_bytes == PAGE;
 }
 
 bool run_program(const struct machine *state, const char *name, const char *input,
@@ -101,7 +93,15 @@ bool run_program(const struct machine *state, const char *name, const char *inpu
     }
     buffer_id id = buffer_find(name);
     struct program_image image;
-    const char *error = stage_program(id, &image);
+    const char *error = program_load(id, &image);
+    const struct program_section *code = &image.sections[0];
+    if (!error && small(&image)) {
+        for (unsigned i = 0; i < code->initialized; ++i)
+            if (!buffer_read(id, code->file_offset + i, &staged[i])) {
+                error = "Truncated code";
+                break;
+            }
+    }
     if (!error && !buffer_pin(id, true)) error = "Buffer unavailable";
     if (!error) {
         active.image = id;
@@ -114,9 +114,9 @@ bool run_program(const struct machine *state, const char *name, const char *inpu
     }
 
     monitor_show_running();
-    const struct program_section *code = &image.sections[0];
-    struct process_result event = process_run(state, staged, code->initialized,
-                                              image.entry_rva - code->rva, active.streams);
+    struct process_result event = small(&image)
+        ? process_run(state, staged, code->initialized, image.entry_rva - code->rva, active.streams)
+        : process_run_image(state, id, &image, active.streams);
     if (event.outcome == REFUSED) {
         rollback_launch();
         text("Launch refused\r\n");

@@ -36,7 +36,7 @@ operations. A failure such as an unknown device prevents the later calls.
 ## Follow a Process result
 
 [Frame ownership](frames.md#reserve-a-process-working-set) covers both the
-single uploaded stack and the larger working sets exercised on the host.
+single uploaded stack and the [larger Q35 mappings](../../hal/docs/user.md#map-a-larger-image).
 
 [Process](../process.c) owns one Stage 0 slot. On `run`, the Monitor checks
 the uploaded image and pins the named buffers. Process copies the code
@@ -48,8 +48,8 @@ uses that identity only for byte append or indexed read. The link
 allowlist limits imports from monitor buffers to those two operations.
 The monitor owns naming, pinning, dropping and exporting reservations.
 
-Follow one trip through `execute`. Process supplies an entry offset and the
-launch record length. [The CPU port](../../hal/cpu/x86_64/execution.c) prepares
+Follow one trip through `execute`. Process supplies the launch record
+length and either a small entry offset or the full virtual layout. [The CPU port](../../hal/cpu/x86_64/execution.c) prepares
 its private frame. The HAL maps the pages. Each [`cpu_step`](../../hal/include/public/md/hal/execution.h)
 returns one [CPU event](../../hal/docs/GLOSSARY.md).
 

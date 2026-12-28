@@ -20,7 +20,7 @@ describes responsibilities. Follow these links to the current implementation.
 | --- | --- | --- |
 | Hardware | Physical devices, interrupts, and time exposed by a machine. | Stage 0 runs on the emulated [Q35 machine](../tools/qemu/q35.py). |
 | Boot adapter | Calls UEFI, collects the evidence needed after firmware exits, and enters Stage 0. | [`hal/firmware/uefi/loader.c`](../hal/firmware/uefi/loader.c) · [UEFI and first boot](../hal/docs/uefi.md) · [first-run observations](../hal/docs/first-boot.md) |
-| HAL | Owns translations, protection, interrupts, timers, device bindings, and reset. | [`hal/cpu/x86_64/cpu.c`](../hal/cpu/x86_64/cpu.c) · [HAL guide](../hal/docs/README.md) |
+| HAL | Owns translations, protection, interrupts, timers, device bindings, and reset. | [`hal/cpu/x86_64/cpu.c`](../hal/cpu/x86_64/cpu.c) · [HAL guide](../hal/docs/README.md) · [x64 user mappings](../hal/cpu/x86_64/layout.c) |
 | Microkernel | Owns thread and Process execution, isolation, authority, communication, synchronization, preemption, and placement policy. | [Process](../microkernel/process.c) · [frame ownership](../microkernel/docs/frames.md) · [pool](../microkernel/frame_pool.c) · [placement planner](../microkernel/placement.c) · [boot directory decoder](../microkernel/handoff.c) · [microkernel guide](../microkernel/docs/README.md) |
 | Executive | Groups future services for objects, streams and namespaces in one job. Its first reusable library renders text into a surface checked and mapped by HAL. | [Display library](../executive/lib/display/text.c) · [Executive guide](../executive/docs/README.md) |
 | Drivers | Own device protocols and device-specific request handling in isolated programs. | [`drivers/nvme/nvme.c`](../drivers/nvme/nvme.c) · [driver guide](../drivers/docs/README.md) |
@@ -96,7 +96,9 @@ the reference frame budget through a proposed replacement.
 
 - Compare the [four-section upload](../monitor/docs/program.md#inspect-a-four-section-image)
   with the [working set reservation](../microkernel/docs/frames.md#reserve-a-process-working-set).
-  Host tests exercise these independently.
+  Follow [the larger mapping](../hal/docs/user.md#map-a-larger-image)
+  from the [validated sections](../microkernel/include/public/md/microkernel/image.h)
+  to the [QMP checks](../test/q35/execution/check_multipage.py).
 - `run copy source dest log` starts with [image validation](../monitor/docs/program.md).
   [Process](../microkernel/docs/README.md#follow-a-process-result) owns grants and
   execution. The [HAL](../hal/docs/user.md) installs mappings and enters

@@ -271,14 +271,37 @@ static void switch_root(uintptr_t root) {
     if (!cpu_root_active(root)) stop("translation change");
 }
 
-void user_map(const struct machine *state, const void *record, uintptr_t stack) {
-    if (!user_ready(state)) stop("user protection changed");
+static void publish_user(void) {
     uint64_t *kernel = (uint64_t *)(tables[0][0] & ~4095ULL);
     if (kernel[1]) stop("user window occupied");
     for (unsigned i = 0; i < 512; ++i) pointers[i] = kernel[i];
     // Non-leaf U/S bits permit a walk, each leaf still decides access.
     process_root[0] = (uintptr_t)pointers | USER | WRITE | PRESENT;
     pointers[1] = (uintptr_t)directory | USER | WRITE | PRESENT;
+    // No library, inherited fast system-call entry or lazy vector owner.
+    // CR0.TS makes floating-point and SIMD instructions trap. Keep IOPL
+    // zero in the user flags. SYSENTER_CS is zero and EFER.SCE is clear.
+    __asm__ volatile(
+        "xor %%eax, %%eax; xor %%edx, %%edx; mov $0x174, %%ecx; wrmsr;"
+        "lldt %%ax; mov %%ax, %%fs; mov %%ax, %%gs;"
+        "mov $0xc0000080, %%ecx; rdmsr; btr $0, %%eax; wrmsr;"
+        "mov %%cr0, %%rax; bts $3, %%rax; mov %%rax, %%cr0"
+        ::: "rax", "rcx", "rdx", "memory", "cc");
+    switch_root((uintptr_t)process_root);
+}
+
+bool user_map_resident(const struct machine *state, const struct user_layout *layout, uint64_t launch) {
+    // Work on the inactive branch. The shared page normally used for
+    // the small fixture's leaf is scratch here, never a live alias.
+    if (!user_ready(state) || code_alias || !x64_build_user(layout, launch, directory, pages))
+        return false;
+    publish_user();
+    return true;
+}
+
+void user_map(const struct machine *state, const void *record, uintptr_t stack) {
+    if (!user_ready(state) || directory[0]) stop("user protection changed");
+    uint64_t *kernel = (uint64_t *)(tables[0][0] & ~4095ULL);
     directory[0] = (uintptr_t)pages | USER | WRITE | PRESENT;
     pages[1] = (uintptr_t)user_code | USER | PRESENT;
     pages[3] = (uintptr_t)record | USER | PRESENT | NX;
@@ -292,16 +315,7 @@ void user_map(const struct machine *state, const void *record, uintptr_t stack) 
     code_alias = pt + ((code >> 12) & 511);
     *code_alias &= ~WRITE;
 
-    // No library, inherited fast system-call entry or lazy vector owner.
-    // CR0.TS makes floating-point and SIMD instructions trap. Keep IOPL
-    // zero in the user flags. SYSENTER_CS is zero and EFER.SCE is clear.
-    __asm__ volatile(
-        "xor %%eax, %%eax; xor %%edx, %%edx; mov $0x174, %%ecx; wrmsr;"
-        "lldt %%ax; mov %%ax, %%fs; mov %%ax, %%gs;"
-        "mov $0xc0000080, %%ecx; rdmsr; btr $0, %%eax; wrmsr;"
-        "mov %%cr0, %%rax; bts $3, %%rax; mov %%rax, %%cr0"
-        ::: "rax", "rcx", "rdx", "memory", "cc");
-    switch_root((uintptr_t)process_root);
+    publish_user();
 }
 
 void user_slice(void) {
@@ -316,7 +330,13 @@ void user_slice(void) {
 void user_unmap(void) {
     // Return to the original CR3 before allowing writes to the old code.
     switch_root((uintptr_t)tables);
+    if (!code_alias) {
+        x64_remove_user(directory);
+        return;
+    }
+    directory[0] = 0;
     *code_alias |= WRITE;
+    code_alias = NULL;
     __asm__ volatile("invlpg (%0)" :: "r"(user_code) : "memory");
     pages[1] = pages[3] = pages[5] = 0;
 }
@@ -410,21 +430,36 @@ static volatile uint64_t *writable_leaf(uintptr_t page) {
 // this window. Always restore the identity mapping under the same root.
 alignas(PAGE) static volatile uint64_t window[PAGE / sizeof(uint64_t)];
 
-void cpu_prepare_frame(uintptr_t address, bool stamp) {
+static void fill_frame(uintptr_t address, const uint8_t *source, size_t length, bool stamp) {
     // Discovery and the pool establish ownership. Here we need one
     // aligned frame encodable by this CPU and the active kernel root.
-    if (address % PAGE || !cpu_addressable(address, PAGE)
+    if (!address || address % PAGE || length > PAGE || !cpu_addressable(address, PAGE)
         || !cpu_root_active((uintptr_t)tables)) stop("frame window");
     volatile uint64_t *leaf = writable_leaf((uintptr_t)window);
     uint64_t saved = *leaf;
     *leaf = address | NX | WRITE | PRESENT;
     __asm__ volatile("invlpg (%0)" :: "r"(window) : "memory");
-    for (unsigned i = 0; i < PAGE / 8; ++i) window[i] = 0;
+    if (source) {
+        // The kernel issued cleared frames. Copy only initialized bytes
+        // and preserve the zero-filled tail on the last page.
+        volatile uint8_t *bytes = (volatile uint8_t *)window;
+        for (size_t i = 0; i < length; ++i) bytes[i] = source[i];
+    } else {
+        for (unsigned i = 0; i < PAGE / 8; ++i) window[i] = 0;
+    }
     if (stamp)
         for (unsigned i = 0; i < PAGE / 8; ++i)
             window[i] = 0xa5c37e4b00000000ULL | (address + 8 * i);
     *leaf = saved;
     __asm__ volatile("invlpg (%0)" :: "r"(window) : "memory");
+}
+
+void cpu_prepare_frame(uintptr_t address, bool stamp) {
+    fill_frame(address, NULL, 0, stamp);
+}
+
+void cpu_write_frame(uintptr_t address, const void *data, size_t length) {
+    fill_frame(address, data, length, false);
 }
 
 [[noreturn]] void raw_handoff(const struct machine *state, uintptr_t page, uintptr_t entry) {

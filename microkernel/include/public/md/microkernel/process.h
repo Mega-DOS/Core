@@ -8,6 +8,7 @@
 
 #pragma once
 #include <md/hal/execution.h>
+#include <md/microkernel/image.h>
 #include <md/drivers/nvme.h>
 
 enum outcome { REFUSED, EXITED, FAULTED, SUSPENDED };
@@ -39,5 +40,7 @@ struct program_streams {
 
 struct process_result process_run(const struct machine *state, const uint8_t *code,
                                   size_t length, unsigned entry, struct program_streams streams);
+struct process_result process_run_image(const struct machine *state, uint64_t source,
+                                        const struct program_image *image, struct program_streams streams);
 struct process_result process_test(const struct machine *state, enum fixture test, uintptr_t scratch);
 struct process_result process_driver(const struct machine *state, enum nvme_operation mode, uint64_t lba);

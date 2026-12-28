@@ -31,8 +31,8 @@ uploads, BREAK and storage reports.
 
 The [reader](../run/program.c) implements a fixed subset of
 [04 A2](https://github.com/Mega-DOS/Design/blob/main/docs/specs/04-execution-abi.md#loading-a-fixed-image)
-for ordinary programs. It can describe a larger image than the current
-Q35 mapper can run. Rebuild old uploads with `make programs` or the
+for ordinary programs. Q35 checks the complete physical charge before
+entering a program. Rebuild older ABI 0 uploads with `make programs` or the
 [example writer](../../tools/build/program.py). The firmware, standalone
 kernel and driver have separate entry contracts.
 
@@ -80,7 +80,7 @@ exactly at their respective file length and `SizeOfImage`.
 | `.data` | `0xc0000040` | Smaller of raw and virtual sizes | Read and write |
 | `.bss` | `0xc0000080` | None, raw size and file offset are zero | Read and write |
 
-The [description](../include/private/program.h) gives a file offset,
+The [description](../../microkernel/include/public/md/microkernel/image.h) gives a file offset,
 initialized length, RVA, virtual extent and permissions for each section.
 Start with cleared pages. Copy only initialized bytes. This keeps file
 padding private and leaves zeros in the unused part of each exposed page.
@@ -110,8 +110,8 @@ of headers and a 256 KiB stack declaration.
 
 Entry is on the second code page at RVA `0x2000`. The arena costs
 4,096 frames and zero file bytes. Together with four other section
-pages, 64 stack pages and one launch record, that would require 4,165
-user frames before any new page tables.
+pages, 64 stack pages and one launch record, the image needs 4,165
+user frames. The x64 mapper charges nine more frames for leaf tables.
 
 Try this in a fresh `make run` session.
 
@@ -121,11 +121,13 @@ create LAYOUT 8K
 run LAYOUT
 ```
 
-Expect `RUN refused Program needs multi-page execution`. The current
-[launch path](../run/lifecycle.c) stops before pinning the image or
-reserving any streams. [Mapping](https://github.com/Mega-DOS/Core/issues/68)
-and [launch integration](https://github.com/Mega-DOS/Core/issues/70)
-are separate steps.
+Expect `Running` and `User CS 33  exit 42`. Check `status` before and
+after the command on a fresh boot. The free count returns to its
+original value and peak ownership reaches 4,174 frames. The [launch
+path](../run/lifecycle.c) pins the image while Process copies the
+initialized bytes through a single scratch page. The [x64 mapper](../../hal/docs/user.md#map-a-larger-image)
+keeps the record, guard and stack above the last section. A failed
+first launch unpins the image and gives the streams back unchanged.
 
 ### Run a small image
 
@@ -134,8 +136,8 @@ buffer. It returns no pointer into that buffer and sets the section count
 to zero on failure. The single command loop prevents mutation through
 validation and copying. Keep that exclusion if commands become concurrent.
 
-Today `run` stages only a single `.text` of at most one page with a
-one-page stack. Process copies the initialized bytes into a cleared
+For a single `.text` of at most one page with a one-page stack,
+`run` keeps the smaller fixed layout. Process copies the initialized bytes into a cleared
 private page. The HAL maps it RX at `0x40001000`. Process supplies
 `RDI = MDLP` and the record length in RSI (48 bytes plus 16 per supplied
 stream, up to 96). The initial stack top is `0x40006000`. Each uploaded

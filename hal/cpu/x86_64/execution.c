@@ -9,20 +9,32 @@
 #include "cpu/x86_64/diagnostics.h"
 #include "driver_image.h"
 
+static struct user_layout bounds;
+
 void cpu_clear(void) {
+    bounds.text_end = 0;
     volatile uint8_t *bytes = (volatile uint8_t *)&user_cpu;
     for (size_t i = 0; i < sizeof user_cpu; ++i) bytes[i] = 0;
 }
 
-void cpu_prepare(unsigned entry, uint32_t record_bytes) {
+void cpu_prepare_layout(const struct user_layout *p, uint32_t record_bytes) {
     cpu_clear();
+    bounds = *p;
     user_cpu.cs = USER_CS;
     user_cpu.ss = USER_SS;
-    user_cpu.rip = USER_TEXT + entry;
-    user_cpu.rsp = USER_TOP;
+    user_cpu.rip = p->entry;
+    user_cpu.rsp = p->top;
     user_cpu.flags = 0x202; // Fixed bit 1, IF on and no I/O privilege.
-    user_cpu.rdi = USER_RECORD;
+    user_cpu.rdi = p->record;
     user_cpu.rsi = record_bytes;
+}
+
+void cpu_prepare(unsigned entry, uint32_t record_bytes, size_t code_bytes) {
+    const struct user_layout fixed = {
+        .text = USER_TEXT, .text_end = USER_TEXT + code_bytes, .entry = USER_TEXT + entry,
+        .record = USER_RECORD, .stack = USER_STACK, .top = USER_TOP
+    };
+    cpu_prepare_layout(&fixed, record_bytes);
 }
 
 struct cpu_event cpu_step(void) {
@@ -62,23 +74,8 @@ void cpu_answer(uint64_t status, uint64_t transferred, uint64_t bytes) {
     if (operation == RAW_READ) user_cpu.rdx = bytes;
 }
 
-static bool user_selector(uint16_t selector) {
-    // These are the only GDT slots a user can load into DS/ES/FS/GS.
-    // The low two bits are the requested privilege level. Never allow
-    // an LDT selector or a system descriptor into the kernel restore.
-    unsigned slot = selector & ~3u;
-    return !slot || slot == (USER_SS & ~3u) || slot == (USER_CS & ~3u);
-}
-
 bool cpu_safe(void) {
-    // A user can move RSP anywhere. Do not feed an untrusted stack or
-    // control frame to IRETQ in ring zero. Require IF, forbid NT and IOPL.
-    return user_cpu.cs == USER_CS && user_cpu.ss == USER_SS
-        && user_selector(user_cpu.ds) && user_selector(user_cpu.es)
-        && user_selector(user_cpu.fs) && user_selector(user_cpu.gs)
-        && user_cpu.rip >= USER_TEXT && user_cpu.rip < USER_TEXT + PAGE
-        && user_cpu.rsp >= USER_STACK && user_cpu.rsp <= USER_TOP
-        && (user_cpu.flags & 0x7200) == 0x200;
+    return x64_can_return(&bounds, &user_cpu);
 }
 
 void cpu_snapshot(struct cpu_diagnostics *copy) {

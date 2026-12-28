@@ -1,4 +1,4 @@
-"""test/q35/execution/check_program_image.py  | Check bounded program-image refusal at `run`.
+"""test/q35/execution/check_program_image.py  | Check bounded program images at `run`.
 
 The public seam is a completed uploaded monitor buffer named by the `run` command.
 QMP independently observes user privileges, mappings and the launch record.
@@ -20,6 +20,7 @@ def check_program_image(port):
         raise RuntimeError(f"Malformed image was not refused by the loader: {result!r}")
     print(result.rstrip())
     from tools.build.program import EXIT, executable, sample_image
+    from test.q35.execution.check_stack import frames
     from test.q35.startup.check_guest import require
     from struct import pack_into, unpack_from
     pe, = unpack_from("<I", executable(EXIT), 60)
@@ -48,24 +49,24 @@ def check_program_image(port):
     require(port.line(b"run BADIMAGE - OUTCPU LOGCPU") == b"RUN refused Unsupported PE machine\r\n*",
             "Wrong machine reached RUN")
     require(port.line(b"buffers") == before, "Wrong machine changed reservations")
-    # A valid multi-page image passes validation but cannot be truncated
-    # to the single page the current mapper can run. No pin or stack yet.
-    def frames():
-        return next(line for line in port.line(b"status").splitlines()
-                    if line.startswith(b"Frames before "))
-
-    require(port.line(b"create LAYOUT 8K") == b"OK\r\n*", "Create sample")
-    upload(port, "LAYOUT", sample_image())
-    before = port.line(b"buffers"), frames()
-    require(port.line(b"run LAYOUT - OUTCPU LOGCPU")
-            == b"RUN refused Program needs multi-page execution\r\n*", "Layout reached RUN")
-    require((port.line(b"buffers"), frames()) == before, "Layout changed grants or frames")
-    check_bytes(port, "LAYOUT", sample_image())
-    require(port.line(b"drop LAYOUT") == b"OK\r\n*", "Sample remained pinned")
-    print("LAYOUT four sections validated, single-page RUN refused, buffers and frames intact")
     for name in (b"OUTCPU", b"LOGCPU"):
         require(port.line(b"drop " + name) == b"OK\r\n*", "Destination remained pinned")
     print("Arm machine rejected with both destinations intact")
+
+    # Enter on the second code page. The 16 MiB arena, four other
+    # section pages, 64 stack pages and MDLP span nine leaf tables.
+    require(port.line(b"create LAYOUT 8K") == b"OK\r\n*", "Create sample")
+    upload(port, "LAYOUT", sample_image())
+    before, initial = port.line(b"buffers"), frames(port)
+    result = port.line(b"run LAYOUT")
+    require(result == b"Running\r\nUser CS 33  exit 42\r\n*", f"Bad layout exit: {result!r}")
+    after = frames(port)
+    expected = initial._replace(peak=max(initial.peak, 4165 + 9))
+    require(port.line(b"buffers") == before and after == expected,
+            f"Layout changed reservations or leaked frames: {initial} -> {after}")
+    check_bytes(port, "LAYOUT", sample_image())
+    require(port.line(b"drop LAYOUT") == b"OK\r\n*", "Sample remained pinned")
+    print("LAYOUT second code page exited 42, image and free balance intact")
 
     # Keep the file extents consistent while extending the in-memory
     # header into the first page of executable code (RVA 0x1000).

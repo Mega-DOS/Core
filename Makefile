@@ -147,6 +147,8 @@ test-console:
 	.build/test-uart-io
 
 test-cpu:
+	$(HOST_CC) hal/test/cpu/x86_64/test_layout.c hal/cpu/x86_64/layout.c -o .build/test-layout
+	.build/test-layout
 	$(HOST_CC) hal/test/cpu/x86_64/test_capabilities.c -o .build/test-capabilities
 	.build/test-capabilities
 

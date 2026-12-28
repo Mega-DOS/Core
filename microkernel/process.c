@@ -1,17 +1,20 @@
 // microkernel/process.c  |  Give one unprivileged program a private lifetime.
 //
-// The image retains the code and launch pages. Uploaded programs
-// borrow one physical stack frame through their last use. Process acts
-// on CPU events without decoding a saved frame. See docs/frames.md.
+// Keep one resident working set across CPU turns and suspension.
+// The small profile still borrows only a stack. Process consumes CPU
+// events without decoding a saved frame. See docs/frames.md.
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 
 #include <md/microkernel/process.h>
 #include <md/monitor/stage0_streams.h>
 #include "frame_pool.h"
+#include <md/hal/console.h>
 
 static unsigned process_ticks;
 static bool stopped;
+static uint64_t resident;
+static struct user_layout layout;
 alignas(PAGE) static uint8_t stack[PAGE];
 // The driver report is consumed immediately after a successful return.
 // A new Process launch clears it before any new data can be published.
@@ -142,10 +145,10 @@ static void stream_call(const struct cpu_call *call) {
     cpu_answer(status, done, bytes);
 }
 
-static void prepare(unsigned entry, uint32_t length) {
+static void prepare(unsigned entry, uint32_t length, size_t code_bytes) {
     clear(&report, sizeof report);
     process_ticks = 0;
-    cpu_prepare(entry, length);
+    cpu_prepare(entry, length, code_bytes);
 }
 
 static bool can_resume(const struct machine *state) {
@@ -180,6 +183,7 @@ static void reclaim(void) {
     output = diagnostics = (struct writer){};
     // Even a bare `run` can read all 4096 mapped bytes, including padding.
     clear(record.stream, sizeof record.stream);
+    record.minimum = record.maximum = 3 * PAGE;
     record.grants = 0;
     record.length = record.header;
     clear(user_code, PAGE);
@@ -187,6 +191,10 @@ static void reclaim(void) {
     if (!released) clear(stack, PAGE);
     cpu_clear();
     if (released) stack_release(released);
+    if (resident) {
+        if (!working_release(resident)) stop("resident release");
+        resident = 0;
+    }
     process_ticks = 0;
 }
 
@@ -215,9 +223,25 @@ static struct process_result complete(const struct machine *state, const struct 
 // Only uploaded `run` owns a buffer pin and can be suspended for `cont`.
 // Built-in tests are bounded and return a terminal result to the prompt.
 enum run_kind { UPLOADED, BUILTIN, TIMER_TEST };
+static void retire_mapping(void) {
+    // Drop the hold only after CR3 and the detached leaves have retired.
+    if (resident && !working_retire(resident, WORKING_CPU)) stop("resident mapping");
+}
+
 static struct process_result execute(const struct machine *state, enum run_kind kind) {
-    uintptr_t stack_address = kind == UPLOADED ? stack_frame() : (uintptr_t)stack;
-    user_map(state, &record, stack_address);
+    if (resident) {
+        if (!working_hold(resident, WORKING_CPU)) stop("resident hold");
+        if (!user_map_resident(state, &layout, resident)) {
+            retire_mapping();
+            // A refused resume still owns its backing and saved context.
+            if (!stopped) reclaim();
+            return (struct process_result){.outcome = REFUSED};
+        }
+    } else {
+        uintptr_t address = kind == UPLOADED ? stack_frame() : (uintptr_t)stack;
+        user_map(state, &record, address);
+    }
+    stopped = false;
     uint64_t last = 0;
     struct cpu_event event;
     for (;;) {
@@ -237,19 +261,25 @@ static struct process_result execute(const struct machine *state, enum run_kind 
             // the monitor would immediately print a second prompt.
             if (!process_break() && cpu_safe()) continue;
             user_unmap();
+            retire_mapping();
             stopped = true;
             return observation(state, SUSPENDED);
         }
     }
     user_unmap();
+    retire_mapping();
     return complete(state, &event);
+}
+
+static bool distinct(struct program_streams streams) {
+    return (!streams.input || (streams.input != streams.output && streams.input != streams.diagnostics))
+        && (!streams.diagnostics || streams.output != streams.diagnostics);
 }
 
 struct process_result process_run(const struct machine *state, const uint8_t *code,
                                   size_t length, unsigned entry, struct program_streams streams) {
     if (stopped || !user_ready(state) || !code || !length || length > PAGE || entry >= length
-        || (streams.input && (streams.input == streams.output || streams.input == streams.diagnostics))
-        || (streams.diagnostics && streams.output == streams.diagnostics))
+        || !distinct(streams))
         return (struct process_result){.outcome = REFUSED};
     if (!stack_acquire()) return (struct process_result){.outcome = REFUSED};
     // Only a validated image reaches this point. The Monitor's staging
@@ -258,20 +288,105 @@ struct process_result process_run(const struct machine *state, const uint8_t *co
     volatile uint8_t *page = user_code;
     for (size_t i = 0; i < length; ++i) page[i] = code[i];
     bind_streams(streams);
-    prepare(entry, record.length);
+    prepare(entry, record.length, length);
+    return execute(state, UPLOADED);
+}
+
+// Collapse the validated sections into contiguous permission ranges.
+// Recheck page ownership and ordering at this boundary. File offsets
+// remain here. The CPU only receives the resulting virtual bounds.
+static bool describe(const struct program_image *image, struct working_pages *pages) {
+    if (!image || !image->count || image->count > PROGRAM_SECTIONS
+        || image->stack_bytes > RAM_BYTES || !image->stack_bytes || image->stack_bytes % PAGE
+        || image->base > UINTPTR_MAX - UINT32_MAX - 2 * PAGE - RAM_BYTES) return false;
+    const struct program_section *code = image->sections;
+    layout.text = image->base + code->rva;
+    layout.entry = image->base + image->entry_rva;
+    layout.record = image->base + image->image_bytes;
+    layout.stack = layout.record + 2 * PAGE;
+    layout.top = layout.stack + image->stack_bytes;
+    layout.writable = layout.record;
+    uintptr_t address = layout.text;
+    for (unsigned i = 0; i < image->count; ++i) {
+        const struct program_section *s = &image->sections[i];
+        if (!s->extent || s->initialized > s->extent || s->file_offset > UINT32_MAX - s->initialized
+            || address != image->base + s->rva || address > layout.record
+            || s->extent > layout.record - address) return false;
+        unsigned count = 1 + (s->extent - 1) / PAGE;
+        if (!i) {
+            if (s->access != PROGRAM_RX || s->initialized != s->extent) return false;
+            layout.text_end = address + s->initialized;
+            pages->code = count;
+        } else if (s->access == PROGRAM_R && !pages->writable) {
+            pages->constants += count;
+        } else if (s->access == PROGRAM_RW) {
+            if (!pages->writable) layout.writable = address;
+            pages->writable += count;
+        } else return false;
+        address += (uintptr_t)count * PAGE;
+    }
+    pages->stack = image->stack_bytes / PAGE;
+    pages->tables = cpu_user_tables(&layout);
+    return address == layout.record && pages->tables;
+}
+
+static bool populate(uint64_t source, const struct program_image *image, unsigned stack_pages) {
+    // The small program's private page is idle. Reuse it for one chunk
+    // at a time. Each CPU write closes the temporary supervisor alias.
+    unsigned walk = 0;
+    for (unsigned i = 0; i < image->count; ++i) {
+        const struct program_section *s = &image->sections[i];
+        for (size_t offset = 0; offset < s->extent; offset += PAGE) {
+            uintptr_t frame = working_next(resident, &walk);
+            if (!frame) return false;
+            if (offset >= s->initialized) continue;
+            size_t n = s->initialized - offset;
+            if (n > PAGE) n = PAGE;
+            for (size_t j = 0; j < n; ++j)
+                if (!stage0_stream_read(source, s->file_offset + offset + j, &user_code[j])) return false;
+            cpu_write_frame(frame, user_code, n);
+        }
+    }
+    clear(user_code, PAGE);
+    for (unsigned i = 0; i < stack_pages; ++i)
+        if (!working_next(resident, &walk)) return false;
+    uintptr_t frame = working_next(resident, &walk);
+    if (!frame) return false;
+    cpu_write_frame(frame, &record, record.length);
+    return true;
+}
+
+struct process_result process_run_image(const struct machine *state, uint64_t source,
+                                        const struct program_image *image, struct program_streams streams) {
+    struct working_pages pages = {};
+    if (stopped || !source || !user_ready(state) || !distinct(streams)
+        || source == streams.input || source == streams.output || source == streams.diagnostics
+        || !describe(image, &pages)) return (struct process_result){.outcome = REFUSED};
+    resident = working_reserve(pages);
+    if (!resident) return (struct process_result){.outcome = REFUSED};
+    bind_streams(streams);
+    // The guard is absent and the kernel pays separately for page tables.
+    record.minimum = record.maximum =
+        (1ULL + pages.code + pages.constants + pages.writable + pages.stack) * PAGE;
+    if (!populate(source, image, pages.stack)) {
+        reclaim();
+        return (struct process_result){.outcome = REFUSED};
+    }
+    clear(&report, sizeof report);
+    process_ticks = 0;
+    cpu_prepare_layout(&layout, record.length);
     return execute(state, UPLOADED);
 }
 
 struct process_result process_continue(const struct machine *state) {
     if (!can_resume(state))
         return (struct process_result){.outcome = REFUSED};
-    stopped = false;
     return execute(state, UPLOADED);
 }
 
 struct process_result process_test(const struct machine *state, enum fixture test, uintptr_t scratch) {
     if (stopped || !user_ready(state)) return (struct process_result){.outcome = REFUSED};
-    prepare(0, record.length);
+    prepare(0, record.length, PAGE);
     cpu_fixture(test, scratch);
     return execute(state, test == SPINNER ? TIMER_TEST : BUILTIN);
 }
@@ -282,7 +397,7 @@ struct process_result process_driver(const struct machine *state, enum nvme_oper
     if (stopped || !user_ready(state)) return (struct process_result){.outcome = REFUSED};
     bool io = mode == NVME_READ_BLOCK;
     const struct launch *launch = io ? &read_record : &admin_record;
-    prepare(cpu_stage_driver(), launch->length);
+    prepare(cpu_stage_driver(), launch->length, PAGE);
     report.value.mode = mode;
     report.value.nsid = driver_namespace(state);
     report.value.lba = lba;

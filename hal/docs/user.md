@@ -23,7 +23,8 @@ at 1 GiB. The following pages belong to the test. All are 4 KiB.
 | `40004000` | None | Unmapped guard |
 | `40005000` | Read and write | Stack growing down from `40006000` |
 
-These virtual addresses and the guard stay fixed. For an uploaded program,
+These addresses stay fixed for a single code page and one stack page.
+For a small upload,
 the physical frame behind the stack page comes from the reclaimed Q35 frame
 pool described in the [inventory guide](../../microkernel/docs/frames.md).
 The driver and built-in fixtures keep their statically backed stacks. The HAL
@@ -35,6 +36,58 @@ transition stack lives in the image with its own guard. The TSS holds
 its top at byte offset 4. The kernel refuses to proceed without NX, write
 protection and the earlier [DMA check](dma.md). It disables fast system
 calls and floating-point use. This is an integer-only prototype.
+
+## Map a larger image
+
+[Process](../../microkernel/process.c) starts with the [validated sections](../../microkernel/include/public/md/microkernel/image.h).
+It gives the [CPU port](../cpu/x86_64/layout.c) the virtual bounds for
+code, writable storage, the launch record and the usable stack. Each
+leaf table covers 512 pages, or 2 MiB. Process reserves one extra frame
+per table along with the user pages. Only physical backing can scatter.
+The program sees its linked addresses.
+
+Follow [PAGES](../../test/guest/x86_64/multipage.py) through `make native`.
+The first page of the 1 GiB branch stays absent. The entry point is
+`40002000`, on the second code page. Addresses below are hexadecimal.
+
+| First address | Pages | Access | Contents |
+| --- | ---: | --- | --- |
+| `40001000` | 2 | RX | Code |
+| `40003000` | 1 | R | Constant |
+| `40004000` | 1 | RW | Initialized data |
+| `40005000` | 1,536 | RW | Cleared arena |
+| `40605000` | 1 | R | MDLP |
+| `40606000` | 1 | None | Lower guard, no backing |
+| `40607000` | 3 | RW | Stack, empty at `4060A000` |
+
+The 1,544 user pages and four leaf tables cost 1,548 frames. Process
+copies initialized bytes from the pinned file one page at a time.
+Each write uses a supervisor-only, non-executable window. The CPU
+restores and invalidates that window before any user entry. The idle
+leaf from the small layout holds one table under construction. The
+CPU copies it out and links each completed table into a detached
+directory. A failed build removes every new link before returning.
+Only the complete branch can become active through CR3.
+
+PAGES writes eight bytes across `40200000`. The NVMe driver uses
+that address for its controller in a separate run. The [QMP test](../../test/q35/execution/check_multipage.py)
+walks the live root to check that the store reached private RAM.
+It also compares every exposed byte, checks the stream write of
+`ok` and observes timer progress with RSP at `40608FF0`.
+
+For BREAK, exit or a fault, [switch back to the kernel root](adr/0001-untagged-translations.md)
+before unlinking and clearing the leaf tables. Only then can Process
+drop the CPU hold. BREAK keeps all frames, so `cont` can rebuild the
+same translations even with no free memory. The port checks saved RIP
+against initialized code, RSP against the usable stack including the
+empty top, and the selectors and flags before restoring the frame.
+A refused continuation preserves the stopped state for `abort`.
+
+The [host tests](../test/cpu/x86_64/test_layout.c) separately cover
+overlap, interrupted construction and return bounds. The Q35 check
+reads the retired tables and forces clean reuse of the same frames.
+It also checks writes to protected pages, a guard fault, execution
+from writable data and a disabled SIMD instruction.
 
 ## Read the stack from the bottom up
 

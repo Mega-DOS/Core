@@ -24,3 +24,10 @@ static_assert(offsetof(struct cpu_frame, ds) == 176 && offsetof(struct cpu_frame
 extern struct cpu_frame user_cpu;
 void user_enter(void);
 void user_slice(void);
+
+// Build only while detached. Scratch is the idle fixed mapping's leaf.
+// Retire under the original kernel root before returning any frames.
+bool x64_build_user(const struct user_layout *p, uint64_t launch,
+                    uint64_t *directory, uint64_t *scratch);
+void x64_remove_user(uint64_t *directory);
+bool x64_can_return(const struct user_layout *p, const struct cpu_frame *frame);

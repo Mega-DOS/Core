@@ -44,6 +44,9 @@ EFI_OWNERS = {"hal": "hal", "microkernel": "microkernel", "monitor": "monitor",
 # Stage 0 crosses these internal HAL boundaries. Each CPU supplies its
 # own enter stub, so these names are scoped to the selected port.
 HAL_IMPORTS = {
+    ("hal/cpu/x86_64/protection.c", "hal/cpu/x86_64/layout.c"): "x64_build_user x64_remove_user",
+    ("hal/cpu/x86_64/execution.c", "hal/cpu/x86_64/layout.c"): "x64_can_return",
+    ("hal/cpu/x86_64/layout.c", "hal/cpu/x86_64/protection.c"): "cpu_prepare_frame cpu_write_frame",
     ("hal/board/q35/console/keyboard.c", "hal/input/keys.c"): "decode_key",
     ("hal/board/q35/devices.c", "hal/cpu/x86_64/cpu.c"): "cpu_addressable cpu_apic_id cpu_physical_bits",
     ("hal/board/q35/devices.c", "hal/firmware/uefi/route.c"): "q35_boot_route",
@@ -73,6 +76,8 @@ HAL_IMPORTS = {
 # Keep the Stage 0 stream adapter here rather than granting the microkernel
 # direct access to Monitor buffer naming, lifetime or export operations.
 EFI_IMPORTS = {
+    ("hal/cpu/x86_64/layout.c", "microkernel/frames.c"): "working_next",
+    ("microkernel/process.c", "hal/cpu/x86_64/layout.c"): "cpu_user_tables",
     ("hal/firmware/uefi/loader.c", "executive/lib/display/font.c"): "stage0_font",
     ("hal/board/q35/discovery.c", "microkernel/memory.c"): "memory_account frame_inventory",
     ("hal/board/q35/evidence.c", "monitor/monitor.c"): "text",
@@ -84,11 +89,11 @@ EFI_IMPORTS = {
     ("microkernel/memory.c", "hal/firmware/uefi/map.c"): "map_count map_extent",
     ("microkernel/frames.c", "hal/cpu/x86_64/protection.c"): "cpu_prepare_frame",
     ("microkernel/frames.c", "hal/board/q35/console/serial.c"): "stop",
-    ("microkernel/process.c", "hal/cpu/x86_64/protection.c"): "driver_bind driver_unbind user_code user_map user_ready user_unmap",
+    ("microkernel/process.c", "hal/cpu/x86_64/protection.c"): "driver_bind driver_unbind user_code user_map user_ready user_unmap user_map_resident cpu_write_frame",
     ("microkernel/process.c", "hal/board/q35/devices.c"): "driver_namespace",
-    ("microkernel/process.c", "hal/board/q35/console/serial.c"): "process_break",
+    ("microkernel/process.c", "hal/board/q35/console/serial.c"): "process_break stop",
     ("microkernel/process.c", "hal/cpu/x86_64/execution.c"): "cpu_answer cpu_clear cpu_finish_timer cpu_fixture cpu_prepare "
-                                                         "cpu_safe cpu_snapshot cpu_stage_driver cpu_step cpu_timer_progress",
+                                                         "cpu_prepare_layout cpu_safe cpu_snapshot cpu_stage_driver cpu_step cpu_timer_progress",
     ("microkernel/process.c", "monitor/buffers/buffers.c"): "stage0_stream_append stage0_stream_read",
     ("microkernel/start.c", "hal/board/q35/dma/nvme_probe.c"): "prove_dma",
     ("microkernel/start.c", "hal/cpu/x86_64/protection.c"): "install_exceptions protect_image retired_frames",
@@ -108,7 +113,7 @@ EFI_IMPORTS = {
     ("monitor/monitor.c", "microkernel/frames.c"): "frame_status frame_pressure",
     ("monitor/run/lifecycle.c", "hal/board/q35/console/serial.c"): "stop",
     ("monitor/run/lifecycle.c", "hal/cpu/x86_64/presentation.c"): "cpu_result",
-    ("monitor/run/lifecycle.c", "microkernel/process.c"): "process_abort process_continue process_run process_snapshot",
+    ("monitor/run/lifecycle.c", "microkernel/process.c"): "process_abort process_continue process_run process_run_image process_snapshot",
     ("monitor/storage/checks.c", "hal/board/q35/evidence.c"): "board_disk_controller board_disk_requester",
     ("monitor/storage/checks.c", "hal/cpu/x86_64/presentation.c"): "cpu_print_driver_result",
     ("monitor/storage/checks.c", "microkernel/process.c"): "process_driver",

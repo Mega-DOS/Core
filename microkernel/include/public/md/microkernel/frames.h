@@ -27,6 +27,11 @@ bool frame_inventory(const struct handoff *boot, uint64_t record_address,
                      const struct span *holds, size_t hold_count,
                      struct frame_inventory *out);
 
+// A kernel-owned launch can lend its ordered backing to the CPU mapper.
+// Start at cursor zero. Frames are distinct, in ascending physical order.
+// Zero means no more backing or an expired launch. No ownership changes.
+uintptr_t working_next(uint64_t launch, unsigned *cursor);
+
 struct frame_counts {
     unsigned before, released, free, owned, peak;
     uintptr_t stack;

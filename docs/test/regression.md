@@ -101,11 +101,17 @@ including malformed declarations and the last stack page that fits.
 The [working set tests](../../microkernel/test/test_working_set.c) use
 a separate synthetic layout with [known charges](../../microkernel/docs/frames.md#check-the-charges).
 
-On Q35, [native execution](../../test/q35/execution/check_program_image.py)
-uploads LAYOUT with two empty destinations. It checks the specific
-refusal, the buffer list, frame counts and all uploaded bytes, then
-drops the image. The existing stack tests exercise the shared reservation
-path with a real one-page stack. Larger launches still need a mapper.
+Run `make test-cpu` for [detached table construction](../../hal/test/cpu/x86_64/test_layout.c),
+including a missing final leaf, an occupied driver slot and boundaries
+for resuming a saved context. Then run `make native`. Under
+`scenarios/native-execution/`, compare `com1.bin` with `qmp.jsonl`.
+The [PAGES check](../../test/q35/execution/check_multipage.py) walks
+the live root, compares every mapped user byte and observes retirement
+after BREAK. See [the worked layout](../../hal/docs/user.md#map-a-larger-image).
+The [LAYOUT check](../../test/q35/execution/check_program_image.py)
+enters the second code page, expects exit 42, compares the exported
+file and checks that the free balance returns. The separate serial
+and VGA stack tests still force one-page reuse under pressure.
 
 ## How to check program diagnostics
 
