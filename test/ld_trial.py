@@ -14,7 +14,7 @@ import subprocess
 import tempfile
 import time
 
-from test import coff_reader, ld_sections
+from test import coff_reader, ld_sections, read_sections
 from test.compiler import COPY_AS, COPY_CC, COPY_LD, artifact
 from test.q35.execution.check_ld_trial import observe
 from test.regression import PAIRS, REPORTS, save, verify_pair
@@ -63,12 +63,29 @@ def constant(ir):
     return int(match[1])
 
 
-def prepare(build, tinycc, folder, record, *, readers=False, sections=False):
+def parser_reference(clang, folder, source):
+    """Execute the same caller on a little-endian LP64 host.
+
+    The mutable table and loops prevent constant folding. Keep the target
+    IR separately and check the Clang-built LD itself inside Q35 as well.
+    Only run trusted, digest-checked extracts with the two fixed fixtures.
+    """
+    main = (b"\nstatic_assert(sizeof(unsigned)==4 && sizeof(long)==8 && sizeof(void *)==8);\n"
+            b"static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__);\n"
+            b"int main(void) { return program_main() == 0 ? 0 : 1; }\n")
+    output = folder / "reference"
+    subprocess.run([clang, "-std=c23", "-O2", "-x", "c", "-", "-o", output],
+                   input=source + main, timeout=30, check=True)
+    result = subprocess.run([output], timeout=10, check=True)
+    return result.returncode
+
+
+def prepare(build, tinycc, folder, record, *, trial=None):
     revision, digest, pins = BUILDCHAIN, ADAPTER, TOOLS
-    if sections:
-        revision, digest, pins = ld_sections.BUILDCHAIN, ld_sections.ADAPTER, ld_sections.TOOLS
-    elif readers:
-        revision, digest, pins = coff_reader.BUILDCHAIN, coff_reader.ADAPTER, coff_reader.TOOLS
+    if trial:
+        revision, digest, pins = trial.BUILDCHAIN, trial.ADAPTER, trial.TOOLS
+    parse = trial is read_sections
+    sections = trial is ld_sections
     adapter = build / ".build/ld-trial/md-tcc"
     if sha256(adapter.read_bytes()).hexdigest() != digest:
         raise ValueError("Unexpected host TinyCC adapter")
@@ -97,14 +114,21 @@ def prepare(build, tinycc, folder, record, *, readers=False, sections=False):
     inputs = []
     ld = (build / "experiments/ld/ld.c").read_bytes()
     cases = list(examples(ld))
-    if readers or sections:
-        cases.extend(coff_reader.examples(ld))
-    if sections:
+    if trial:
+        for example in coff_reader.examples(ld):
+            if parse and example[0] == "sections":
+                cases.extend(read_sections.examples(example[1]))
+            else:
+                cases.append(example)
+    if sections or parse:
         cases.extend(ld_sections.examples(ld))
         # -Os keeps a loop for the seven-byte prefix. Use the same -O2
         # reference for every new comparison so the IR has one constant.
         record["section_flags"] = cpu.compiler() + cpu.flags() + ["-O2", "-iquote", str(headers), "-S"]
         record["tinycc_defines"] = {"bool": "_Bool", "true": "1", "false": "0"}
+    if parse:
+        record["tinycc_defines"]["nullptr"] = "((void *)0)"
+        record["parser_reference"] = "Clang -std=c23 -O2 on LP64 host and Clang-built LD on Q35"
     for case, source, expected in cases:
         here = folder / case
         here.mkdir()
@@ -142,7 +166,11 @@ def prepare(build, tinycc, folder, record, *, readers=False, sections=False):
                 raise ValueError(f"Unexpected TinyCC result for {case}: {result.stderr!r}")
         else:
             # The monitor prints the entire register as an unsigned word.
-            row["clang_value"] = constant(ref.stdout) % (1 << 64)
+            if parse and case in read_sections.VECTORS:
+                row["clang_value"] = parser_reference(clang[0], here, source)
+                row["parser_diagnostic"] = read_sections.VECTORS[case][1]
+            else:
+                row["clang_value"] = constant(ref.stdout) % (1 << 64)
             if row["clang_value"] != expected:
                 raise ValueError(f"Clang disagrees for {case}")
             result.check_returncode()
@@ -150,6 +178,8 @@ def prepare(build, tinycc, folder, record, *, readers=False, sections=False):
                 coff_reader.check_calls(case, result.stdout)
             elif case in ld_sections.VECTORS:
                 ld_sections.check_calls(result.stdout)
+            elif parse and case in read_sections.VECTORS:
+                read_sections.check_calls(case, result.stdout)
             elif b" call align\n" not in result.stdout or b".globl align" in result.stdout:
                 raise ValueError("Expected a call to a local function")
             (here / "tinycc.s").write_bytes(result.stdout)
@@ -162,23 +192,27 @@ def main():
     parser.add_argument("--buildchain", type=Path, required=True)
     parser.add_argument("--tinycc", type=Path, required=True)
     trial = parser.add_mutually_exclusive_group()
-    trial.add_argument("--coff-reader", action="store_true", help="run the original COFF reader trial")
-    trial.add_argument("--sections", action="store_true", help="run alignment, readers and section comparisons")
+    trial.add_argument("--coff-reader", dest="trial", action="store_const", const=coff_reader,
+                       help="run the original COFF reader trial")
+    trial.add_argument("--sections", dest="trial", action="store_const", const=ld_sections,
+                       help="run alignment, readers and section comparisons")
+    trial.add_argument("--read-sections", dest="trial", action="store_const", const=read_sections,
+                       help="include LD's complete section parser")
     parser.add_argument("--evidence-root", type=Path, default=REPORTS)
     args = parser.parse_args()
     args.evidence_root.mkdir(parents=True, exist_ok=True)
     folder = Path(tempfile.mkdtemp(prefix="ld-trial-", dir=args.evidence_root)).resolve()
     print("LD trial", folder, flush=True)
-    suite = "LD alignment and COFF readers" if args.coff_reader else "LD alignment extract"
-    if args.sections:
-        suite = "LD alignment, COFF readers and section comparisons"
+    suite = {None: "LD alignment extract", coff_reader: "LD alignment and COFF readers",
+             ld_sections: "LD alignment, COFF readers and section comparisons",
+             read_sections: "LD alignment, COFF readers, names and read_sections"}[args.trial]
     record = dict(suite=suite, full_linker_rebuilt=False)
     if (ROOT / ".git").exists():
         record["core"] = subprocess.check_output(["git", "-C", ROOT, "rev-parse", "HEAD"], text=True).strip()
         record["dirty"] = bool(subprocess.check_output(["git", "-C", ROOT, "status", "--porcelain"]))
     try:
         images, inputs = prepare(args.buildchain.resolve(), args.tinycc.resolve(),
-                                 folder, record, readers=args.coff_reader, sections=args.sections)
+                                 folder, record, trial=args.trial)
         monitor = (ROOT / ".build/monitor.efi").read_bytes()
         check_efi(monitor, CPUS["x86_64"], "monitor")
         record["monitor_sha256"] = sha256(monitor).hexdigest()

@@ -8,7 +8,7 @@ Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 from hashlib import sha256
 from time import monotonic
 
-from test import coff_reader, ld_sections
+from test import coff_reader, ld_sections, read_sections
 from test.q35.execution.check_compiler import ERROR, OK, elapsed, get, put
 from test.q35.execution.check_native_copy import check_abi
 from test.q35.execution.check_stack import frames
@@ -43,7 +43,7 @@ def check_calls(assembly, count):
             and lines.count(b"call align") == count, "Expected calls to a local align")
 
 
-def execute(port, folder, origin, expected, assembly=None, *, calls=1, reader=None, section=None):
+def execute(port, folder, origin, expected, assembly=None, *, calls=1, case=None):
     """Keep the working intermediates inside the guest through the exit trap."""
     folder.mkdir()
     row = dict(origin=origin)
@@ -70,18 +70,19 @@ def execute(port, folder, origin, expected, assembly=None, *, calls=1, reader=No
         if name == "ASM":
             if assembly is not None:
                 require(data == assembly, "Uploaded assembly changed")
-            if reader:
-                row["static_stack_bytes"] = coff_reader.check_calls(reader, data)
-            elif section:
+            if case in coff_reader.VECTORS:
+                row["static_stack_bytes"] = coff_reader.check_calls(case, data)
+            elif case in ld_sections.VECTORS:
                 row["static_stack_bytes"] = ld_sections.check_calls(data)
+            elif case in read_sections.VECTORS:
+                row["static_stack_bytes"] = read_sections.check_calls(case, data)
             elif calls:
                 check_calls(data, calls)
         if name == "OBJ":
             check_abi(data)
-            if reader:
-                coff_reader.check_object(reader, data)
-            if section:
-                ld_sections.check_object(section, data)
+            for trial in (coff_reader, ld_sections, read_sections):
+                if case in trial.VECTORS:
+                    trial.check_object(case, data)
         if name == "RESULT":
             check_program(data, CPUS["x86_64"], filename)
     if assembly is None:
@@ -97,17 +98,36 @@ def coff_control(port, folder):
     """Connect the staged C bytes to real AS output and the seed LD parser."""
     row = execute(port, folder, "assembly", 42, coff_reader.CONTROL, calls=0)
     require((folder / "unit.obj").read_bytes() == coff_reader.OBJECT, "Unexpected control COFF")
-    put(port, "OBJ", coff_reader.DAMAGED)
+    row["damaged"] = reject_object(port, folder, coff_reader.DAMAGED, "section fields", "damaged.obj")
+    return row
+
+
+def reject_object(port, folder, data, diagnostic, filename):
+    """A failed seed link preserves the object and leaves no usable prefix."""
+    put(port, "OBJ", data)
     command(port, "create RESULT 16K")
     command(port, "create LDLOG 512")
-    row["damaged"] = command(port, "run LD OBJ RESULT LDLOG", ERROR)
+    reply = command(port, "run LD OBJ RESULT LDLOG", ERROR)
     require(get(port, "RESULT", folder / "rejected.exe", incomplete=True) == b"",
-            "Seed LD published a damaged image")
-    require(get(port, "LDLOG", folder / "rejected.log") == b"section fields\r\n",
-            "Seed LD missed the reserved bit")
-    require(get(port, "OBJ", folder / "damaged.obj") == coff_reader.DAMAGED, "Changed damaged object")
+            "Seed LD published a rejected image")
+    message = get(port, "LDLOG", folder / "rejected.log")
+    require(message == diagnostic.encode() + b"\r\n", f"Unexpected LD diagnostic {message!r}")
+    require(get(port, "OBJ", folder / filename) == data, "Changed rejected input")
     drop(port, "OBJ RESULT LDLOG")
-    return row
+    return reply
+
+
+def parser_control(port, folder, case):
+    """Exercise the complete Clang-built seed on the very same COFF bytes."""
+    data, diagnostic = read_sections.VECTORS[case]
+    if not diagnostic:
+        source = read_sections.FIXUPS if case == "relocations" else coff_reader.CONTROL
+        row = execute(port, folder, "assembly", 42, source, calls=0)
+        require((folder / "unit.obj").read_bytes() == data, "Changed parser control")
+        return row
+    folder.mkdir()
+    reply = reject_object(port, folder, data, diagnostic, "unit.obj")
+    return dict(reply=reply, diagnostic=diagnostic, output_bytes=0)
 
 
 def observe(port, folder, images, inputs, record):
@@ -125,19 +145,16 @@ def observe(port, folder, images, inputs, record):
             if case == "sections":
                 record["coff_control"] = coff_control(port, folder / "coff-control")
         else:
-            if case in ("round-up", "unaligned", "flags"):
+            if case in ("round-up", "unaligned", "flags", "sections"):
                 row["short"] = rejected(port, here, b"output full", b".tex")
-            if case in ld_sections.VECTORS:
-                checks = dict(section=case)
-            elif case in coff_reader.VECTORS:
-                checks = dict(reader=case)
-            else:
-                checks = dict(calls=2 if case == "nested" else 1)
+            if case in read_sections.VECTORS:
+                row["seed"] = parser_control(port, here / "seed", case)
+            checks = dict(case=case, calls=2 if case == "nested" else 1)
             row["cc"] = execute(port, here / "cc", "guest CC", expected, **checks)
             row["tinycc"] = execute(port, here / "tinycc", "host TinyCC", expected, text, **checks)
-            if case == "unaligned" and record["buildchain"] == ld_sections.BUILDCHAIN:
+            if case == "unaligned" and "section_flags" in record:
                 require(row["cc"]["static_stack_bytes"] <= 112, "Reader stack regression")
-            if case in ("unaligned", "flags"):
+            if case in ("unaligned", "flags", "sections"):
                 row["repeat"] = execute(port, here / "repeat", "guest CC", expected, **checks)
                 for key in ("unit.s", "unit.obj", "unit.exe"):
                     require(row["repeat"][key] == row["cc"][key], f"Retry changed {key}")

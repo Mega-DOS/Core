@@ -101,6 +101,8 @@ The new CC seed occupies 30,208 bytes, up from 20,992. AS occupies
 
 ## Where the full parser stops
 
+The [next comparison](read-sections.md) runs this same parser with newer tools.
+
 The `sections` case keeps the earlier `read_sections` attempt separate
 from the eleven successful comparisons. CC now reaches its
 `static const char *` return declaration. TinyCC reaches `count*40` and

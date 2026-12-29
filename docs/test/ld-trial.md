@@ -168,8 +168,9 @@ The driver verifies its revision and the header used in the
 `LD_TRIAL_ARGS` passes extra options to [the driver](../../test/ld_trial.py).
 Set `LD_TRIAL_ARGS="--evidence-root /path/to/reports"` to change the
 parent directory for [results](#read-the-results). Use `--coff-reader`
-for the [integer readers](coff-reader.md) or `--sections` for the
-[section name comparisons](sections.md). Each needs its own pinned seeds.
+for the [integer readers](coff-reader.md), `--sections` for the
+[section name comparisons](sections.md), or `--read-sections` for the
+[complete parser](read-sections.md). Each needs its own pinned seeds.
 The default results directory is
 `.build/regression/`. Each run gets a new `ld-trial-*` directory.
 Keep the raw reports private. They include local paths and machine details.

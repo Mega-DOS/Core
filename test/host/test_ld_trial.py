@@ -9,7 +9,7 @@ import re
 from struct import pack_into, unpack_from
 import unittest
 
-from test import coff_reader as reader, ld_sections as sections
+from test import coff_reader as reader, ld_sections as sections, read_sections as parser
 from test.q35.execution.check_ld_trial import check_calls
 from test.q35.execution.check_native_copy import check_abi
 from test.compiler import COPY_AS, COPY_CC, COPY_LD
@@ -94,19 +94,71 @@ class LDTrial(unittest.TestCase):
             with self.assertRaises(ValueError):
                 sections.check_calls(bad)
 
-    def test_section_object_checks_storage_and_padding(self):
-        obj = bytearray(220) + reader.OBJECT + sections.TABLE
+    @staticmethod
+    def section_object(data):
+        obj = bytearray(220) + data + sections.TABLE
         pack_into("<HHIIIHH", obj, 0, 0x8664, 5, 0, len(obj), 0, 0, 0)
-        for i, (key, size, raw) in enumerate((("CODE", 0, 0), ("CONST", 256, 220),
-                                              ("DATA", 240, 476), ("ZERO", 56, 0), ("ABI", 0, 0))):
+        for i, (key, size, raw) in enumerate((("CODE", 0, 0), ("CONST", len(data), 220),
+                                              ("DATA", 240, 220+len(data)), ("ZERO", 56, 0), ("ABI", 0, 0))):
             name, flags = sections.ROWS[key]
             pack_into("<8s8xII12xI", obj, 20+i*40, name, size, raw, flags)
+        return obj
+
+    def test_section_object_checks_storage_and_padding(self):
+        obj = self.section_object(reader.OBJECT)
         sections.check_object("match", obj)
         for index in (2, 140+16, 140+20, 220+27, 476+9, 476+12, 476+39, 476+239):
             bad = obj.copy()
             bad[index] ^= 1
             with self.assertRaises(ValueError):
                 sections.check_object("match", bad)
+
+    def test_parser_guide_and_inputs(self):
+        guide = Path(__file__).resolve().parents[2] / "docs/test/read-sections.md"
+        text = guide.read_text()
+        self.assertIn("git -C ../Buildchain-parser switch --detach " + parser.BUILDCHAIN, text)
+        self.assertIn("LD_TRIAL_ARGS=--read-sections", text)
+        self.assertEqual(parser.TOOLS["LD"]["sha256"], TOOLS["LD"]["sha256"])
+        self.assertEqual(len(parser.RELOCATED), 315)
+        check_abi(parser.RELOCATED)
+        self.assertEqual(unpack_from("<I", parser.RELOCATED, 8)[0], 280)
+        self.assertEqual(parser.RELOCATED[260:280], (bytes(8) + b"\1\0") * 2)
+        for case, (data, diagnostic) in parser.VECTORS.items():
+            self.assertIn(f"| `{case}` |", text)
+            if diagnostic:
+                self.assertIn(diagnostic, text)
+                original = parser.CONTROL if len(data) == 256 else parser.RELOCATED
+                self.assertEqual(len(data), len(original))
+                self.assertEqual(sum(a != b for a, b in zip(original, data)), 1)
+                caller = parser.caller(case, diagnostic)
+                self.assertIn(f'"{diagnostic}", {len(diagnostic)+1})'.encode(), caller)
+
+    def test_parser_checks_both_diagnostic_copies(self):
+        data = (reader.DAMAGED + b"truncated sections\0unexpected section\0section fields\0"
+                b"BSS payload\0section extent\0MD0-SYSV-LP64-NR\0ABI marker\0stack size\0"
+                b"relocation extent\0unexpected COFF bytes\0section fields\0")
+        obj = self.section_object(data)
+        parser.check_object("fields", obj)
+        self.assertEqual(obj.count(b"section fields"), 2)
+        with self.assertRaises(ValueError):
+            parser.check_object("fields", obj.replace(b"section fields", b"section fieLds"))
+
+    def test_parser_calls_returns_and_peak(self):
+        frame = b":\n pushq %rbp\n movq %rsp, %rbp\n subq $16, %rsp\n"
+        end = b" leave\n retq\n"
+        asm = (b"equal" + frame + end + b"u16" + frame + end +
+               b"u32" + frame + 2*b" call u16\n" + end +
+               b"u64" + frame + 2*b" call u32\n" + end +
+               b"read_sections" + frame + 2*b" call equal\n" + 2*b" call u16\n" +
+               5*b" call u32\n" + b" call u64\n" + end + end +
+               b".globl program_main\nprogram_main" + frame +
+               b" call u16\n call u32\n call read_sections\n" + end)
+        self.assertEqual(parser.check_calls("sections", asm), 160)
+        for bad in (asm.replace(b"$16", b"$16384", 1), asm.replace(end+end, b" retq\n"+end),
+                    asm.replace(b"call u64", b"call u32"), asm.replace(b"call equal", b"call unknown"),
+                    asm.replace(b"call u16", b"movq %rax, -24(%rbp)\n call u16", 1)):
+            with self.assertRaises(ValueError):
+                parser.check_calls("sections", bad)
 
     def test_reader_object_requires_two_local_rel32_sites(self):
         # A tiny independent object with two LEAs and a local data symbol.

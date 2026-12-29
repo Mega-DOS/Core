@@ -123,6 +123,10 @@ def check_calls(assembly):
 
 
 def check_object(case, obj):
+    check_storage(obj, payload(case))
+
+
+def check_storage(obj, expected_bytes):
     """Validate the full initialized table and the extent of zero-fill."""
     _, count, _, _, _, _, _ = HEADER.unpack_from(obj)
     if count != 5:
@@ -132,7 +136,7 @@ def check_object(case, obj):
         name, flags = ROWS[kind]
         if row[0].rstrip(b"\0") != name or row[9] != flags:
             raise ValueError("Unexpected COFF name or flags")
-    for row, expected in ((rows[1], payload(case)), (rows[2], TABLE)):
+    for row, expected in ((rows[1], expected_bytes), (rows[2], TABLE)):
         if row[7] or obj[row[4]:row[4]+row[3]] != expected:
             raise ValueError("Unexpected section bytes")
     if rows[3][3:8] != (56, 0, 0, 0, 0):
