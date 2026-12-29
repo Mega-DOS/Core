@@ -33,7 +33,9 @@ Both can translate the linker’s alignment function. Q35 runs the results.
 Then [rebuild and replace the complete linker](test/self-host-ld.md) and use
 the rebuilt PE to link and run a second program. Next [rebuild and replace the
 assembler](test/self-host-as.md), use it to rebuild LD and assemble another
-return-29 program, and discard both seed tools.
+return-29 program, and discard both seed tools. Finally [rebuild CC and remove
+all three seeds](test/self-host-cc.md) before the rebuilt trio creates a second
+C program from source.
 
 [Follow the code in execution order](CONTEXT-MAP.md), from the host compiler to a command on COM1.
 The [glossary map](GLOSSARY-MAP.md) lists the terms each component owns.
@@ -91,6 +93,7 @@ private variables copy and disposable disk.
 | [Compare a linker function with Clang](test/ld-trial.md#run-the-trial) | [`make ld-trial`](test/ld-trial.md#ld-trial) with the [external inputs](test/ld-trial.md#prepare-the-inputs) |
 | [Rebuild and replace LD](test/self-host-ld.md#run-the-proof) | `make self-host-ld BUILDCHAIN=../Buildchain` |
 | [Rebuild and replace AS and LD](test/self-host-as.md#run-the-proof) | `make self-host-as BUILDCHAIN=../Buildchain` |
+| [Rebuild and replace CC, AS and LD](test/self-host-cc.md#run-the-proof) | `make self-host-cc BUILDCHAIN=../Buildchain` |
 | [Both OVMF pairs and ArmVirt](tools/qemu.md#check-both-uefi-guests) | `make regression` |
 
 For debugging, start with the [context map](CONTEXT-MAP.md) or compare

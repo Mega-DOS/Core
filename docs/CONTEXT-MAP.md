@@ -26,7 +26,7 @@ describes responsibilities. Follow these links to the current implementation.
 | Drivers | Own device protocols and device-specific request handling in isolated programs. | [`drivers/nvme/nvme.c`](../drivers/nvme/nvme.c) · [driver guide](../drivers/docs/README.md) |
 | Monitor | Stage 0's privileged developer and recovery interface. It can inspect and operate the current machine before user-space services exist. | [`monitor/monitor.c`](../monitor/monitor.c) · [monitor guide](../monitor/docs/README.md) · [serial protocol](../monitor/docs/serial-protocol.md) |
 | Guest fixtures | Exercise the upload and execution path as ordinary user programs. | [COPY example](../test/guest/examples/copy.c) · [guest program notes](test/guest-programs.md) · [recursive arena guest](test/guest-programs.md#build-the-recursive-arena-guest) |
-| Host tools and tests | Build, launch, inspect and verify the guest from the host. | [Q35 runner](../tools/qemu/q35.py) · [combined boot-disk check](../test/host/test_boot_disk.c) · [host tools](tools/README.md) · [regression suites](test/regression.md) · [external compiler](../test/compiler.py) · [translation guide](test/compiler.md) · [guest assembler](test/assembler.md) · [guest linker](test/linker.md) · [self-hosted LD](test/self-host-ld.md) · [LD parser inputs](../test/read_sections.py) · [parser checks](test/read-sections.md) |
+| Host tools and tests | Build, launch, inspect and verify the guest from the host. | [Q35 runner](../tools/qemu/q35.py) · [combined boot-disk check](../test/host/test_boot_disk.c) · [host tools](tools/README.md) · [regression suites](test/regression.md) · [external compiler](../test/compiler.py) · [translation guide](test/compiler.md) · [guest assembler](test/assembler.md) · [guest linker](test/linker.md) · [self-hosted toolset](test/self-host-cc.md) · [LD parser inputs](../test/read_sections.py) · [parser checks](test/read-sections.md) |
 
 ### Module layout
 
@@ -139,6 +139,10 @@ the reference frame budget through a proposed replacement.
   input checks in [the driver](../test/self_host_as.py), then the two rebuilt
   tools, seed removal, second-program execution and assembler retry matrix in
   the [Q35 observer](../test/q35/execution/check_self_host_as.py).
+- [Rebuild and replace CC, AS and LD](test/self-host-cc.md). Follow the final
+  immutable input checks in [the driver](../test/self_host_cc.py), then the
+  seed removal, second C program and failure/retry proof in the
+  [Q35 observer](../test/q35/execution/check_self_host_cc.py).
 - `run copy source dest log` starts with [image validation](../monitor/docs/program.md).
   [Process](../microkernel/docs/README.md#follow-a-process-result) owns grants and
   execution. The [HAL](../hal/docs/user.md) installs mappings and enters
