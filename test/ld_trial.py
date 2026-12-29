@@ -14,6 +14,7 @@ import subprocess
 import tempfile
 import time
 
+from test import coff_reader
 from test.compiler import COPY_AS, COPY_CC, COPY_LD, artifact
 from test.q35.execution.check_ld_trial import observe
 from test.regression import PAIRS, REPORTS, save, verify_pair
@@ -62,37 +63,45 @@ def constant(ir):
     return int(match[1])
 
 
-def prepare(build, tinycc, folder, record):
+def prepare(build, tinycc, folder, record, *, readers=False):
+    revision, digest, pins = BUILDCHAIN, ADAPTER, TOOLS
+    if readers:
+        revision, digest, pins = coff_reader.BUILDCHAIN, coff_reader.ADAPTER, coff_reader.TOOLS
     adapter = build / ".build/ld-trial/md-tcc"
-    if sha256(adapter.read_bytes()).hexdigest() != ADAPTER:
+    if sha256(adapter.read_bytes()).hexdigest() != digest:
         raise ValueError("Unexpected host TinyCC adapter")
-    for repo, revision in [(build, BUILDCHAIN), (tinycc, TINYCC)]:
-        if subprocess.check_output(["git", "-C", repo, "rev-parse", "HEAD"], text=True).strip() != revision:
-            raise ValueError(f"Expected {revision} in {repo}")
+    for repo, expected_revision in [(build, revision), (tinycc, TINYCC)]:
+        head = subprocess.check_output(["git", "-C", repo, "rev-parse", "HEAD"], text=True).strip()
+        if head != expected_revision:
+            raise ValueError(f"Expected {expected_revision} in {repo}")
     headers = ROOT / "test/guest/x86_64"
     record["headers"] = {}
-    for header, digest in [
+    for header, header_digest in [
         (tinycc / "include/stddef.h", "c42eaa62f574527b8d0d64f802b20c27ebeb66feb2c3608e9b9659225ad6ed45"),
         (headers / "streams.h", "4f9583b90e312973c699e9dc5915b6559e6534f331af23e0c520b1241ebc99ac"),
     ]:
-        if sha256(header.read_bytes()).hexdigest() != digest:
+        if sha256(header.read_bytes()).hexdigest() != header_digest:
             raise ValueError(f"Unexpected header {header.name}")
-        record["headers"][header.name] = digest
+        record["headers"][header.name] = header_digest
     cpu = CPUS["x86_64"]
     clang = cpu.compiler() + cpu.flags() + ["-Os", "-iquote", str(headers), "-S"]
-    record.update(buildchain=BUILDCHAIN, tinycc=TINYCC, adapter=ADAPTER, flags=clang,
+    record.update(buildchain=revision, tinycc=TINYCC, adapter=digest, flags=clang,
                   clang=subprocess.check_output([clang[0], "--version"], text=True).splitlines()[0],
                   cases={})
     images = {}
-    for name, pin in TOOLS.items():
+    for name, pin in pins.items():
         images[name], record[name] = artifact(build / ".build" / pin["experiment"], folder / name, pin)
 
     inputs = []
-    for case, source, expected in examples((build / "experiments/ld/ld.c").read_bytes()):
+    ld = (build / "experiments/ld/ld.c").read_bytes()
+    cases = list(examples(ld))
+    if readers:
+        cases.extend(coff_reader.examples(ld))
+    for case, source, expected in cases:
         here = folder / case
         here.mkdir()
         (here / "source.c").write_bytes(source)
-        row = dict(source_sha256=sha256(source).hexdigest(), expected=expected)
+        row = dict(source_sha256=sha256(source).hexdigest(), source_bytes=len(source), expected=expected)
         record["cases"][case] = row
         ref = subprocess.run(clang + (["-emit-llvm"] if expected is not None else []) +
                              ["-x", "c", "-", "-o", "-"], input=source, capture_output=True, timeout=30)
@@ -109,17 +118,24 @@ def prepare(build, tinycc, folder, record):
         row["host_tcc_ms"] = round((time.monotonic() - start) * 1000, 2)
         (here / "tinycc.log").write_bytes(result.stderr)
         if expected is None:
-            full = case == "full-ld"
-            row["diagnostic"] = "expected long or unsigned function" if full else "expected expression"
-            reason = b"include file 'stdint.h' not found" if full else b"expression expected"
+            row["diagnostic"], reason = {
+                "full-ld": ("expected long or unsigned function", b"include file 'stdint.h' not found"),
+                "malformed": ("expected expression", b"expression expected"),
+                "sections": ("line 4, byte 729 - expected long or unsigned function",
+                             b"';' expected (got 'equal')"),
+            }[case]
+            row["tinycc_rejected"] = result.stderr.decode().splitlines()[-1] if result.stderr else ""
             if result.returncode != 1 or result.stdout or reason not in result.stderr:
                 raise ValueError(f"Unexpected TinyCC result for {case}: {result.stderr!r}")
         else:
-            row["clang_value"] = constant(ref.stdout)
+            # The monitor prints the entire register as an unsigned word.
+            row["clang_value"] = constant(ref.stdout) % (1 << 64)
             if row["clang_value"] != expected:
                 raise ValueError(f"Clang disagrees for {case}")
             result.check_returncode()
-            if b" call align\n" not in result.stdout or b".globl align" in result.stdout:
+            if case in coff_reader.VECTORS:
+                coff_reader.check_calls(case, result.stdout)
+            elif b" call align\n" not in result.stdout or b".globl align" in result.stdout:
                 raise ValueError("Expected a call to a local function")
             (here / "tinycc.s").write_bytes(result.stdout)
         inputs.append((case, source, expected, result.stdout))
@@ -130,17 +146,21 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--buildchain", type=Path, required=True)
     parser.add_argument("--tinycc", type=Path, required=True)
+    parser.add_argument("--coff-reader", action="store_true",
+                        help="use the reader seeds and run the additional COFF cases")
     parser.add_argument("--evidence-root", type=Path, default=REPORTS)
     args = parser.parse_args()
     args.evidence_root.mkdir(parents=True, exist_ok=True)
     folder = Path(tempfile.mkdtemp(prefix="ld-trial-", dir=args.evidence_root)).resolve()
     print("LD trial", folder, flush=True)
-    record = dict(suite="LD alignment extract", full_linker_rebuilt=False)
+    suite = "LD alignment and COFF readers" if args.coff_reader else "LD alignment extract"
+    record = dict(suite=suite, full_linker_rebuilt=False)
     if (ROOT / ".git").exists():
         record["core"] = subprocess.check_output(["git", "-C", ROOT, "rev-parse", "HEAD"], text=True).strip()
         record["dirty"] = bool(subprocess.check_output(["git", "-C", ROOT, "status", "--porcelain"]))
     try:
-        images, inputs = prepare(args.buildchain.resolve(), args.tinycc.resolve(), folder, record)
+        images, inputs = prepare(args.buildchain.resolve(), args.tinycc.resolve(),
+                                 folder, record, readers=args.coff_reader)
         monitor = (ROOT / ".build/monitor.efi").read_bytes()
         check_efi(monitor, CPUS["x86_64"], "monitor")
         record["monitor_sha256"] = sha256(monitor).hexdigest()

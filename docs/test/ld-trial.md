@@ -13,6 +13,9 @@ runs in the guest. [TinyCC](https://github.com/Mega-DOS/Buildchain/issues/7)
 runs on the host. [Core #76](https://github.com/Mega-DOS/Core/issues/76)
 tracks the combined test.
 
+Continue with [the COFF reader](coff-reader.md) to exercise byte loads,
+nested calls and 64-bit shifts. That trial uses a separate Buildchain revision.
+
 ## Run the trial
 
 Start in the Core checkout containing this guide. Use an arm64 Mac with

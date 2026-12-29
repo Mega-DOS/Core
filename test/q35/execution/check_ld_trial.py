@@ -8,6 +8,7 @@ Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 from hashlib import sha256
 from time import monotonic
 
+from test import coff_reader
 from test.q35.execution.check_compiler import ERROR, OK, elapsed, get, put
 from test.q35.execution.check_native_copy import check_abi
 from test.q35.execution.check_stack import frames
@@ -42,7 +43,7 @@ def check_calls(assembly, count):
             and lines.count(b"call align") == count, "Expected calls to a local align")
 
 
-def execute(port, folder, origin, expected, assembly=None, *, calls=1):
+def execute(port, folder, origin, expected, assembly=None, *, calls=1, reader=None):
     """Keep the working intermediates inside the guest through the exit trap."""
     folder.mkdir()
     row = dict(origin=origin)
@@ -69,10 +70,14 @@ def execute(port, folder, origin, expected, assembly=None, *, calls=1):
         if name == "ASM":
             if assembly is not None:
                 require(data == assembly, "Uploaded assembly changed")
-            if calls:
+            if reader:
+                row["static_stack_bytes"] = coff_reader.check_calls(reader, data)
+            elif calls:
                 check_calls(data, calls)
         if name == "OBJ":
             check_abi(data)
+            if reader:
+                coff_reader.check_object(reader, data)
         if name == "RESULT":
             check_program(data, CPUS["x86_64"], filename)
     if assembly is None:
@@ -81,6 +86,23 @@ def execute(port, folder, origin, expected, assembly=None, *, calls=1):
     for name, message in (("ASLOG", b"assembled\r\n"), ("LDLOG", b"linked\r\n")):
         require(get(port, name, folder / name.lower()) == message, f"Unexpected {name}")
     drop(port, "ASM OBJ RESULT ASLOG LDLOG")
+    return row
+
+
+def coff_control(port, folder):
+    """Connect the staged C bytes to real AS output and the seed LD parser."""
+    row = execute(port, folder, "assembly", 42, coff_reader.CONTROL, calls=0)
+    require((folder / "unit.obj").read_bytes() == coff_reader.OBJECT, "Unexpected control COFF")
+    put(port, "OBJ", coff_reader.DAMAGED)
+    command(port, "create RESULT 16K")
+    command(port, "create LDLOG 512")
+    row["damaged"] = command(port, "run LD OBJ RESULT LDLOG", ERROR)
+    require(get(port, "RESULT", folder / "rejected.exe", incomplete=True) == b"",
+            "Seed LD published a damaged image")
+    require(get(port, "LDLOG", folder / "rejected.log") == b"section fields\r\n",
+            "Seed LD missed the reserved bit")
+    require(get(port, "OBJ", folder / "damaged.obj") == coff_reader.DAMAGED, "Changed damaged object")
+    drop(port, "OBJ RESULT LDLOG")
     return row
 
 
@@ -96,12 +118,19 @@ def observe(port, folder, images, inputs, record):
         put(port, "SOURCE", source)
         if expected is None:
             row["cc_rejected"] = rejected(port, here, row["diagnostic"].encode())
+            if case == "sections":
+                record["coff_control"] = coff_control(port, folder / "coff-control")
         else:
-            if case == "round-up":
+            if case in ("round-up", "unaligned"):
                 row["short"] = rejected(port, here, b"output full", b".tex")
-            calls = 2 if case == "nested" else 1
-            row["cc"] = execute(port, here / "cc", "guest CC", expected, calls=calls)
-            row["tinycc"] = execute(port, here / "tinycc", "host TinyCC", expected, text, calls=calls)
+            checks = (dict(reader=case) if case in coff_reader.VECTORS else
+                      dict(calls=2 if case == "nested" else 1))
+            row["cc"] = execute(port, here / "cc", "guest CC", expected, **checks)
+            row["tinycc"] = execute(port, here / "tinycc", "host TinyCC", expected, text, **checks)
+            if case == "unaligned":
+                row["repeat"] = execute(port, here / "repeat", "guest CC", expected, **checks)
+                for key in ("unit.s", "unit.obj", "unit.exe"):
+                    require(row["repeat"][key] == row["cc"][key], f"Retry changed {key}")
             if case == "round-up":
                 # Independent assembly control for 513 rounded to 512.
                 control = (b".text\n.globl program_main\nprogram_main:\n"

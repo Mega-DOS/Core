@@ -120,6 +120,9 @@ the reference frame budget through a proposed replacement.
   [Clang reference and input checks](../test/ld_trial.py),
   [guest handoff](../test/q35/execution/check_ld_trial.py) and
   [observer tests](../test/host/test_ld_trial.py).
+- [Read COFF fields with both compilers](test/coff-reader.md). Trace the
+  [control object, local calls and relocations](../test/coff_reader.py)
+  through the same guest handoff.
 - `run copy source dest log` starts with [image validation](../monitor/docs/program.md).
   [Process](../microkernel/docs/README.md#follow-a-process-result) owns grants and
   execution. The [HAL](../hal/docs/user.md) installs mappings and enters

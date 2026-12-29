@@ -6,9 +6,12 @@ Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 
 from pathlib import Path
 import re
+from struct import pack_into, unpack_from
 import unittest
 
+from test import coff_reader as reader
 from test.q35.execution.check_ld_trial import check_calls
+from test.q35.execution.check_native_copy import check_abi
 from test.compiler import COPY_AS, COPY_CC, COPY_LD
 from test.ld_trial import BUILDCHAIN, TINYCC, TOOLS, VECTORS, constant, examples
 
@@ -22,6 +25,63 @@ class LDTrial(unittest.TestCase):
                                 ("../Buildchain-ld", BUILDCHAIN), ("../tinycc", TINYCC)])
         rows = re.findall(r"^\| `([a-z-]+)` \| `([^`]+)` \| (\d+) \|", text, re.M)
         self.assertEqual([(name, args, int(result)) for name, args, result in rows], list(VECTORS))
+
+    def test_reader_guide_matches_driver(self):
+        guide = Path(__file__).resolve().parents[2] / "docs/test/coff-reader.md"
+        text = guide.read_text()
+        self.assertIn("git -C ../Buildchain-coff switch --detach " + reader.BUILDCHAIN, text)
+        self.assertIn("LD_TRIAL_ARGS=--coff-reader", text)
+        rows = re.findall(r"^\| `([a-z]+)` \| (\d+) \| (\d+) \| (\d+) \|", text, re.M)
+        self.assertEqual({case: (int(w), int(i), int(n)) for case, w, i, n in rows}, reader.VECTORS)
+        self.assertEqual(TOOLS["LD"]["sha256"], reader.TOOLS["LD"]["sha256"])
+        for name, pin in reader.TOOLS.items():
+            self.assertEqual(pin["buildchain"], reader.BUILDCHAIN)
+            self.assertNotEqual(pin["buildchain"], BUILDCHAIN)
+            self.assertFalse(pin["dirty"])
+            if name != "LD":
+                self.assertNotEqual(pin["sha256"], TOOLS[name]["sha256"])
+
+    def test_coff_fields_and_bit_63(self):
+        check_abi(reader.OBJECT)
+        self.assertEqual(len(reader.OBJECT), 256)
+        self.assertEqual(unpack_from("<I", reader.OBJECT, 120)[0], reader.VECTORS["stack"][1])
+        for case, (width, pos, value) in reader.VECTORS.items():
+            fmt = {16: "<H", 32: "<I", 64: "<Q"}[width]
+            self.assertEqual(unpack_from(fmt, reader.payload(case), pos)[0], value)
+        self.assertEqual([i for i, (a, b) in enumerate(zip(reader.OBJECT, reader.DAMAGED)) if a != b], [35])
+        self.assertEqual(reader.VECTORS["damaged"][2], 2**63)
+        self.assertEqual(reader.VECTORS["unaligned"][2], 0xfedcba9876543210)
+
+    def test_reader_call_and_stack_checks(self):
+        frame = b" pushq %rbp\n movq %rsp, %rbp\n subq $16, %rsp\n"
+        end = b" leave\n retq\n"
+        load = b" leaq obj(%rip), %rcx\n movzbq (%rcx), %rax\n"
+        asm = (b".rdata\nobj:\n .byte 0\n.text\nu16:\n" + frame + load * 2 + end
+               + b".globl program_main\nprogram_main:\n" + frame + b" call u16\n" + end)
+        self.assertEqual(reader.check_calls("machine", asm), 64)
+        for bad in (asm.replace(b"call u16", b"call u32"), asm.replace(b"$16", b"$8"),
+                    b".globl u16\n" + asm, b".globl obj\n" + asm, asm.replace(load, b"", 1),
+                    asm.replace(b"call u16", b"jmp u16"), asm.replace(b"$16", b"$16384")):
+            with self.assertRaises(ValueError):
+                reader.check_calls("machine", bad)
+
+    def test_reader_object_requires_two_local_rel32_sites(self):
+        # A tiny independent object with two LEAs and a local data symbol.
+        code = bytes.fromhex("488d0d00000000 488d1500000000")
+        table = 140 + len(code) + len(reader.OBJECT) + 16 + 20
+        obj = bytearray(table + 36)
+        pack_into("<HHIIIHH", obj, 0, 0x8664, 3, 0, table, 2, 0, 0)
+        pack_into("<8s8xIII4xH2xI", obj, 20, b".text", len(code), 140, table-20, 2, 0x60300020)
+        pack_into("<8s8xII12xI", obj, 60, b".rdata", 256, 154, 0x40400040)
+        obj[140:410] = code + reader.OBJECT
+        pack_into("<IIHIIH", obj, table-20, 3, 1, 4, 10, 1, 4)
+        pack_into("<8sIhHBB", obj, table+18, b"obj", 0, 2, 0, 3, 0)
+        reader.check_object("count", obj)
+        for at in (140, 143, 154, table-20, table-16, table-12, table-2, table+18, table+34):
+            bad = obj.copy()
+            bad[at] ^= 1
+            with self.assertRaises(ValueError):
+                reader.check_object("count", bad)
 
     def test_both_compilers_must_exercise_the_call(self):
         asm = b"align:\n retq\nprogram_main:\n call align\n retq\n"
