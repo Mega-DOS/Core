@@ -15,6 +15,7 @@ from test.q35.execution.check_linker import LinkBoot, launch
 from test.q35.execution.check_stack import PAGE
 from test.q35.execution.check_streams import command
 from test.q35.monitor.check_buffers import ram
+from test.q35.monitor.check_manual import check_copy_lesson
 from test.q35.startup.check_guest import require
 from tools.build.ports import CPUS, check_program
 from tools.build.program import PE_OFFSET
@@ -201,4 +202,7 @@ def check_native_copy(port, out, compiler, assembler, linker, source):
     other = boot.inspect("invert", changed, handoff)
     for label in ("ASSEMBLY", "OBJECT", "COPY"):
         require(other[label] != original[label], f"Source change did not reach {label}")
-    return boot.finish()
+    report = boot.finish()
+    check_copy_lesson(port, dict(boot.tools, SOURCE=source))
+    report["after_lesson"] = boot.balance(0)
+    return report

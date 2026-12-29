@@ -26,6 +26,12 @@ class Manual(unittest.TestCase):
         self.assertEqual(self.evidence["help"], HELP)
         self.assertEqual(self.evidence["examples"], examples())
 
+    def test_native_copy_walkthrough(self):
+        guide = (ROOT / "docs/test/native-copy.md").read_text()
+        lesson = guide.partition("## Try four bytes at the prompt\n")[2].split("\n## ")[0]
+        session = lesson.partition("```text\n")[2].partition("\n```")[0]
+        self.assertEqual(self.evidence["examples"]["lessons"]["native-copy"], session.splitlines())
+
     def test_host_controls(self):
         # Use the interactive reader and Console dispatcher. Only the
         # serial line and physical BREAK are replaced here.

@@ -86,6 +86,12 @@ The colon commands are host controls
 and use the serial file client. The [artifact scenario](../../test/q35/monitor/check_artifacts.py)
 supplies BOOT and CUT.
 
+The [native COPY lesson](native-copy.md#try-four-bytes-at-the-prompt)
+needs the three external tools. [Run the four boots](native-copy.md#repeat-the-four-boots)
+with `make native-copy`. Each boot replays the lesson over COM1 using the
+verified inputs, checks the four bytes and empty log, then releases the buffers.
+The ordinary regression suite needs no Buildchain checkout.
+
 Give the website build a clean checkout of that commit in `MD_CORE`.
 The website compares the revision embedded in the rendered manual with
 the checkout, reads this evidence from Git and checks the examples,
