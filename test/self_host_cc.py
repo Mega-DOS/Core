@@ -19,11 +19,11 @@ from tools.build.ports import CPUS, ROOT, check_efi
 from tools.qemu.engine import MACHINES, resolve
 from tools.qemu.q35 import STANDARD_VGA, guest
 
-BUILDCHAIN = "6698caea5fabd7b58629777fc0dd2a15754d69d6"
+BUILDCHAIN = "3c238e348bfd9e9027391e9fc46f0d7d08839b63"
 TOOLS = {
     "CC": dict(COPY_CC, buildchain=BUILDCHAIN, bytes=47104,
-               source_sha256="4abccb20f5d9e9fc2bb2d7ebb52c63531b88d08118a36487412a6150fe237025",
-               sha256="844e046a649c37ab39178d27f43b8faa3f038191de7c3badd91d9c398f2ca57d"),
+               source_sha256="865085d701ab8d8664d2c45162de037e51f74a01eec6e750f39b4be13bcf1e04",
+               sha256="212e1bd9da0b7bd31cb214087a49db47964842602533dfdf7e10012b63a3e478"),
     "AS": dict(COPY_AS, buildchain=BUILDCHAIN, bytes=15360,
                source_sha256="bb2bdb188dfff6fdc1478bf4245d25514f73685375ae60c61feb3b51fca58752",
                sha256="9a684d65b3434ff2e71643d47537423665c73ec8ff9d69e972388f76b0d89cb0"),
@@ -32,40 +32,57 @@ TOOLS = {
                sha256="32fbdb190cd6f4583ce038cbd0e2cb71035ef29ff114faa0d2c246ce7a29e519"),
 }
 SOURCES = {
-    "cc": {"bytes": 63891,
-           "sha256": "d8413d5eca258cf99dde77a11a3503418fddc2231dca2e6fa74b51decdf469fd"},
-    "ordinary_cc": {"bytes": 61054, "sha256": TOOLS["CC"]["source_sha256"]},
+    "cc": {"bytes": 64005,
+           "sha256": "4e7e8737cc8cfd7a1c117c4d7c3ed402f8f64f7c360a6ad97bc15cbaefee3623"},
+    "ordinary_cc": {"bytes": 61176, "sha256": TOOLS["CC"]["source_sha256"]},
     "as": {"bytes": 28336,
            "sha256": "788a8d258c6ca048fb198764ef142fb4a3e14afa1b4a8b2fe5244f0912863f39"},
     "ld": {"bytes": 15674,
            "sha256": "0b879f03e1f465abffb0743fa87c8a4f2f03380a3779711c96683ad1ccc10742"},
 }
-SECOND = b"long program_main(void) { return 29; }\n"
+SECOND = b"""typedef unsigned char uint8_t;
+typedef unsigned long uint64_t;
+long program_main(void) {
+    uint8_t zero = 0;
+    uint8_t one = 1;
+    uint8_t two = 2;
+    uint8_t max = 255;
+    uint64_t flags = (uint64_t)1 << 63;
+    if (one - two != -1) return 1;
+    if (max + one != 256) return 2;
+    if (max + 1 != 256) return 3;
+    if (max << 1 != 510) return 4;
+    if (~zero != -1) return 5;
+    if (!(flags && 1)) return 6;
+    if (!(flags || 0)) return 7;
+    return 29;
+}
+"""
 EXPECTED = {
-    "cc_assembly": {"bytes": 425843,
-                    "sha256": "106fe73962803d19e46f79e0f87becb44acd902111dae36be7bbc58ec6925cd3"},
-    "cc_object": {"bytes": 98771,
-                  "sha256": "694c7ab14aad2649d5dc4ce46cd51a6578b91278855c093565faa6dc47baddf3"},
+    "cc_assembly": {"bytes": 426345,
+                    "sha256": "9dd3e37b896dc23359f781e860c5e9f32524074dcc03e345e19b0bc92657e177"},
+    "cc_object": {"bytes": 98880,
+                  "sha256": "e0fc60db18ac6f3a044da94e79d5ade6c153ffa57c3231b7b510322c1ec29554"},
     "new_cc": {"bytes": 79872,
-               "sha256": "f3dae3b078e3e246818fd4813d4004f8dcebde499dcfa342930cf51df9edd5da"},
-    "as_assembly": {"bytes": 182206,
-                    "sha256": "986b527c29903805d75b566d8f990cbf938cb1bd78a1a94fa31f4fe205e8eeb8"},
-    "as_object": {"bytes": 40078,
-                  "sha256": "3960d0982d74c2be8c30e579714e7818e443de8f959a484ede8380cbcaa96a0d"},
-    "new_as": {"bytes": 35840,
-               "sha256": "24a2a88a4e37ec2cfb5ccd5d2ec1095034c8e7bf1f4328e99c83ed19cc7c525d"},
-    "ld_assembly": {"bytes": 87750,
-                    "sha256": "4ec8caac235c06bdc66769bb526d1e8f3bc0983b5391d505cf28ece39e150500"},
-    "ld_object": {"bytes": 18914,
-                  "sha256": "a17fb7474514ae50a5c9942c1d2c923a5db04d6f76e289a8ed40184f81bfe518"},
-    "new_ld": {"bytes": 17920,
-               "sha256": "491fca49b677f51a960c22d72d65f6f7b6f9edd74c795091f8e9a69e4b2ca11d"},
-    "second_assembly": {"bytes": 98,
-                       "sha256": "ad4c4701d9d70ef8afdbca2face831bf61aa197c10f5f83a18a6d89e7f3d5ee1"},
-    "second_object": {"bytes": 164,
-                     "sha256": "ba7082d721f8a73a0402aa54e97d863eae5b30206d6de91ef6bc15f9bce8b36b"},
-    "second_image": {"bytes": 1024,
-                    "sha256": "3cbc87b46d86915a15bc60968de33b7a72f854aa8301604dbd54d4bb7a523e54"},
+               "sha256": "79a572c5fc19bbd708aa5453888aa43dafa2bdadcd472fa5d26caaf05124b5ca"},
+    "as_assembly": {"bytes": 173553,
+                    "sha256": "c56d623752d508bc1a5f695dec68c0becb5315b213efdfebfed79ed6c9b30b94"},
+    "as_object": {"bytes": 39060,
+                  "sha256": "ca2013bc760f101fa5e7d3f1da905e0cee56a556f11529be90f16917533873e8"},
+    "new_as": {"bytes": 34816,
+               "sha256": "0d710e901fedd7c52b5e0fafe780ea34a44e3e8d069505ab9d5e455c3dd6b6d3"},
+    "ld_assembly": {"bytes": 85030,
+                    "sha256": "546515c7e1994933bc4911126a988c759ad0f72bbad3bff77823f37b88d87ea7"},
+    "ld_object": {"bytes": 18594,
+                  "sha256": "3eac04b694f55fb6eeeba204d3880fc536aa337756ab653e6c4c74d5a22f3bee"},
+    "new_ld": {"bytes": 17408,
+               "sha256": "e1c7b7f73b090468ed5a3638202d7aeee902a4f52dad5681194d0a252aab33ac"},
+    "second_assembly": {"bytes": 2318,
+                       "sha256": "ef123b04305eee794cd7f532308d0adca9c99ec71f8b526cc88a0940fb9a2160"},
+    "second_object": {"bytes": 689,
+                     "sha256": "f7042a990369cca2c2428d003a006de76d3cb6544444cc279605ec9421c771d6"},
+    "second_image": {"bytes": 1536,
+                    "sha256": "9de57c2e770919817b15408711f8a549c39ad4a8dcb6e97dfc1ea435cf003574"},
 }
 
 

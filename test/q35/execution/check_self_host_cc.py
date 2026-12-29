@@ -99,7 +99,7 @@ def observe(port, folder, images, sources, second, expected, record):
     log = get(port, "CCLOG", folder / "ordinary-cc-rejected.log")
     match = re.fullmatch(
         rb"error at line 4, byte 230 - expected long or unsigned function\r\n"
-        rb"arena=61060 stack_sample=(\d+)\r\n", log)
+        rb"arena=61182 stack_sample=(\d+)\r\n", log)
     require(match and 0 <= int(match[1]) <= 256*1024,
             f"Unexpected ordinary CC diagnostic {log!r}")
     reject.update(log=log.decode().strip(), stack_sample=int(match[1]))
@@ -213,7 +213,7 @@ def observe(port, folder, images, sources, second, expected, record):
 
     program = record["second_program"] = {"source": identity(second)}
     program["source"]["upload_ms"] = put(port, "SECONDSRC", second)
-    command(port, "create SECONDASM 1K")
+    command(port, "create SECONDASM 4K")
     command(port, "create SECONDCCLOG 512")
     run_tool(port, "run NEWCC SECONDSRC SECONDASM SECONDCCLOG", OK, program, "new_cc")
     second_assembly = get(port, "SECONDASM", folder / "second.s")
@@ -253,7 +253,8 @@ def observe(port, folder, images, sources, second, expected, record):
     rejected = incomplete(port, "BADOUT", folder / "rejected.s")
     bad_log = get(port, "BADCCLOG", folder / "malformed.log")
     require(rejected == b"" and bad_log ==
-            b"error at line 1, byte 33 - expected expression\r\narena=124 stack_sample=0\r\n",
+            b"error at line 16, byte 464 - expected expression\r\n"
+            b"arena=2759 stack_sample=0\r\n",
             "Rebuilt CC accepted malformed source")
     failures["malformed_log"] = bad_log.decode().strip()
     drop(port, "BADSOURCE", "BADOUT", "BADCCLOG")
@@ -273,12 +274,13 @@ def observe(port, folder, images, sources, second, expected, record):
     prefix = incomplete(port, "SHORTASM", folder / "short.s")
     short_log = get(port, "SHORTCCLOG", folder / "short-output.log")
     require(prefix == second_assembly[:-1] and short_log ==
-            b"error at line 2, byte 39 - output full\r\narena=137 stack_sample=0\r\n",
+            b"error at line 18, byte 470 - output full\r\n"
+            b"arena=2788 stack_sample=0\r\n",
             "Wrong short-assembly prefix or diagnostic")
     failures["prefix"] = identity(prefix)
     drop(port, "SHORTASM", "SHORTCCLOG")
 
-    command(port, "create LOGOUT 1K")
+    command(port, "create LOGOUT 4K")
     command(port, "create TINYCCLOG 4")
     run_tool(port, "run NEWCC SECONDSRC LOGOUT TINYCCLOG",
              "Running\r\nOutput incomplete\r\nDiagnostics incomplete\r\nUser CS 33  exit 2",
@@ -290,7 +292,7 @@ def observe(port, folder, images, sources, second, expected, record):
     failures["short_log_prefix"] = tiny_log.decode()
     drop(port, "LOGOUT", "TINYCCLOG")
 
-    command(port, "create RETRYASM 1K")
+    command(port, "create RETRYASM 4K")
     command(port, "create RETRYCCLOG 512")
     run_tool(port, "run NEWCC SECONDSRC RETRYASM RETRYCCLOG", OK,
              failures, "retry_cc")
