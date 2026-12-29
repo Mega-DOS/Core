@@ -202,12 +202,13 @@ the entry against the actual array, independently of any earlier placement.
 
    Masking cannot recall a delivery already in flight or a vector that the
    local APIC has accepted. After masking every pin, the HAL reads I/O APIC
-   delivery status before the local ISR and IRR banks. If delivery is still
+   delivery status before the local in-service register (ISR) and interrupt
+   request register (IRR) banks. If delivery is still
    pending or either bank remains nonzero, `go` stops instead of transferring
    control. The terminal reason records the first delivering pin, every nonzero
    group, the first complete bank and vector from ISR and IRR, its known
-   keyboard, UART or timer source, the timer LVT and counts, and the expected
-   and observed console routes. Run `make test-apic` for injected delivery,
+   keyboard, UART or timer source, the timer local vector table (LVT) entry and
+   counts, and the expected and observed console routes. Run `make test-apic` for injected delivery,
    ISR, IRR and mixed snapshots; a real Q35 run remains the authority for the
    transition.
 2. [Retire devices](../board/q35/devices.c). Between driver calls no device may own the
