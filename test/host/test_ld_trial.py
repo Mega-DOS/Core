@@ -9,7 +9,7 @@ import re
 from struct import pack_into, unpack_from
 import unittest
 
-from test import coff_reader as reader, ld_sections as sections, read_sections as parser
+from test import coff_reader as reader, ld_layout as layout, ld_sections as sections, read_sections as parser
 from test.q35.execution.check_ld_trial import check_calls
 from test.q35.execution.check_native_copy import check_abi
 from test.compiler import COPY_AS, COPY_CC, COPY_LD
@@ -159,6 +159,34 @@ class LDTrial(unittest.TestCase):
                     asm.replace(b"call u16", b"movq %rax, -24(%rbp)\n call u16", 1)):
             with self.assertRaises(ValueError):
                 parser.check_calls("sections", bad)
+
+    def test_layout_pin_and_call_graph(self):
+        guide = Path(__file__).resolve().parents[2] / "docs/test/layout.md"
+        text = guide.read_text()
+        self.assertIn("git -C ../Buildchain-layout switch --detach " + layout.BUILDCHAIN, text)
+        self.assertIn("LD_TRIAL_ARGS=--layout", text)
+        self.assertEqual(layout.TOOLS["LD"]["source_sha256"], parser.TOOLS["LD"]["source_sha256"])
+        self.assertNotEqual(layout.BUILDCHAIN, parser.BUILDCHAIN)
+
+        def function(name, calls):
+            return (name + b":\n pushq %rbp\n movq %rsp, %rbp\n subq $16, %rsp\n" +
+                    b"".join(b" call " + target + b"\n" for target in calls) +
+                    b" leave\n retq\n")
+
+        layout_function = function(b"layout", [b"align"]*3 + [b"copy"]*6 + [b"write_le"]*20)
+        layout_function = layout_function.replace(
+            b" leave\n retq\n", b" movb %al, (%rcx)\n shrq %cl, %rax\n leave\n retq\n")
+        asm = (b".rdata\nobj:\n .byte 17\ndos:\n .byte 77\nmessage:\n .byte 0\n"
+               b".data\nsections:\n .zero 240\n.bss\nimage:\n .zero 135168\n"
+               b"output:\n .zero 4\nby_index:\n .zero 56\n.text\n" +
+               function(b"align", []) + function(b"write_le", []) + function(b"copy", []) +
+               layout_function + b".globl program_main\n" + function(b"program_main", [b"layout"]))
+        self.assertEqual(layout.check_calls(asm), 96)
+        for bad in (asm.replace(b"call layout", b"call align", 1),
+                    asm.replace(b"movb %al, (%rcx)", b"movq %rax, (%rcx)"),
+                    asm.replace(b"message:", b"other:"), b".globl layout\n" + asm):
+            with self.assertRaises(ValueError):
+                layout.check_calls(bad)
 
     def test_reader_object_requires_two_local_rel32_sites(self):
         # A tiny independent object with two LEAs and a local data symbol.

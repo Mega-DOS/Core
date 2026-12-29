@@ -8,7 +8,7 @@ Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 from hashlib import sha256
 from time import monotonic
 
-from test import coff_reader, ld_sections, read_sections
+from test import coff_reader, ld_layout, ld_sections, read_sections
 from test.q35.execution.check_compiler import ERROR, OK, elapsed, get, put
 from test.q35.execution.check_native_copy import check_abi
 from test.q35.execution.check_stack import frames
@@ -76,11 +76,13 @@ def execute(port, folder, origin, expected, assembly=None, *, calls=1, case=None
                 row["static_stack_bytes"] = ld_sections.check_calls(data)
             elif case in read_sections.VECTORS:
                 row["static_stack_bytes"] = read_sections.check_calls(case, data)
+            elif case in ld_layout.VECTORS:
+                row["static_stack_bytes"] = ld_layout.check_calls(data)
             elif calls:
                 check_calls(data, calls)
         if name == "OBJ":
             check_abi(data)
-            for trial in (coff_reader, ld_sections, read_sections):
+            for trial in (coff_reader, ld_sections, read_sections, ld_layout):
                 if case in trial.VECTORS:
                     trial.check_object(case, data)
         if name == "RESULT":
@@ -145,7 +147,7 @@ def observe(port, folder, images, inputs, record):
             if case == "sections":
                 record["coff_control"] = coff_control(port, folder / "coff-control")
         else:
-            if case in ("round-up", "unaligned", "flags", "sections"):
+            if case in ("round-up", "unaligned", "flags", "sections", "layout"):
                 row["short"] = rejected(port, here, b"output full", b".tex")
             if case in read_sections.VECTORS:
                 row["seed"] = parser_control(port, here / "seed", case)
@@ -154,7 +156,11 @@ def observe(port, folder, images, inputs, record):
             row["tinycc"] = execute(port, here / "tinycc", "host TinyCC", expected, text, **checks)
             if case == "unaligned" and "section_flags" in record:
                 require(row["cc"]["static_stack_bytes"] <= 112, "Reader stack regression")
-            if case in ("unaligned", "flags", "sections"):
+            if case == "layout":
+                require(row["cc"]["static_stack_bytes"] <= 512 and
+                        row["tinycc"]["static_stack_bytes"] <= 512,
+                        "Layout stack regression")
+            if case in ("unaligned", "flags", "sections", "layout"):
                 row["repeat"] = execute(port, here / "repeat", "guest CC", expected, **checks)
                 for key in ("unit.s", "unit.obj", "unit.exe"):
                     require(row["repeat"][key] == row["cc"][key], f"Retry changed {key}")

@@ -14,7 +14,7 @@ import subprocess
 import tempfile
 import time
 
-from test import coff_reader, ld_sections, read_sections
+from test import coff_reader, ld_layout, ld_sections, read_sections
 from test.compiler import COPY_AS, COPY_CC, COPY_LD, artifact
 from test.q35.execution.check_ld_trial import observe
 from test.regression import PAIRS, REPORTS, save, verify_pair
@@ -68,7 +68,7 @@ def parser_reference(clang, folder, source):
 
     The mutable table and loops prevent constant folding. Keep the target
     IR separately and check the Clang-built LD itself inside Q35 as well.
-    Only run trusted, digest-checked extracts with the two fixed fixtures.
+    Only run trusted, digest-checked extracts with fixed fixtures.
     """
     main = (b"\nstatic_assert(sizeof(unsigned)==4 && sizeof(long)==8 && sizeof(void *)==8);\n"
             b"static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__);\n"
@@ -84,7 +84,8 @@ def prepare(build, tinycc, folder, record, *, trial=None):
     revision, digest, pins = BUILDCHAIN, ADAPTER, TOOLS
     if trial:
         revision, digest, pins = trial.BUILDCHAIN, trial.ADAPTER, trial.TOOLS
-    parse = trial is read_sections
+    layout = trial is ld_layout
+    parse = trial is read_sections or layout
     sections = trial is ld_sections
     adapter = build / ".build/ld-trial/md-tcc"
     if sha256(adapter.read_bytes()).hexdigest() != digest:
@@ -129,13 +130,16 @@ def prepare(build, tinycc, folder, record, *, trial=None):
     if parse:
         record["tinycc_defines"]["nullptr"] = "((void *)0)"
         record["parser_reference"] = "Clang -std=c23 -O2 on LP64 host and Clang-built LD on Q35"
+    if layout:
+        cases.extend(ld_layout.examples(build, ld))
+        record["layout_fixture_sha256"] = ld_layout.FIXTURE_SHA256
     for case, source, expected in cases:
         here = folder / case
         here.mkdir()
         (here / "source.c").write_bytes(source)
         row = dict(source_sha256=sha256(source).hexdigest(), source_bytes=len(source), expected=expected)
         record["cases"][case] = row
-        flags = record["section_flags"] if case in ld_sections.VECTORS else clang
+        flags = record["section_flags"] if case in ld_sections.VECTORS or case in ld_layout.VECTORS else clang
         if case == "match":
             record["section_offsets"] = ld_sections.check_layout(flags[:-1], source, folder)
         ref = subprocess.run(flags + (["-emit-llvm"] if expected is not None else []) +
@@ -166,7 +170,10 @@ def prepare(build, tinycc, folder, record, *, trial=None):
                 raise ValueError(f"Unexpected TinyCC result for {case}: {result.stderr!r}")
         else:
             # The monitor prints the entire register as an unsigned word.
-            if parse and case in read_sections.VECTORS:
+            if layout and case in ld_layout.VECTORS:
+                row["clang_value"] = parser_reference(clang[0], here, source)
+                row["reference"] = "Clang -std=c23 -O2 on LP64 host"
+            elif parse and case in read_sections.VECTORS:
                 row["clang_value"] = parser_reference(clang[0], here, source)
                 row["parser_diagnostic"] = read_sections.VECTORS[case][1]
             else:
@@ -180,6 +187,8 @@ def prepare(build, tinycc, folder, record, *, trial=None):
                 ld_sections.check_calls(result.stdout)
             elif parse and case in read_sections.VECTORS:
                 read_sections.check_calls(case, result.stdout)
+            elif layout and case in ld_layout.VECTORS:
+                ld_layout.check_calls(result.stdout)
             elif b" call align\n" not in result.stdout or b".globl align" in result.stdout:
                 raise ValueError("Expected a call to a local function")
             (here / "tinycc.s").write_bytes(result.stdout)
@@ -198,6 +207,8 @@ def main():
                        help="run alignment, readers and section comparisons")
     trial.add_argument("--read-sections", dest="trial", action="store_const", const=read_sections,
                        help="include LD's complete section parser")
+    trial.add_argument("--layout", dest="trial", action="store_const", const=ld_layout,
+                       help="include LD's unchanged layout function")
     parser.add_argument("--evidence-root", type=Path, default=REPORTS)
     args = parser.parse_args()
     args.evidence_root.mkdir(parents=True, exist_ok=True)
@@ -205,7 +216,8 @@ def main():
     print("LD trial", folder, flush=True)
     suite = {None: "LD alignment extract", coff_reader: "LD alignment and COFF readers",
              ld_sections: "LD alignment, COFF readers and section comparisons",
-             read_sections: "LD alignment, COFF readers, names and read_sections"}[args.trial]
+             read_sections: "LD alignment, COFF readers, names and read_sections",
+             ld_layout: "LD readers, section parser and PE layout"}[args.trial]
     record = dict(suite=suite, full_linker_rebuilt=False)
     if (ROOT / ".git").exists():
         record["core"] = subprocess.check_output(["git", "-C", ROOT, "rev-parse", "HEAD"], text=True).strip()
