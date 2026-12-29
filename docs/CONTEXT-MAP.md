@@ -127,6 +127,8 @@ the reference frame budget through a proposed replacement.
   [Clang layout, loop and frame checks](../test/ld_sections.py).
 - [Parse the COFF section table](test/read-sections.md) and compare the
   [two independent fixtures and expected diagnostics](../test/read_sections.py).
+- [Lay out the linked image](test/layout.md) with the
+  [shared Buildchain fixture, call graph and storage checks](../test/ld_layout.py).
 - `run copy source dest log` starts with [image validation](../monitor/docs/program.md).
   [Process](../microkernel/docs/README.md#follow-a-process-result) owns grants and
   execution. The [HAL](../hal/docs/user.md) installs mappings and enters
