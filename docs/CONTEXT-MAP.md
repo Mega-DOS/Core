@@ -129,6 +129,8 @@ the reference frame budget through a proposed replacement.
   [two independent fixtures and expected diagnostics](../test/read_sections.py).
 - [Lay out the linked image](test/layout.md) with the
   [shared Buildchain fixture, call graph and storage checks](../test/ld_layout.py).
+- [Resolve and relocate one staged object](test/link-object.md) through the
+  [shared pure-core fixture and complete static call graph](../test/link_object.py).
 - `run copy source dest log` starts with [image validation](../monitor/docs/program.md).
   [Process](../microkernel/docs/README.md#follow-a-process-result) owns grants and
   execution. The [HAL](../hal/docs/user.md) installs mappings and enters

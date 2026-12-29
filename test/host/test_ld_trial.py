@@ -9,7 +9,8 @@ import re
 from struct import pack_into, unpack_from
 import unittest
 
-from test import coff_reader as reader, ld_layout as layout, ld_sections as sections, read_sections as parser
+from test import (coff_reader as reader, ld_layout as layout, ld_sections as sections,
+                  link_object as link, read_sections as parser)
 from test.q35.execution.check_ld_trial import check_calls
 from test.q35.execution.check_native_copy import check_abi
 from test.compiler import COPY_AS, COPY_CC, COPY_LD
@@ -187,6 +188,36 @@ class LDTrial(unittest.TestCase):
                     asm.replace(b"message:", b"other:"), b".globl layout\n" + asm):
             with self.assertRaises(ValueError):
                 layout.check_calls(bad)
+
+    def test_link_object_pin_and_call_graph(self):
+        guide = Path(__file__).resolve().parents[2] / "docs/test/link-object.md"
+        text = guide.read_text()
+        self.assertIn("git -C ../Buildchain-link switch --detach " + link.BUILDCHAIN, text)
+        self.assertIn("LD_TRIAL_ARGS=--link-object", text)
+        self.assertEqual(link.TOOLS["LD"]["source_sha256"], layout.TOOLS["LD"]["source_sha256"])
+        self.assertNotEqual(link.BUILDCHAIN, layout.BUILDCHAIN)
+
+        def function(name, calls):
+            return (name + b":\n pushq %rbp\n movq %rsp, %rbp\n subq $16, %rsp\n" +
+                    b"".join(b" call " + target + b"\n" for target in calls) +
+                    b" leave\n retq\n")
+
+        storage = (b".bss\n" + b"".join(label + b":\n .zero 8\n" for label in
+                   (b"obj", b"image", b"length", b"output", b"sections", b"by_index",
+                    b"symbols", b"culprit", b"where", b"site", b"range", b"value", b"input")))
+        bodies = []
+        for name, calls in link.CALLS.items():
+            if name == b"program_main":
+                bodies.append(b".globl program_main\n")
+            bodies.append(function(name, calls))
+        asm = storage + b".text\n" + b"".join(bodies)
+        self.assertEqual(link.check_calls(asm), 192)
+        for bad in (asm.replace(b"call link_object", b"call patch", 1),
+                    asm.replace(b"culprit:", b"other:", 1),
+                    asm.replace(b"subq $16, %rsp", b"subq $8, %rsp", 1),
+                    b".globl resolve\n" + asm):
+            with self.assertRaises(ValueError):
+                link.check_calls(bad)
 
     def test_reader_object_requires_two_local_rel32_sites(self):
         # A tiny independent object with two LEAs and a local data symbol.

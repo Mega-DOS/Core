@@ -171,7 +171,8 @@ parent directory for [results](#read-the-results). Use `--coff-reader`
 for the [integer readers](coff-reader.md), `--sections` for the
 [section name comparisons](sections.md), or `--read-sections` for the
 [complete parser](read-sections.md). Use `--layout` for the
-[PE image layout extract](layout.md). Each needs its own pinned seeds.
+[PE image layout extract](layout.md), or `--link-object` for the
+[pure symbol-resolution and relocation core](link-object.md). Each needs its own pinned seeds.
 The default results directory is
 `.build/regression/`. Each run gets a new `ld-trial-*` directory.
 Keep the raw reports private. They include local paths and machine details.

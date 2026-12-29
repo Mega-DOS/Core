@@ -77,3 +77,6 @@ In the recorded Fedora Clang/LLD 23 and QEMU 10.0.12 run, the layout row was:
 
 The first and repeat CC artifact hashes match. Host and guest timings have
 different boundaries and must not be compared as compiler benchmarks.
+
+Continue with [the pure `link_object` comparison](link-object.md) to add
+symbol resolution and both supported relocation kinds to this same layout path.
