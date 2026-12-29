@@ -18,12 +18,19 @@ uploaded program’s stack with memory recovered from firmware. Try
 The [monitor](../monitor/docs/program.md#accepted-image) can run a
 [recursive C program](test/guest-programs.md#build-the-recursive-arena-guest)
 with a 16 MiB arena and a 256 KiB stack. Try [a refused launch and retry](test/guest-programs.md#retry-a-refused-launch).
-The same path runs [a small C compiler](test/compiler.md) from Buildchain.
+
+## Build a program in the guest
+
+Start by running [Buildchain’s C compiler](test/compiler.md) in the monitor.
 Translate a new program, interrupt a long write and [assemble the result on Q35](test/assembler.md).
 Then [link and run the program in guest memory](test/linker.md).
-With the new assembler and linker, [try a tool-sized program](test/tool-images.md)
-and keep the old one running when its replacement needs one more page.
+With the larger storage limits, [try a tool-sized program](test/tool-images.md)
+and run the previous program again when its replacement needs one more page.
 Then [build COPY from C](test/native-copy.md) and use it to copy raw bytes.
+
+[Compare guest CC with host TinyCC](test/ld-trial.md#run-the-trial).
+Both can translate the linker’s alignment function. Q35 runs the
+results. The host still builds the complete linker.
 
 [Follow the code in execution order](CONTEXT-MAP.md), from the host compiler to a command on COM1.
 The [glossary map](GLOSSARY-MAP.md) lists the terms each component owns.
@@ -78,6 +85,7 @@ private variables copy and disposable disk.
 | [Protected programs and storage](test/regression.md#how-to-check-native-reads) or [DMA](test/regression.md#how-to-check-dma-isolation) | `make native` or `make dma` |
 | Host checks and Q35 with one firmware pair | `make test` |
 | [ArmVirt alone](tools/build.md#boot-the-arm-checkpoint) | `make arm` |
+| [Compare a linker function with Clang](test/ld-trial.md#run-the-trial) | [`make ld-trial`](test/ld-trial.md#ld-trial) with the [external inputs](test/ld-trial.md#prepare-the-inputs) |
 | [Both OVMF pairs and ArmVirt](tools/qemu.md#check-both-uefi-guests) | `make regression` |
 
 For debugging, start with the [context map](CONTEXT-MAP.md) or compare

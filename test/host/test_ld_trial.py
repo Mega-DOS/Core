@@ -4,14 +4,25 @@ See docs/test/ld-trial.md for the distinction between an extract and a rebuild.
 Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """
 
+from pathlib import Path
+import re
 import unittest
 
 from test.q35.execution.check_ld_trial import check_calls
 from test.compiler import COPY_AS, COPY_CC, COPY_LD
-from test.ld_trial import TOOLS, VECTORS, constant, examples
+from test.ld_trial import BUILDCHAIN, TINYCC, TOOLS, VECTORS, constant, examples
 
 
 class LDTrial(unittest.TestCase):
+    def test_trial_guide_matches_driver(self):
+        guide = Path(__file__).resolve().parents[2] / "docs/test/ld-trial.md"
+        text = guide.read_text()
+        pins = re.findall(r"^git -C (\S+) switch --detach ([0-9a-f]+)$", text, re.M)
+        self.assertEqual(pins, [("../Core-cc65", TOOLS["CC"]["core"]),
+                                ("../Buildchain-ld", BUILDCHAIN), ("../tinycc", TINYCC)])
+        rows = re.findall(r"^\| `([a-z-]+)` \| `([^`]+)` \| (\d+) \|", text, re.M)
+        self.assertEqual([(name, args, int(result)) for name, args, result in rows], list(VECTORS))
+
     def test_both_compilers_must_exercise_the_call(self):
         asm = b"align:\n retq\nprogram_main:\n call align\n retq\n"
         check_calls(asm, 1)
