@@ -135,6 +135,10 @@ the reference frame budget through a proposed replacement.
   checks in [the driver](../test/self_host_ld.py), then the seed removal,
   second-program execution and retry matrix in the
   [Q35 observer](../test/q35/execution/check_self_host_ld.py).
+- [Rebuild and replace AS and LD](test/self-host-as.md). Follow the immutable
+  input checks in [the driver](../test/self_host_as.py), then the two rebuilt
+  tools, seed removal, second-program execution and assembler retry matrix in
+  the [Q35 observer](../test/q35/execution/check_self_host_as.py).
 - `run copy source dest log` starts with [image validation](../monitor/docs/program.md).
   [Process](../microkernel/docs/README.md#follow-a-process-result) owns grants and
   execution. The [HAL](../hal/docs/user.md) installs mappings and enters
