@@ -65,6 +65,18 @@ The device authorized to carry developer commands. Being able to print an emerge
 
 An advanced programmable interrupt controller. The I/O APIC routes an external signal to the processor. The local APIC delivers it to the CPU and also supplies the one-shot timer.
 
+**ISR (in-service register)**
+
+The local APIC bitmap of interrupt vectors that the CPU has accepted and whose handlers have not yet sent an end-of-interrupt signal. One 32-bit bank covers 32 vectors.
+
+**IRR (interrupt request register)**
+
+The local APIC bitmap of interrupt vectors that have arrived but are still waiting for CPU service. Like the ISR, it has eight 32-vector banks.
+
+**LVT (local vector table)**
+
+The local APIC entries that assign vectors and delivery modes to local sources such as its timer, thermal sensor, performance counter and local interrupt pins. Masking an LVT entry prevents a new event from that source but cannot recall a vector already in the ISR or IRR.
+
 **MADT**
 
 The ACPI multiple APIC description table. It names the processors, interrupt controllers, nonmaskable interrupt inputs and any changes to legacy interrupt routing.

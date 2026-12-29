@@ -240,7 +240,8 @@ kernel privileges. For a protected program, use [`run`](#run-an-uploaded-program
 If you see `STOP  GO pending interrupt`, the HAL stopped before the jump.
 Save the complete line and guest configuration for
 [Core #64](https://github.com/Mega-DOS/Core/issues/64). The line records any
-in-flight I/O APIC pin, the first ISR and IRR vector with its known source,
+in-flight I/O APIC pin, the first [ISR and IRR](../../hal/docs/GLOSSARY.md)
+vector with its known source,
 timer state and the masked console routes. It distinguishes an injected host
 case from an interrupt observed on Q35. Start a new guest.
 
