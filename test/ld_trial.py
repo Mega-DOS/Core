@@ -14,7 +14,7 @@ import subprocess
 import tempfile
 import time
 
-from test import coff_reader, ld_layout, ld_sections, read_sections
+from test import coff_reader, ld_layout, ld_sections, link_object, read_sections
 from test.compiler import COPY_AS, COPY_CC, COPY_LD, artifact
 from test.q35.execution.check_ld_trial import observe
 from test.regression import PAIRS, REPORTS, save, verify_pair
@@ -84,7 +84,8 @@ def prepare(build, tinycc, folder, record, *, trial=None):
     revision, digest, pins = BUILDCHAIN, ADAPTER, TOOLS
     if trial:
         revision, digest, pins = trial.BUILDCHAIN, trial.ADAPTER, trial.TOOLS
-    layout = trial is ld_layout
+    link = trial is link_object
+    layout = trial is ld_layout or link
     parse = trial is read_sections or layout
     sections = trial is ld_sections
     adapter = build / ".build/ld-trial/md-tcc"
@@ -133,13 +134,30 @@ def prepare(build, tinycc, folder, record, *, trial=None):
     if layout:
         cases.extend(ld_layout.examples(build, ld))
         record["layout_fixture_sha256"] = ld_layout.FIXTURE_SHA256
+    if link:
+        cases.extend(link_object.examples(build, ld))
+        record["link_object_fixture_sha256"] = link_object.FIXTURE_SHA256
+        record["link_object_input_sha256"] = link_object.OBJECT_SHA256
+        # The extract declares INT32_MIN/MAX for both compiler candidates.
+        # Core's forced model header reaches host stdint.h and defines those
+        # macros first. The explicit x86-64 target and the executed LP64
+        # static assertions retain the same model without that forced header.
+        link_flags = list(record["section_flags"])
+        model = str(ROOT / "tools/build/x86_model.h")
+        include = link_flags.index("-include")
+        if link_flags[include + 1] != model:
+            raise ValueError("Unexpected forced target model")
+        del link_flags[include:include + 2]
+        record["link_flags"] = link_flags
     for case, source, expected in cases:
         here = folder / case
         here.mkdir()
         (here / "source.c").write_bytes(source)
         row = dict(source_sha256=sha256(source).hexdigest(), source_bytes=len(source), expected=expected)
         record["cases"][case] = row
-        flags = record["section_flags"] if case in ld_sections.VECTORS or case in ld_layout.VECTORS else clang
+        flags = (link_flags if link and case in link_object.VECTORS else
+                 record["section_flags"] if (case in ld_sections.VECTORS or
+                                              case in ld_layout.VECTORS) else clang)
         if case == "match":
             record["section_offsets"] = ld_sections.check_layout(flags[:-1], source, folder)
         ref = subprocess.run(flags + (["-emit-llvm"] if expected is not None else []) +
@@ -170,7 +188,8 @@ def prepare(build, tinycc, folder, record, *, trial=None):
                 raise ValueError(f"Unexpected TinyCC result for {case}: {result.stderr!r}")
         else:
             # The monitor prints the entire register as an unsigned word.
-            if layout and case in ld_layout.VECTORS:
+            if ((layout and case in ld_layout.VECTORS) or
+                    (link and case in link_object.VECTORS)):
                 row["clang_value"] = parser_reference(clang[0], here, source)
                 row["reference"] = "Clang -std=c23 -O2 on LP64 host"
             elif parse and case in read_sections.VECTORS:
@@ -189,6 +208,8 @@ def prepare(build, tinycc, folder, record, *, trial=None):
                 read_sections.check_calls(case, result.stdout)
             elif layout and case in ld_layout.VECTORS:
                 ld_layout.check_calls(result.stdout)
+            elif link and case in link_object.VECTORS:
+                link_object.check_calls(result.stdout)
             elif b" call align\n" not in result.stdout or b".globl align" in result.stdout:
                 raise ValueError("Expected a call to a local function")
             (here / "tinycc.s").write_bytes(result.stdout)
@@ -209,6 +230,8 @@ def main():
                        help="include LD's complete section parser")
     trial.add_argument("--layout", dest="trial", action="store_const", const=ld_layout,
                        help="include LD's unchanged layout function")
+    trial.add_argument("--link-object", dest="trial", action="store_const", const=link_object,
+                       help="include LD's pure symbol and relocation core")
     parser.add_argument("--evidence-root", type=Path, default=REPORTS)
     args = parser.parse_args()
     args.evidence_root.mkdir(parents=True, exist_ok=True)
@@ -217,7 +240,8 @@ def main():
     suite = {None: "LD alignment extract", coff_reader: "LD alignment and COFF readers",
              ld_sections: "LD alignment, COFF readers and section comparisons",
              read_sections: "LD alignment, COFF readers, names and read_sections",
-             ld_layout: "LD readers, section parser and PE layout"}[args.trial]
+             ld_layout: "LD readers, section parser and PE layout",
+             link_object: "LD pure link_object core"}[args.trial]
     record = dict(suite=suite, full_linker_rebuilt=False)
     if (ROOT / ".git").exists():
         record["core"] = subprocess.check_output(["git", "-C", ROOT, "rev-parse", "HEAD"], text=True).strip()

@@ -8,7 +8,7 @@ Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 from hashlib import sha256
 from time import monotonic
 
-from test import coff_reader, ld_layout, ld_sections, read_sections
+from test import coff_reader, ld_layout, ld_sections, link_object, read_sections
 from test.q35.execution.check_compiler import ERROR, OK, elapsed, get, put
 from test.q35.execution.check_native_copy import check_abi
 from test.q35.execution.check_stack import frames
@@ -47,17 +47,18 @@ def execute(port, folder, origin, expected, assembly=None, *, calls=1, case=None
     """Keep the working intermediates inside the guest through the exit trap."""
     folder.mkdir()
     row = dict(origin=origin)
+    large = case in link_object.VECTORS
     if assembly is None:
         command(port, "create LOG 512")
-        command(port, "create ASM 32K")
+        command(port, "create ASM " + ("128K" if large else "32K"))
         start = monotonic()
         command(port, "run CC SOURCE ASM LOG", OK)
         row["cc_ms"] = elapsed(start)
     else:
         put(port, "ASM", assembly)
-    command(port, "create OBJ 16K")
+    command(port, "create OBJ " + ("32K" if large else "16K"))
     command(port, "create ASLOG 512")
-    command(port, "create RESULT 16K")
+    command(port, "create RESULT " + ("32K" if large else "16K"))
     command(port, "create LDLOG 512")
     for line, key in (("run AS ASM OBJ ASLOG", "as"), ("run LD OBJ RESULT LDLOG", "ld")):
         start = monotonic()
@@ -78,11 +79,13 @@ def execute(port, folder, origin, expected, assembly=None, *, calls=1, case=None
                 row["static_stack_bytes"] = read_sections.check_calls(case, data)
             elif case in ld_layout.VECTORS:
                 row["static_stack_bytes"] = ld_layout.check_calls(data)
+            elif case in link_object.VECTORS:
+                row["static_stack_bytes"] = link_object.check_calls(data)
             elif calls:
                 check_calls(data, calls)
         if name == "OBJ":
             check_abi(data)
-            for trial in (coff_reader, ld_sections, read_sections, ld_layout):
+            for trial in (coff_reader, ld_sections, read_sections, ld_layout, link_object):
                 if case in trial.VECTORS:
                     trial.check_object(case, data)
         if name == "RESULT":
@@ -147,7 +150,7 @@ def observe(port, folder, images, inputs, record):
             if case == "sections":
                 record["coff_control"] = coff_control(port, folder / "coff-control")
         else:
-            if case in ("round-up", "unaligned", "flags", "sections", "layout"):
+            if case in ("round-up", "unaligned", "flags", "sections", "layout", "link-object"):
                 row["short"] = rejected(port, here, b"output full", b".tex")
             if case in read_sections.VECTORS:
                 row["seed"] = parser_control(port, here / "seed", case)
@@ -160,7 +163,11 @@ def observe(port, folder, images, inputs, record):
                 require(row["cc"]["static_stack_bytes"] <= 512 and
                         row["tinycc"]["static_stack_bytes"] <= 512,
                         "Layout stack regression")
-            if case in ("unaligned", "flags", "sections", "layout"):
+            if case == "link-object":
+                require(row["cc"]["static_stack_bytes"] <= 512 and
+                        row["tinycc"]["static_stack_bytes"] <= 512,
+                        "link_object stack regression")
+            if case in ("unaligned", "flags", "sections", "layout", "link-object"):
                 row["repeat"] = execute(port, here / "repeat", "guest CC", expected, **checks)
                 for key in ("unit.s", "unit.obj", "unit.exe"):
                     require(row["repeat"][key] == row["cc"][key], f"Retry changed {key}")
