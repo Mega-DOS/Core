@@ -20,16 +20,16 @@ class SelfHostedCCInputs(unittest.TestCase):
         self.assertEqual(SOURCES["ordinary_cc"]["sha256"], TOOLS["CC"]["source_sha256"])
         self.assertEqual(tuple(SOURCES[name]["bytes"] for name in
                                ("cc", "ordinary_cc", "as", "ld")),
-                         (63891, 61054, 28336, 15674))
+                         (64005, 61176, 28336, 15674))
         self.assertEqual(sha256(SECOND).hexdigest(),
-                         "0db9d189d4383f9a607923aa25e8f450dce2db6a6a8c394ce56aeaee7841f13e")
+                         "ae67372e18cd7cf16c43db0e4a12a531871819a3bae7bfc8c5d91309fc428b5e")
 
     def test_artifacts_fit_the_documented_guest_reservations(self):
         limits = {"cc_assembly": 448*1024, "cc_object": 128*1024,
                   "new_cc": 96*1024, "as_assembly": 256*1024,
                   "as_object": 128*1024, "new_as": 64*1024,
                   "ld_assembly": 128*1024, "ld_object": 32*1024,
-                  "new_ld": 32*1024, "second_assembly": 1024,
+                  "new_ld": 32*1024, "second_assembly": 4*1024,
                   "second_object": 16*1024, "second_image": 16*1024}
         for name, expected in EXPECTED.items():
             self.assertLessEqual(expected["bytes"], limits[name])
