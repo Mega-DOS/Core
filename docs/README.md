@@ -29,8 +29,9 @@ and run the previous program again when its replacement needs one more page.
 Then [build COPY from C](test/native-copy.md) and use it to copy raw bytes.
 
 [Compare guest CC with host TinyCC](test/ld-trial.md#run-the-trial).
-Both can translate the linker’s alignment function. Q35 runs the
-results. The host still builds the complete linker.
+Both can translate the linker’s alignment function. Q35 runs the results.
+Then [rebuild and replace the complete linker](test/self-host-ld.md) and use
+the rebuilt PE to link and run a second program.
 
 [Follow the code in execution order](CONTEXT-MAP.md), from the host compiler to a command on COM1.
 The [glossary map](GLOSSARY-MAP.md) lists the terms each component owns.
@@ -86,6 +87,7 @@ private variables copy and disposable disk.
 | Host checks and Q35 with one firmware pair | `make test` |
 | [ArmVirt alone](tools/build.md#boot-the-arm-checkpoint) | `make arm` |
 | [Compare a linker function with Clang](test/ld-trial.md#run-the-trial) | [`make ld-trial`](test/ld-trial.md#ld-trial) with the [external inputs](test/ld-trial.md#prepare-the-inputs) |
+| [Rebuild and replace LD](test/self-host-ld.md#run-the-proof) | `make self-host-ld BUILDCHAIN=../Buildchain` |
 | [Both OVMF pairs and ArmVirt](tools/qemu.md#check-both-uefi-guests) | `make regression` |
 
 For debugging, start with the [context map](CONTEXT-MAP.md) or compare
