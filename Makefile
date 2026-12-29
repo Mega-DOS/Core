@@ -12,7 +12,7 @@ export ARCH PLATFORM CLANG
 HOST_CC = python3 -B tools/build/host.py
 export PYTHONPATH := .
 
-.PHONY: build arm portable programs run display keyboard recovery artifacts dma native billy test regression compiler assembler linker tool-images native-copy test-host test-display test-keys test-buffers test-transfer test-process test-handoff test-target test-memory test-placement test-virt test-discovery test-apic test-cpu test-console test-route test-windows test-remapping
+.PHONY: build arm portable programs run display keyboard recovery artifacts dma native billy test regression compiler assembler linker tool-images native-copy ld-trial test-host test-display test-keys test-buffers test-transfer test-process test-handoff test-target test-memory test-placement test-virt test-discovery test-apic test-cpu test-console test-route test-windows test-remapping
 
 build:
 	python3 -B tools/build/build.py
@@ -206,6 +206,7 @@ endif
 	python3 -B test/host/test_linker.py
 	python3 -B test/host/test_tool_images.py
 	python3 -B test/host/test_native_copy.py
+	python3 -B test/host/test_ld_trial.py
 	python3 -B hal/test/cpu/aarch64/test_arm_stack.py
 	python3 -B test/host/test_virt.py
 	python3 -B test/host/test_engine.py
@@ -236,6 +237,10 @@ native-copy:
 		$(if $(ASSEMBLER_DIR),--assembler-dir "$(ASSEMBLER_DIR)") \
 		$(if $(LINKER_DIR),--linker-dir "$(LINKER_DIR)") \
 		$(if $(COPY_SOURCE),--copy-source "$(COPY_SOURCE)") $(NATIVE_COPY_ARGS)
+
+ld-trial: build
+	python3 -Bu -m test.ld_trial $(if $(BUILDCHAIN),--buildchain "$(BUILDCHAIN)") \
+		$(if $(TINYCC),--tinycc "$(TINYCC)") $(LD_TRIAL_ARGS)
 
 regression:
 	@echo "External CC, AS and LD unexercised by Core regression. See docs/test/linker.md."

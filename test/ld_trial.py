@@ -1,0 +1,163 @@
+"""test/ld_trial.py | Compare pinned Buildchain tools on real LD source.
+
+Run explicitly with local trusted inputs. No downloads or host preprocessing
+of candidate C. See docs/test/ld-trial.md for supported builds and limits.
+Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
+"""
+
+import argparse
+from hashlib import sha256
+import json
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+import time
+
+from test.compiler import COPY_AS, COPY_CC, COPY_LD, artifact
+from test.q35.execution.check_ld_trial import observe
+from test.regression import PAIRS, REPORTS, save, verify_pair
+from tools.build.disk import disk_image
+from tools.build.ports import CPUS, ROOT, check_efi
+from tools.qemu.engine import resolve
+from tools.qemu.q35 import STANDARD_VGA, guest
+
+BUILDCHAIN = "0d0daf182ee19f34333aa154016d3410c08be066"
+TINYCC = "3d75aa81765c1231b00a54249e3febb3619f0fb0"
+ADAPTER = "0188d1f1cdf2187c36db838b93ff095bd29a82b5ac82cc7214ecbec15d062505"
+TOOLS = {
+    "CC": dict(COPY_CC, buildchain=BUILDCHAIN, bytes=18944,
+               source_sha256="e9e75be3f4ee61941de8c58063d1f4e1c7a05fe100b5dd76c7a8fb4630744417",
+               sha256="a01f3dc422bfd2f9daa0c38df0f3e3387fb86f1a351b83fc5f841c10078efadf"),
+    "AS": dict(COPY_AS, buildchain=BUILDCHAIN, bytes=12288,
+               source_sha256="92036fc7e9e0b95663056f30a44125f5da24b57b9579eecbc47196ccaa24aa1f",
+               sha256="5db14b8c10ff22bfe5ba7b3d65faac8a8ec35aeeeda2ee53d944c2a446b195a3"),
+    "LD": dict(COPY_LD, buildchain=BUILDCHAIN),
+}
+# Independent worked examples. Keep the full return word, including bit 31.
+VECTORS = (("round-up", "513, 512", 1024), ("exact", "4096, 4096", 4096),
+           ("zero", "0, 512", 0), ("order", "17, 4", 20),
+           ("wrap", "-1, 512", 0), ("widen", "-1, 1", 4294967295),
+           ("nested", "1, align(9, 8)", 16))
+
+
+def examples(ld):
+    if sha256(ld).hexdigest() != TOOLS["LD"]["source_sha256"]:
+        raise ValueError("Unexpected LD source")
+    align, = (line for line in ld.splitlines(keepends=True) if line.startswith(b"static unsigned align("))
+    yield "full-ld", ld, None
+    yield "malformed", align + b"long program_main(void) { return align(1, ); }\n", None
+    for case, args, expected in VECTORS:
+        yield case, align + f"long program_main(void) {{ return align({args}); }}\n".encode(), expected
+
+
+def constant(ir):
+    # Refuse ambiguous IR, including a constant return from some other function.
+    body = re.findall(rb"^define [^\n]*\bi64 @program_main\(\)[^{]*\{([^}]*)\}", ir, re.M)
+    if len(body) != 1:
+        raise ValueError("Expected one Clang entry")
+    match = re.fullmatch(rb"\s*ret i64 (-?[0-9]+)\s*", body[0])
+    if not match:
+        raise ValueError("Clang did not reduce the entry to a constant")
+    return int(match[1])
+
+
+def prepare(build, tinycc, folder, record):
+    adapter = build / ".build/ld-trial/md-tcc"
+    if sha256(adapter.read_bytes()).hexdigest() != ADAPTER:
+        raise ValueError("Unexpected host TinyCC adapter")
+    for repo, revision in [(build, BUILDCHAIN), (tinycc, TINYCC)]:
+        if subprocess.check_output(["git", "-C", repo, "rev-parse", "HEAD"], text=True).strip() != revision:
+            raise ValueError(f"Expected {revision} in {repo}")
+    headers = ROOT / "test/guest/x86_64"
+    record["headers"] = {}
+    for header, digest in [
+        (tinycc / "include/stddef.h", "c42eaa62f574527b8d0d64f802b20c27ebeb66feb2c3608e9b9659225ad6ed45"),
+        (headers / "streams.h", "4f9583b90e312973c699e9dc5915b6559e6534f331af23e0c520b1241ebc99ac"),
+    ]:
+        if sha256(header.read_bytes()).hexdigest() != digest:
+            raise ValueError(f"Unexpected header {header.name}")
+        record["headers"][header.name] = digest
+    cpu = CPUS["x86_64"]
+    clang = cpu.compiler() + cpu.flags() + ["-Os", "-iquote", str(headers), "-S"]
+    record.update(buildchain=BUILDCHAIN, tinycc=TINYCC, adapter=ADAPTER, flags=clang,
+                  clang=subprocess.check_output([clang[0], "--version"], text=True).splitlines()[0],
+                  cases={})
+    images = {}
+    for name, pin in TOOLS.items():
+        images[name], record[name] = artifact(build / ".build" / pin["experiment"], folder / name, pin)
+
+    inputs = []
+    for case, source, expected in examples((build / "experiments/ld/ld.c").read_bytes()):
+        here = folder / case
+        here.mkdir()
+        (here / "source.c").write_bytes(source)
+        row = dict(source_sha256=sha256(source).hexdigest(), expected=expected)
+        record["cases"][case] = row
+        ref = subprocess.run(clang + (["-emit-llvm"] if expected is not None else []) +
+                             ["-x", "c", "-", "-o", "-"], input=source, capture_output=True, timeout=30)
+        (here / "clang.log").write_bytes(ref.stderr)
+        (here / ("clang.ll" if expected is not None else "clang.s")).write_bytes(ref.stdout)
+        if case == "malformed":
+            if ref.returncode != 1 or b"expected expression" not in ref.stderr:
+                raise ValueError("Expected Clang syntax error")
+        else:
+            ref.check_returncode()
+        start = time.monotonic()
+        result = subprocess.run([adapter, tinycc / "include", headers], input=source,
+                                capture_output=True, timeout=30)
+        row["host_tcc_ms"] = round((time.monotonic() - start) * 1000, 2)
+        (here / "tinycc.log").write_bytes(result.stderr)
+        if expected is None:
+            full = case == "full-ld"
+            row["diagnostic"] = "expected long or unsigned function" if full else "expected expression"
+            reason = b"include file 'stdint.h' not found" if full else b"expression expected"
+            if result.returncode != 1 or result.stdout or reason not in result.stderr:
+                raise ValueError(f"Unexpected TinyCC result for {case}: {result.stderr!r}")
+        else:
+            row["clang_value"] = constant(ref.stdout)
+            if row["clang_value"] != expected:
+                raise ValueError(f"Clang disagrees for {case}")
+            result.check_returncode()
+            if b" call align\n" not in result.stdout or b".globl align" in result.stdout:
+                raise ValueError("Expected a call to a local function")
+            (here / "tinycc.s").write_bytes(result.stdout)
+        inputs.append((case, source, expected, result.stdout))
+    return images, inputs
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--buildchain", type=Path, required=True)
+    parser.add_argument("--tinycc", type=Path, required=True)
+    parser.add_argument("--evidence-root", type=Path, default=REPORTS)
+    args = parser.parse_args()
+    args.evidence_root.mkdir(parents=True, exist_ok=True)
+    folder = Path(tempfile.mkdtemp(prefix="ld-trial-", dir=args.evidence_root)).resolve()
+    print("LD trial", folder, flush=True)
+    record = dict(suite="LD alignment extract", full_linker_rebuilt=False)
+    if (ROOT / ".git").exists():
+        record["core"] = subprocess.check_output(["git", "-C", ROOT, "rev-parse", "HEAD"], text=True).strip()
+        record["dirty"] = bool(subprocess.check_output(["git", "-C", ROOT, "status", "--porcelain"]))
+    try:
+        images, inputs = prepare(args.buildchain.resolve(), args.tinycc.resolve(), folder, record)
+        monitor = (ROOT / ".build/monitor.efi").read_bytes()
+        check_efi(monitor, CPUS["x86_64"], "monitor")
+        record["monitor_sha256"] = sha256(monitor).hexdigest()
+        fw = PAIRS["q35"][1]
+        pair = fw / "edk2-x86_64-code.fd", fw / "edk2-i386-vars.fd"
+        fixture = json.loads((ROOT / "tools/qemu/ovmf.json").read_text())["q35"]
+        verify_pair(pair, fixture)
+        machine = resolve("x86_64", folder, None, None, *pair)
+        with guest(*machine, disk_image(monitor), extra=STANDARD_VGA, evidence_dir=folder) as port:
+            observe(port, folder, images, inputs, record)
+        verify_pair(pair, fixture)
+    except Exception as exc:
+        save(folder, dict(record, error=str(exc)), "failed")
+        raise
+    save(folder, record, "passed")
+    print("LD extract passed on Q35. Full linker remains blocked.")
+
+
+if __name__ == "__main__":
+    main()

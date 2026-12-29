@@ -116,6 +116,10 @@ the reference frame budget through a proposed replacement.
 - [Build COPY from C](test/native-copy.md) and follow the
   [guest stream checks](../test/q35/execution/check_native_copy.py)
   and [host fixtures](../test/host/test_native_copy.py).
+- [Compare the two compilers on LD](test/ld-trial.md). Follow the
+  [Clang reference and input checks](../test/ld_trial.py),
+  [guest handoff](../test/q35/execution/check_ld_trial.py) and
+  [observer tests](../test/host/test_ld_trial.py).
 - `run copy source dest log` starts with [image validation](../monitor/docs/program.md).
   [Process](../microkernel/docs/README.md#follow-a-process-result) owns grants and
   execution. The [HAL](../hal/docs/user.md) installs mappings and enters
