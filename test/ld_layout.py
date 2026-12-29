@@ -13,9 +13,9 @@ from test.compiler import COPY_AS, COPY_CC, COPY_LD
 from test.ld_sections import TABLE
 from test.q35.execution.assembler_output import HEADER, SECTION
 
-BUILDCHAIN = "d27773bf0f55680b6ace0f39d62a4652080d7d0c"
+BUILDCHAIN = "4263ffdbb04a4de418ca9252f101407e6c5a87ca"
 ADAPTER = "02c0abb9c050a91ef59a63740355e0c0f495db2762c90cdc5eb98607fce5291c"
-FIXTURE_SHA256 = "05ed25921f1804be782628d536c7d33c6ce04fafa54c3d6e12876a741b639dc1"
+FIXTURE_SHA256 = "e914b15560e511e32f8f6d120904b2ffc68c80fc965a9c56e35d5dbb2f5d1529"
 SOURCE_SHA256 = "bd2329785a566b82849424abf6ddef9559e02deeb47520f815016ed7339cb00e"
 CASE = "layout"
 VECTORS = {CASE: 0}
@@ -104,4 +104,3 @@ def check_object(case, obj):
     if (bytes((17, 34, 51, 68)) not in rdata or b"Mega-DOS" not in rdata or
             TABLE not in data or sections[b".bss"][3] < 135228):
         raise ValueError("Missing layout storage")
-

@@ -4,7 +4,7 @@
 
 This is the next bounded step toward rebuilding LD. Both compiler candidates
 translate the same source assembled by
-[`layout_case.py`](https://github.com/Mega-DOS/Buildchain/blob/d27773bf0f55680b6ace0f39d62a4652080d7d0c/experiments/ld-trial/layout_case.py).
+[`layout_case.py`](https://github.com/Mega-DOS/Buildchain/blob/4263ffdbb04a4de418ca9252f101407e6c5a87ca/experiments/ld-trial/layout_case.py).
 That fixture copies LD's `align`, `write_le`, `copy` and `layout` bodies
 byte-for-byte, stages one `.text` section and checks the PE header cursor,
 section addresses and four payload bytes.
@@ -23,7 +23,7 @@ a clean Buildchain checkout at the layout revision.
 git clone --no-checkout https://github.com/Mega-DOS/Core.git ../Core-cc65
 git -C ../Core-cc65 switch --detach ac82d547e7a8ab3bd1ab0c38ef29e6761cb0c3ab
 git clone --no-checkout https://github.com/Mega-DOS/Buildchain.git ../Buildchain-layout
-git -C ../Buildchain-layout switch --detach d27773bf0f55680b6ace0f39d62a4652080d7d0c
+git -C ../Buildchain-layout switch --detach 4263ffdbb04a4de418ca9252f101407e6c5a87ca
 git clone --no-checkout https://repo.or.cz/tinycc.git ../tinycc
 git -C ../tinycc switch --detach 3d75aa81765c1231b00a54249e3febb3619f0fb0
 make -C ../Buildchain-layout -j3 stream-compiler assembler linker MD_CORE=../Core-cc65
@@ -77,4 +77,3 @@ In the recorded Fedora Clang/LLD 23 and QEMU 10.0.12 run, the layout row was:
 
 The first and repeat CC artifact hashes match. Host and guest timings have
 different boundaries and must not be compared as compiler benchmarks.
-
