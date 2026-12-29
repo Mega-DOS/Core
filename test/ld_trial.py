@@ -14,7 +14,7 @@ import subprocess
 import tempfile
 import time
 
-from test import coff_reader
+from test import coff_reader, ld_sections
 from test.compiler import COPY_AS, COPY_CC, COPY_LD, artifact
 from test.q35.execution.check_ld_trial import observe
 from test.regression import PAIRS, REPORTS, save, verify_pair
@@ -63,9 +63,11 @@ def constant(ir):
     return int(match[1])
 
 
-def prepare(build, tinycc, folder, record, *, readers=False):
+def prepare(build, tinycc, folder, record, *, readers=False, sections=False):
     revision, digest, pins = BUILDCHAIN, ADAPTER, TOOLS
-    if readers:
+    if sections:
+        revision, digest, pins = ld_sections.BUILDCHAIN, ld_sections.ADAPTER, ld_sections.TOOLS
+    elif readers:
         revision, digest, pins = coff_reader.BUILDCHAIN, coff_reader.ADAPTER, coff_reader.TOOLS
     adapter = build / ".build/ld-trial/md-tcc"
     if sha256(adapter.read_bytes()).hexdigest() != digest:
@@ -95,15 +97,24 @@ def prepare(build, tinycc, folder, record, *, readers=False):
     inputs = []
     ld = (build / "experiments/ld/ld.c").read_bytes()
     cases = list(examples(ld))
-    if readers:
+    if readers or sections:
         cases.extend(coff_reader.examples(ld))
+    if sections:
+        cases.extend(ld_sections.examples(ld))
+        # -Os keeps a loop for the seven-byte prefix. Use the same -O2
+        # reference for every new comparison so the IR has one constant.
+        record["section_flags"] = cpu.compiler() + cpu.flags() + ["-O2", "-iquote", str(headers), "-S"]
+        record["tinycc_defines"] = {"bool": "_Bool", "true": "1", "false": "0"}
     for case, source, expected in cases:
         here = folder / case
         here.mkdir()
         (here / "source.c").write_bytes(source)
         row = dict(source_sha256=sha256(source).hexdigest(), source_bytes=len(source), expected=expected)
         record["cases"][case] = row
-        ref = subprocess.run(clang + (["-emit-llvm"] if expected is not None else []) +
+        flags = record["section_flags"] if case in ld_sections.VECTORS else clang
+        if case == "match":
+            record["section_offsets"] = ld_sections.check_layout(flags[:-1], source, folder)
+        ref = subprocess.run(flags + (["-emit-llvm"] if expected is not None else []) +
                              ["-x", "c", "-", "-o", "-"], input=source, capture_output=True, timeout=30)
         (here / "clang.log").write_bytes(ref.stderr)
         (here / ("clang.ll" if expected is not None else "clang.s")).write_bytes(ref.stdout)
@@ -121,7 +132,9 @@ def prepare(build, tinycc, folder, record, *, readers=False):
             row["diagnostic"], reason = {
                 "full-ld": ("expected long or unsigned function", b"include file 'stdint.h' not found"),
                 "malformed": ("expected expression", b"expression expected"),
-                "sections": ("line 4, byte 729 - expected long or unsigned function",
+                "sections": ("line 28, byte 1956 - static const char unsupported",
+                             b"integer multiplication unsupported") if sections else
+                            ("line 4, byte 729 - expected long or unsigned function",
                              b"';' expected (got 'equal')"),
             }[case]
             row["tinycc_rejected"] = result.stderr.decode().splitlines()[-1] if result.stderr else ""
@@ -135,6 +148,8 @@ def prepare(build, tinycc, folder, record, *, readers=False):
             result.check_returncode()
             if case in coff_reader.VECTORS:
                 coff_reader.check_calls(case, result.stdout)
+            elif case in ld_sections.VECTORS:
+                ld_sections.check_calls(result.stdout)
             elif b" call align\n" not in result.stdout or b".globl align" in result.stdout:
                 raise ValueError("Expected a call to a local function")
             (here / "tinycc.s").write_bytes(result.stdout)
@@ -146,21 +161,24 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--buildchain", type=Path, required=True)
     parser.add_argument("--tinycc", type=Path, required=True)
-    parser.add_argument("--coff-reader", action="store_true",
-                        help="use the reader seeds and run the additional COFF cases")
+    trial = parser.add_mutually_exclusive_group()
+    trial.add_argument("--coff-reader", action="store_true", help="run the original COFF reader trial")
+    trial.add_argument("--sections", action="store_true", help="run alignment, readers and section comparisons")
     parser.add_argument("--evidence-root", type=Path, default=REPORTS)
     args = parser.parse_args()
     args.evidence_root.mkdir(parents=True, exist_ok=True)
     folder = Path(tempfile.mkdtemp(prefix="ld-trial-", dir=args.evidence_root)).resolve()
     print("LD trial", folder, flush=True)
     suite = "LD alignment and COFF readers" if args.coff_reader else "LD alignment extract"
+    if args.sections:
+        suite = "LD alignment, COFF readers and section comparisons"
     record = dict(suite=suite, full_linker_rebuilt=False)
     if (ROOT / ".git").exists():
         record["core"] = subprocess.check_output(["git", "-C", ROOT, "rev-parse", "HEAD"], text=True).strip()
         record["dirty"] = bool(subprocess.check_output(["git", "-C", ROOT, "status", "--porcelain"]))
     try:
         images, inputs = prepare(args.buildchain.resolve(), args.tinycc.resolve(),
-                                 folder, record, readers=args.coff_reader)
+                                 folder, record, readers=args.coff_reader, sections=args.sections)
         monitor = (ROOT / ".build/monitor.efi").read_bytes()
         check_efi(monitor, CPUS["x86_64"], "monitor")
         record["monitor_sha256"] = sha256(monitor).hexdigest()

@@ -120,6 +120,10 @@ def check_calls(case, assembly):
         # saved RBP accounts for another eight before local allocation.
         depth = peak = 16
         for line in body[2:-1]:
+            # The new CC reuses frame slots for intermediate values.
+            # A smaller prologue is only valid if it still covers them.
+            if any(int(n) > depth - 16 for n in re.findall(rb"-(\d+)\(%rbp\)", line)):
+                raise ValueError("Reader slot outside reserved frame")
             if line.startswith(b"call "):
                 if depth % 16:
                     raise ValueError("Misaligned reader call")

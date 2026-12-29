@@ -8,7 +8,7 @@ Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 from hashlib import sha256
 from time import monotonic
 
-from test import coff_reader
+from test import coff_reader, ld_sections
 from test.q35.execution.check_compiler import ERROR, OK, elapsed, get, put
 from test.q35.execution.check_native_copy import check_abi
 from test.q35.execution.check_stack import frames
@@ -43,7 +43,7 @@ def check_calls(assembly, count):
             and lines.count(b"call align") == count, "Expected calls to a local align")
 
 
-def execute(port, folder, origin, expected, assembly=None, *, calls=1, reader=None):
+def execute(port, folder, origin, expected, assembly=None, *, calls=1, reader=None, section=None):
     """Keep the working intermediates inside the guest through the exit trap."""
     folder.mkdir()
     row = dict(origin=origin)
@@ -72,12 +72,16 @@ def execute(port, folder, origin, expected, assembly=None, *, calls=1, reader=No
                 require(data == assembly, "Uploaded assembly changed")
             if reader:
                 row["static_stack_bytes"] = coff_reader.check_calls(reader, data)
+            elif section:
+                row["static_stack_bytes"] = ld_sections.check_calls(data)
             elif calls:
                 check_calls(data, calls)
         if name == "OBJ":
             check_abi(data)
             if reader:
                 coff_reader.check_object(reader, data)
+            if section:
+                ld_sections.check_object(section, data)
         if name == "RESULT":
             check_program(data, CPUS["x86_64"], filename)
     if assembly is None:
@@ -121,13 +125,19 @@ def observe(port, folder, images, inputs, record):
             if case == "sections":
                 record["coff_control"] = coff_control(port, folder / "coff-control")
         else:
-            if case in ("round-up", "unaligned"):
+            if case in ("round-up", "unaligned", "flags"):
                 row["short"] = rejected(port, here, b"output full", b".tex")
-            checks = (dict(reader=case) if case in coff_reader.VECTORS else
-                      dict(calls=2 if case == "nested" else 1))
+            if case in ld_sections.VECTORS:
+                checks = dict(section=case)
+            elif case in coff_reader.VECTORS:
+                checks = dict(reader=case)
+            else:
+                checks = dict(calls=2 if case == "nested" else 1)
             row["cc"] = execute(port, here / "cc", "guest CC", expected, **checks)
             row["tinycc"] = execute(port, here / "tinycc", "host TinyCC", expected, text, **checks)
-            if case == "unaligned":
+            if case == "unaligned" and record["buildchain"] == ld_sections.BUILDCHAIN:
+                require(row["cc"]["static_stack_bytes"] <= 112, "Reader stack regression")
+            if case in ("unaligned", "flags"):
                 row["repeat"] = execute(port, here / "repeat", "guest CC", expected, **checks)
                 for key in ("unit.s", "unit.obj", "unit.exe"):
                     require(row["repeat"][key] == row["cc"][key], f"Retry changed {key}")

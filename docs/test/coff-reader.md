@@ -12,6 +12,9 @@ CC translates C in the guest. TinyCC translates the same C on the host.
 Both paths run guest AS, LD and the resulting program. The complete linker
 still needs a writable input buffer, streams and a section parser.
 
+Continue with [the section declarations and equality loop](sections.md)
+for the next comparison and the smaller reader frames.
+
 ## Run the comparison
 
 Use the [alignment trial prerequisites](ld-trial.md#run-the-trial) and

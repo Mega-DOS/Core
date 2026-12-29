@@ -9,7 +9,7 @@ import re
 from struct import pack_into, unpack_from
 import unittest
 
-from test import coff_reader as reader
+from test import coff_reader as reader, ld_sections as sections
 from test.q35.execution.check_ld_trial import check_calls
 from test.q35.execution.check_native_copy import check_abi
 from test.compiler import COPY_AS, COPY_CC, COPY_LD
@@ -61,9 +61,52 @@ class LDTrial(unittest.TestCase):
         self.assertEqual(reader.check_calls("machine", asm), 64)
         for bad in (asm.replace(b"call u16", b"call u32"), asm.replace(b"$16", b"$8"),
                     b".globl u16\n" + asm, b".globl obj\n" + asm, asm.replace(load, b"", 1),
-                    asm.replace(b"call u16", b"jmp u16"), asm.replace(b"$16", b"$16384")):
+                    asm.replace(b"call u16", b"jmp u16"), asm.replace(b"$16", b"$16384"),
+                    asm.replace(b"call u16", b"movq %rax, -24(%rbp)\n call u16")):
             with self.assertRaises(ValueError):
                 reader.check_calls("machine", bad)
+
+    def test_section_guide_and_layout(self):
+        guide = Path(__file__).resolve().parents[2] / "docs/test/sections.md"
+        text = guide.read_text()
+        self.assertIn("git -C ../Buildchain-sections switch --detach " + sections.BUILDCHAIN, text)
+        self.assertIn("LD_TRIAL_ARGS=--sections", text)
+        exits = re.findall(r"^\| `([a-z-]+)` \| (\d+) \|", text, re.M)
+        self.assertEqual(dict(exits), {k: str(v[-1]) for k, v in sections.VECTORS.items()})
+        self.assertEqual(sections.TOOLS["LD"]["sha256"], reader.TOOLS["LD"]["sha256"])
+        self.assertNotEqual(sections.BUILDCHAIN, reader.BUILDCHAIN)
+        self.assertEqual(len(sections.TABLE), 240)
+        self.assertEqual(sections.TABLE[160:172], b".mdstack" + bytes(4))
+        self.assertEqual(unpack_from("<I", sections.TABLE, 92)[0], 0xc0400040)
+        self.assertEqual(sections.payload("after-nul"), sections.payload("prefix"))
+        self.assertEqual(sections.payload("after-nul")[20:28], b".text\0\0\x80")
+
+    def test_section_comparison_has_a_real_loop(self):
+        prologue = b" pushq %rbp\n movq %rsp, %rbp\n subq $16, %rsp\n"
+        asm = (b"equal:\n" + prologue + b" movq %rdx, -8(%rbp)\n.L0:\n"
+               b" movzbq (%rax), %rax\n movzbq (%rcx), %rcx\n je .L1\n jmp .L0\n.L1:\n"
+               b" leave\n retq\n.globl program_main\nprogram_main:\n" + prologue +
+               b" call equal\n leave\n retq\n")
+        self.assertEqual(sections.check_calls(asm), 64)
+        for bad in (asm.replace(b"jmp .L0", b"jmp .L1"), asm.replace(b"call equal", b"call other"),
+                    asm.replace(b"$16", b"$24"), asm.replace(b"-8", b"-32"),
+                    asm.replace(b"%rdx", b"%rdi"), b".globl equal\n" + asm):
+            with self.assertRaises(ValueError):
+                sections.check_calls(bad)
+
+    def test_section_object_checks_storage_and_padding(self):
+        obj = bytearray(220) + reader.OBJECT + sections.TABLE
+        pack_into("<HHIIIHH", obj, 0, 0x8664, 5, 0, len(obj), 0, 0, 0)
+        for i, (key, size, raw) in enumerate((("CODE", 0, 0), ("CONST", 256, 220),
+                                              ("DATA", 240, 476), ("ZERO", 56, 0), ("ABI", 0, 0))):
+            name, flags = sections.ROWS[key]
+            pack_into("<8s8xII12xI", obj, 20+i*40, name, size, raw, flags)
+        sections.check_object("match", obj)
+        for index in (2, 140+16, 140+20, 220+27, 476+9, 476+12, 476+39, 476+239):
+            bad = obj.copy()
+            bad[index] ^= 1
+            with self.assertRaises(ValueError):
+                sections.check_object("match", bad)
 
     def test_reader_object_requires_two_local_rel32_sites(self):
         # A tiny independent object with two LEAs and a local data symbol.
