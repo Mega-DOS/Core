@@ -238,8 +238,11 @@ BREAK, all buffers and any parked program. The destination runs with
 kernel privileges. For a protected program, use [`run`](#run-an-uploaded-program).
 
 If you see `STOP  GO pending interrupt`, the HAL stopped before the jump.
-Save the serial log and the guest configuration for [Core #64](https://github.com/Mega-DOS/Core/issues/64).
-The message alone cannot identify the interrupt. Start a new guest.
+Save the complete line and guest configuration for
+[Core #64](https://github.com/Mega-DOS/Core/issues/64). The line records any
+in-flight I/O APIC pin, the first ISR and IRR vector with its known source,
+timer state and the masked console routes. It distinguishes an injected host
+case from an interrupt observed on Q35. Start a new guest.
 
 To exercise DMA retirement, run `read 1` and then `go takeover`.
 Look for a new root, two fault records and `TAKEOVER OK`. The CPU halts

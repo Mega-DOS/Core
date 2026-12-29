@@ -51,6 +51,12 @@ static void mask_inputs(void) {
     }
 }
 
+static unsigned pending_delivery(void) {
+    for (unsigned pin = 0; pin < pins; ++pin)
+        if (read_io(REDIRECT + 2 * pin) & DELIVERY_PENDING) return pin;
+    return APIC_NO_PIN;
+}
+
 void start_interrupts(const struct madt *m, const struct console_resources *console) {
     resources = console;
     wiring = m;
@@ -77,6 +83,9 @@ void start_interrupts(const struct madt *m, const struct console_resources *cons
 
 static struct binding routes[INPUT_COUNT];
 static bool polling;
+// One CPU reaches this terminal path. Static storage keeps the diagnostic
+// off the handoff stack and remains valid until stop() resets the board.
+static char pending_reason[256];
 
 bool keyboard_routable(void) {
     struct binding route;
@@ -85,7 +94,7 @@ bool keyboard_routable(void) {
 
 static void verify(const struct binding *r) {
     // Delivery status and remote IRR belong to the controller.
-    uint32_t low = read_io(r->index) & ~((1u << 12) | (1u << 14));
+    uint32_t low = read_io(r->index) & ~(DELIVERY_PENDING | REMOTE_IRR);
     if (low != wake_entry(r->entry, !polling) || read_io(r->index + 1) != r->destination)
         stop("console IRQ binding");
 }
@@ -114,11 +123,39 @@ void console_wake(bool waiting) {
     }
 }
 
+static void refuse_pending(void) {
+    // Once every pin is masked, delivery status can only retire. Read it
+    // before the local APIC: a clear result means any earlier message was
+    // already accepted and must be visible in the later ISR/IRR snapshot.
+    struct apic_stop_state state = {
+        .delivery_pin = pending_delivery(),
+        .polling = polling,
+    };
+    state.timer_lvt = lapic[0x320 / 4];
+    state.timer_initial = lapic[0x380 / 4];
+    state.timer_current = lapic[0x390 / 4];
+    for (unsigned i = 0; i < INPUT_COUNT; ++i) {
+        const struct binding *route = &routes[i];
+        if (!route->index) continue;
+        state.routes[i] = (struct apic_route_state){
+            .expected = route->entry,
+            .observed = read_io(route->index),
+            .destination = read_io(route->index + 1),
+        };
+    }
+    apic_pending(lapic, &state.pending);
+    if (apic_quiescent(&state)) return;
+    if (!apic_stop_reason(pending_reason, sizeof pending_reason, &state))
+        stop("GO pending diagnostic");
+    stop(pending_reason);
+}
+
 void stop_interrupts(void) {
     for (unsigned i = 0; i < INPUT_COUNT; ++i)
         if (routes[i].index) verify(&routes[i]);
     mask_inputs();
     check_pics();
-    // Masking cannot recall a vector already accepted by the CPU.
-    if (!apic_idle(lapic)) stop("GO pending interrupt");
+    // Masking cannot recall a delivery already in flight or a vector
+    // already accepted by the local APIC.
+    refuse_pending();
 }

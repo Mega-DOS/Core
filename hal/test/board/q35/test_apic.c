@@ -5,17 +5,88 @@
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 
 #include <assert.h>
+#include <string.h>
 #include "q35/apic.h"
 #include "q35/bar.h"
 
-int main(void) {
+static void pending_interrupts(void) {
     uint32_t bank[1024] = {0};
-    assert(apic_idle(bank));
-    bank[0x120 / 4] = 1u << 4; // COM1 in service
-    assert(!apic_idle(bank));
-    bank[0x120 / 4] = 0;
-    bank[0x220 / 4] = 1u << 16; // timer queued before it was masked
-    assert(!apic_idle(bank));
+    struct apic_pending pending;
+    assert(!apic_pending(bank, &pending));
+    assert(!pending.isr.banks && pending.isr.bank == APIC_BANK_COUNT
+           && pending.isr.vector == APIC_NO_VECTOR);
+    assert(!pending.irr.banks && pending.irr.bank == APIC_BANK_COUNT
+           && pending.irr.vector == APIC_NO_VECTOR);
+
+    bank[0x120 / 4] = 1u << 4; // ISR group 2, COM1 vector 44.
+    assert(apic_pending(bank, &pending));
+    assert(pending.isr.banks == 1u << 2 && pending.isr.bank == 2
+           && pending.isr.bits == 1u << 4 && pending.isr.vector == SERIAL_VECTOR);
+    assert(!pending.irr.banks);
+
+    // Preserve the complete set of nonzero groups while selecting the
+    // first vector in each class for a compact terminal diagnostic.
+    bank[0x170 / 4] = 1u << 31;
+    bank[0x220 / 4] = 1u << 16; // IRR group 2, timer vector 50.
+    bank[0x250 / 4] = 1u;
+    assert(apic_pending(bank, &pending));
+    assert(pending.isr.banks == ((1u << 2) | (1u << 7))
+           && pending.isr.bank == 2 && pending.isr.vector == SERIAL_VECTOR);
+    assert(pending.irr.banks == ((1u << 2) | (1u << 5))
+           && pending.irr.bank == 2 && pending.irr.bits == 1u << 16
+           && pending.irr.vector == TIMER_VECTOR);
+
+    assert(apic_vector_source(KEYBOARD_VECTOR) == APIC_SOURCE_KEYBOARD);
+    assert(apic_vector_source(SERIAL_VECTOR) == APIC_SOURCE_SERIAL);
+    assert(apic_vector_source(TIMER_VECTOR) == APIC_SOURCE_TIMER);
+    assert(apic_vector_source(0x62) == APIC_SOURCE_OTHER);
+}
+
+static void interrupt_quiescence(void) {
+    struct apic_stop_state state = {.delivery_pin = APIC_NO_PIN};
+    assert(apic_quiescent(&state));
+    state.delivery_pin = 3;
+    assert(!apic_quiescent(&state));
+    state.delivery_pin = APIC_NO_PIN;
+    state.pending.isr.banks = 1;
+    assert(!apic_quiescent(&state));
+    state.pending.isr.banks = 0;
+    state.pending.irr.banks = 1;
+    assert(!apic_quiescent(&state));
+}
+
+static void pending_reason(void) {
+    const struct apic_stop_state state = {
+        .pending = {
+            .isr = {.banks = 1u << 2, .bank = 2, .vector = SERIAL_VECTOR,
+                    .bits = 1u << 4},
+            .irr = {.banks = (1u << 2) | (1u << 5), .bank = 2,
+                    .vector = TIMER_VECTOR, .bits = 1u << 16},
+        },
+        .timer_lvt = MASKED | TIMER_VECTOR,
+        .routes = {
+            [UART_INPUT] = {.expected = SERIAL_VECTOR, .observed = MASKED, .destination = 0},
+            [KEY_INPUT] = {.expected = KEYBOARD_VECTOR, .observed = MASKED, .destination = 0},
+        },
+        .delivery_pin = APIC_NO_PIN,
+        .polling = true,
+    };
+    char reason[256];
+    assert(apic_stop_reason(reason, sizeof reason, &state));
+    assert(!strcmp(reason,
+        "GO pending interrupt delivery none ISR 04:2:00000010:44:UART"
+        " IRR 24:2:00010000:50:TIMER timer 00010050:00000000:00000000"
+        " UART 00000044:00010000:00000000 KEY 00000041:00010000:00000000 polling 1"));
+    assert(!apic_stop_reason(reason, 32, &state));
+    const struct apic_stop_state delivery = {.delivery_pin = 3};
+    assert(apic_stop_reason(reason, sizeof reason, &delivery));
+    assert(strstr(reason, "delivery 03 ISR none IRR none"));
+}
+
+int main(void) {
+    pending_interrupts();
+    interrupt_quiescence();
+    pending_reason();
     assert(wake_entry(0xa044, false) == 0x1a044); // active-low level
     assert(wake_entry(0xa044, true) == 0xa044);
     assert(wake_entry(0x2041, false) == 0x2041); // edge stays enabled

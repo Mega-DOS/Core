@@ -227,6 +227,11 @@ During a driver stop the host [walks the context table](../../test/q35/storage/c
 and requires exactly one present requester. The default slot has no
 grant after the move. Check the `PCI` lines after BREAK, native reads and
 `go`. An extra NVMe function or a PCIe bridge must reset before the prompt.
+If `go` refuses a pending local interrupt, retain the complete `STOP` line:
+it names an in-flight I/O APIC delivery pin, the nonzero ISR and IRR groups,
+first bank and vector, known source, cancelled timer state and masked console
+routes. Pair that observation with `make test-apic`, whose injected snapshots
+distinguish the diagnostic path from an event seen on Q35.
 
 ## Change the NVMe register placement
 
