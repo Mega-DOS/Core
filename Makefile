@@ -120,6 +120,18 @@ test-placement:
 	$(HOST_CC) microkernel/test/test_placement.c microkernel/placement.c -o .build/test-placement
 	.build/test-placement
 
+.PHONY: test-kernel-image kernel-fixture kernel-image
+test-host: test-kernel-image
+
+test-kernel-image:
+	python3 -B -m unittest test.host.test_kernel_image
+
+kernel-fixture:
+	python3 -B -m tools.build.kernel_fixture
+
+kernel-image:
+	python3 -B -m tools.build.kernel_evidence
+
 test-windows:
 	$(HOST_CC) \
 		hal/test/board/q35/test_bar.c hal/board/q35/pci/bar.c -o .build/test-bar

@@ -78,9 +78,9 @@ toolchain remain outside this experiment.
    The builder checks the same identifier in the reserved DOS words at
    0x24 of linked x64 images, including the intermediate program link.
 4. Repack ordinary uploads with the [program writer](../../tools/build/program.py).
-   Only these files use the new [32-byte record](../../monitor/docs/program.md#recognize-an-x86-64-upload)
-   and provisional subsystem. The monitor rejects the earlier upload
-   format. Both checks belong to disposable ABI 0 builds.
+   The [32-byte record](../../monitor/docs/program.md#recognize-an-x86-64-upload)
+   identifies their program role. The separate kernel example below uses
+   its own role. Both formats belong to disposable ABI 0 builds.
 
 The tested tools are Apple Clang 21.0.0 and Zig 0.14.1's LLD 19.1.7.
 The translator depends on this assembly syntax and the LLVM option
@@ -92,6 +92,124 @@ link. Recursion, unverified stack frames and indirect C calls stop a
 `make portable`, `make test` and `make regression` before changing tools.
 Inspect the [native entry traces](../test/regression.md#trace-native-entry)
 as well as the build reports.
+
+## Check the kernel byte example
+
+[Design #49](https://github.com/Mega-DOS/Design/blob/5c707db8f5242d1e4b5ae5d75a663e163f38ac2b/docs/specs/04-execution-abi.md#kernel-byte-example)
+defines a **non-booting** AMD64 test file. Its CALL at `0x401000`
+targets `0x401007`. Both the target and return site trap. Never start
+this file. The ordinary builds still boot the combined EFI applications.
+
+Run from Core with the [host tools](qemu.md#prepare-the-host) on PATH.
+Only the last command should fail.
+
+```sh
+make test-kernel-image
+make kernel-fixture
+make build
+make kernel-image
+```
+
+The [writer](../../tools/build/kernel_image.py) reports the bytes it emits.
+The [private reader](../../microkernel/kernel_image.c) checks a stable
+pointer and length and returns a [layout](../../microkernel/include/private/kernel_image.h)
+only on success. It uses no firmware, filesystem or monitor state.
+`make portable` compiles it for both CPUs outside the live links.
+The [offline inspector](../../tools/build/inspect_kernel.py) decodes
+the same file independently. The [host bridge](../../microkernel/test/test_kernel_image.c)
+returns the C layout and actual page bytes. The [fixture check](../../tools/build/kernel_fixture.py)
+hashes the supplied bytes and returned pages, compares all three descriptions
+and compares every mapped byte. It checks the selected identities separately.
+
+| Selected input or result | Expected value |
+| --- | --- |
+| File, 2,560 bytes including padding | SHA-256 `eb9761271869cb425ca852cf637f2cd3b72f81b5f57a023f02b03ecb3b0800ac` |
+| Pages from `0x401000` up to `0x604000` exclusive | SHA-256 `6403ee141fd1e0af0a8ad11f15a12e84c89be1093bb4214e9cad27edec86805f` |
+| ABI at `0xA0` | Schema 1, 32 bytes, generation 0, AMD64, LP64, System V without red zone, binary role `0x08` only, flags and feature masks zero |
+| PE32+ at `0xC0` | Provisional subsystem `0x444D`, fixed base `0x400000`, 512-byte file alignment, 4 KiB pages, 16 KiB bootstrap allocation in both stack fields |
+
+The kernel's binary role would correspond to directory role 1 in A4.
+The role `0x04` inside constants is inert. No directory or driver is
+produced. Only `.build/kernel-example.zip` is replaced, with a single
+rename after rereading its `example.pe` and `layout.json` members.
+The [tests](../../test/host/test_kernel_image.py) check preservation
+after changed padding, contents, entry, stack, reports, page bytes
+and a failed rename. They send the six specified corruptions, an extra
+declaration, the wrong machine, an ordinary upload, the real EFI application
+and the driver directly to both readers. A selection mismatch cannot
+mask a parser accepting the wrong file.
+
+### Account for both copies
+
+The file limit is 2 MiB. The 4 MiB linked window includes one unmapped
+header page. A full image can occupy 1,023 frames twice during a move.
+The host checks both limits, 4 KiB file alignment and a folded zero tail.
+It uses the [two captured Q35 maps](../../microkernel/docs/placement.md#repeat-the-two-q35-cases)
+and the existing planner before copying into host arrays. During the
+first copy the destination is writable with execution disabled.
+The move reserves RX code, R constants, RW data and zero-fill, plus
+distinct writable backing outside the window. The resident copy
+uses the same final rights. File padding stays private. The tests
+reject conflicting source, stack, virtual ranges and writable aliases.
+A frame pinned at `0x480000` blocks the example. One at `0x604000`
+costs a frame and blocks the full-size case only.
+
+| Older map, no extra pin | Retained frames | Peak during move | After release |
+| --- | ---: | ---: | ---: |
+| Q35 | 13,080 | 14,117 | 13,599 |
+| Q35 UTM | 10,014 | 11,051 | 10,533 |
+
+Above retained RAM, peak use is 515 frames twice, one separate
+source frame, four bootstrap frames and two for the planner and
+description. The model retains 515 plus four. It models reservations
+only. A live transfer still needs fresh ownership, page tables, guards,
+protected switch state, device retirement and a final mapping check.
+Host arrays and test bookkeeping run outside the guest.
+
+### Why the critical build refuses output
+
+`make kernel-image` runs a [control link](../../tools/build/kernel_evidence.py)
+in fresh private storage. Keep its output private. Compare the existing
+EFI length and SHA-256 with the new link. Inspect the input identities,
+map, section rights, emitted call edges and frame sizes. The tool checks
+the actual first CALL and trap against the linked symbols and compares
+the separately linked NVMe text with its read-only, non-executable
+embedded bytes. It has no critical output destination.
+
+At Core `613fd60` with Apple Clang 21.0.0, Zig 0.14.1 and LLD 19.1.7
+the combined AMD64 EFI was 92,672 bytes, subsystem 10, entry RVA
+`0x9B30`, SHA-256 `5bade0210810f5afc20067a0a98447d04a13d9039eb3b58f790c72bade0f9b40`.
+The intermediate driver was 2,560 bytes, subsystem 1, entry RVA
+`0x1000`, SHA-256 `99a9136268103ee928cc7fc0c456f7c89cd32a6e11abe970272e9b5268c7e973`.
+Its 2,048 code bytes at EFI RVA `0x11C70` carry no independent
+kernel or driver admission proof. The [existing stub](../../microkernel/cpu/x86_64/kernel_start.S)
+at EFI RVA `0x9E08` takes the QMD0 arguments and charges an eight-byte
+return slot for the call to `kernel_entry` at RVA `0xBFC0`.
+It still shares the EFI link with firmware code.
+
+The [Stage 0 checks](#stage-0-critical-programs) reject cycles before
+optimization and bound direct calls from the selected assembly and static
+frame reports. The first open bound is firmware stack use and possible
+re-entry across the eight [EFIAPI bridges](../../hal/tools/x86_stack.py).
+The [C6 requirements](https://github.com/Mega-DOS/Design/blob/5c707db8f5242d1e4b5ae5d75a663e163f38ac2b/docs/specs/06-base-languages.md#first-independent-kernel-build)
+and [N3 bounds](https://github.com/Mega-DOS/Design/blob/5c707db8f5242d1e4b5ae5d75a663e163f38ac2b/docs/specs/09-native-tools.md#required-stack-bounds)
+remain open for all three outputs.
+
+- The loader still needs separate file selection, validation, placement,
+  exit retry, failure and final switch paths, with platform costs.
+- The resident kernel still needs the A3 stub and A4 validation, bootstrap
+  guard, image move and HAL, interrupt, trap, fault and emergency paths
+  through stack switches. Bound all permitted nesting, live stacks,
+  monitor BREAK, panic, driver cleanup, replacement and safe stop
+  after the loader retires.
+- The driver still needs its own role, selected dependencies, entry,
+  embedded extent, user backing and independent stack and exit evidence.
+  Reconcile every helper and emitted edge with its owner, including
+  the reader and identity checks on each producer path.
+
+The expected diagnostic is `Independent kernel refused: C6/N3 proof missing`.
+A different diagnostic needs investigation. The fixture and a successful
+ordinary boot cannot certify an independent kernel.
 
 ## Boot the Arm checkpoint
 
@@ -324,11 +442,17 @@ call graph and stack checks as the privileged image.
 
 The measured loader path uses 1,912 bytes, including the incoming
 40 bytes, 184 bytes of saved state and alignment, and the longest
-outgoing firmware bridge. The kernel path uses 1,671 bytes with one
-263-byte interrupt allowance. A terminal fault uses 136 bytes on
+outgoing firmware bridge. In the [combined control](#why-the-critical-build-refuses-output)
+the kernel path through `monitor`, `run_program`, `program_load` and
+`sections` uses 2,087 bytes including one 263-byte interrupt allowance.
+The separate `raw_handoff` path uses 512 bytes. A stale timer tick
+needs up to 63 bytes on the interrupted stack. A terminal fault uses 136 bytes on
 its own stack. The five hardware words, error and vector take 56 bytes.
 Rounding down to align the stack consumes eight more before CALL. These bounds include hardware frames, return addresses
-and alignment slack. The driver has its own 264-byte path. The CPU
+and alignment slack. The [protected map](../../hal/cpu/x86_64/protection.c)
+keeps one bootstrap, privilege, emergency, double-fault and NMI stack
+live together, with 20 usable frames and five lower guard pages.
+The driver has its own 264-byte path. The CPU
 switches stacks when the driver enters the kernel. The build reports
 the longest path for each output and stops before replacing the working
 image if a bound is unknown or exceeds its budget. The operator's

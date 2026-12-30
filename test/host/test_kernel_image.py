@@ -1,0 +1,229 @@
+"""test/host/test_kernel_image.py | Compare the three A2 descriptions without execution.
+
+Use the published #49 identities, not a golden file made by this writer.
+See docs/tools/build.md. Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
+"""
+
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import shutil
+from struct import pack, unpack_from
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+from zipfile import ZipFile
+
+from tools.build import kernel_evidence as evidence
+from tools.build import kernel_image as writer
+from tools.build.inspect_kernel import inspect
+from tools.build.kernel_fixture import compile_reader, read_kernel, publish_example
+from tools.build.ports import ROOT
+from tools.build.program import executable, EXIT
+
+
+def change(data, offset, replacement):
+    return data[:offset] + replacement + data[offset + len(replacement):]
+
+
+class KernelImage(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.work = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.work.cleanup)
+        cls.reader = compile_reader(Path(cls.work.name))
+        cls.image, cls.description, cls.pages = writer.example()
+
+    def compare(self, build):
+        image, description, pages = build
+        self.assertEqual(inspect(image), (description, pages))
+        self.assertEqual(read_kernel(self.reader, image), (description, pages))
+
+    def reject(self, image):
+        # Give each parser the actual bytes without a selection digest.
+        with self.assertRaises(ValueError):
+            inspect(image)
+        with self.assertRaisesRegex(ValueError, "^(?!placement)"):
+            read_kernel(self.reader, image)
+
+    def test_real_combined_link_stays_outside_the_kernel_path(self):
+        evidence.BUILD.mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=evidence.BUILD) as folder:
+            work = Path(folder)
+            image, _, _, _ = evidence.control(work)
+            selected = evidence.identity(image)
+            evidence.check_producer(image, selected)
+            pe, = unpack_from("<I", image, 60)
+            self.assertEqual(unpack_from("<H", image, pe + 92), (10,))
+            self.reject(image)
+            driver = (work / "driver/driver.exe").read_bytes()
+            self.reject(driver)
+            symbols = (work / "control.map").read_text()
+            for symbol in ("kernel_start", "driver_code"):
+                with self.subTest(symbol=symbol), self.assertRaises(ValueError):
+                    evidence.check_linked_bytes(image, driver, symbols.replace(symbol, "missing"))
+            with self.assertRaises(ValueError):
+                evidence.check_linked_bytes(image, change(driver, 512, b"\0"), symbols)
+            for stale in ((len(image) - 1, selected[1]), (len(image), "0" * 64)):
+                with self.assertRaisesRegex(ValueError, "stale EFI"):
+                    evidence.check_producer(image, stale)
+            with self.assertRaisesRegex(ValueError, "C6/N3"):
+                evidence.refuse_critical()
+
+            self.check_command_refusal(image)
+
+    def check_command_refusal(self, image):
+        # Exercise the actual module entry point against the successful control
+        # link. Give it its own source and output tree, even on a clean checkout.
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for name in ("tools", "hal", "drivers", "microkernel", "executive", "monitor"):
+                shutil.copytree(ROOT / name, root / name)
+            build = root / ".build"
+            efi = build / "x86_64-q35/monitor.efi"
+            efi.parent.mkdir(parents=True)
+            efi.write_bytes(image)
+            archive = build / "kernel-example.zip"
+            publish_example(self.reader, archive)
+            prior = archive.read_bytes()
+            # The local Zig fallback may be installed only in the original tree.
+            env = os.environ.copy()
+            env["PATH"] = str(evidence.BUILD / "tools/ziglang") + os.pathsep + env["PATH"]
+            run = subprocess.run([sys.executable, "-B", "-m", "tools.build.kernel_evidence"],
+                                 cwd=root, env=env, capture_output=True, text=True)
+            self.assertNotEqual(run.returncode, 0)
+            self.assertIn("Independent kernel refused: C6/N3 proof missing", run.stderr)
+            self.assertIn(sha256(image).hexdigest(), run.stdout)
+            self.assertEqual(efi.read_bytes(), image)
+            self.assertEqual(archive.read_bytes(), prior)
+
+    def test_published_bytes(self):
+        self.assertEqual(len(self.image), 2560)
+        self.assertEqual(sha256(self.image).hexdigest(),
+                         "eb9761271869cb425ca852cf637f2cd3b72f81b5f57a023f02b03ecb3b0800ac")
+        self.assertEqual(len(self.pages), 515 * 4096)
+        self.assertEqual(sha256(self.pages).hexdigest(),
+                         "6403ee141fd1e0af0a8ad11f15a12e84c89be1093bb4214e9cad27edec86805f")
+        self.assertEqual(self.pages[0], 0xe8)
+        self.assertEqual(5 + unpack_from("<i", self.pages, 1)[0], 7)
+        self.assertEqual(self.pages[5:9], b"\x0f\x0b" * 2)
+        self.assertEqual(self.pages[4096+18], 4)  # Inert driver role in constants.
+        self.compare(writer.example())
+
+    def test_six_independent_corruptions(self):
+        base = self.image
+        for problem, bad in {
+            "stale": change(base, 0xac, b"\1"),
+            "role": change(base, 0xb2, b"\1"),
+            "decoy": change(change(base, 0x600, base[160:192]), 160, bytes(32)),
+            "wx": change(base, 0x1ef, b"\xe0"),
+            "padding": change(base, 0xe8, b"\x09"),
+            "fixup": change(change(base, 0x144, pack("<I", 6)), 0x170, pack("<II", 8192, 12)),
+        }.items():
+            with self.subTest(problem=problem):
+                self.reject(bad)
+
+    def test_wrong_identity_or_layout(self):
+        self.reject(executable(EXIT))
+        self.reject(change(self.image, 128, self.image[160:192]))
+        self.reject(self.image + b"\0")
+        for length in (0, 63, 159, 191, 216, 455, 495, 615, 1023, 2559):
+            with self.subTest(length=length):
+                self.reject(self.image[:length])
+        # Stub, schema, model, convention, role, masks, PE and COFF, sizes,
+        # alignment, stack, reserved bytes, section names, range walks and flags.
+        for offset in (0, 2, 0x24, 60, 64, 90, 159, 160, 168, 170, 174, 176, 177, 178,
+                       179, 180, 184, 188, 192, 196, 198, 200, 204, 212, 214, 216, 218,
+                       220, 224, 228, 236, 240, 248, 252, 272, 276, 284, 288, 296, 312,
+                       455, 456, 463, 468, 472, 476, 480, 492, 496, 536, 576, 592, 596, 616):
+            with self.subTest(offset=offset):
+                self.reject(change(self.image, offset, bytes([self.image[offset] ^ 1])))
+        for offset, value in ((232, 0), (232, 0x4000), (232, 0xffffffff), (464, 0xffffffff),
+                              (472, 0xfffffe00), (476, 0xfffffe00), (556, 0x600),
+                              (584, 0xfffff000), (284, 10), (284, 3)):
+            with self.subTest(offset=offset, value=value):
+                self.reject(change(self.image, offset, pack("<I", value)))
+        for budget in (0, 16385, 1 << 40, (1 << 64) - 4096):
+            self.reject(change(self.image, 288, pack("<QQ", budget, budget)))
+
+    def test_alignment_fold_and_private_padding(self):
+        for alignment in (512, 4096):
+            separate = writer.example(alignment=alignment)
+            folded = writer.example(alignment=alignment, folded=True)
+            for build in (separate, folded):
+                self.compare(build)
+                raw, description, pages = build
+                padded = raw
+                for row in description["sections"]:
+                    if row["raw"] > row["initialized"]:
+                        padded = change(padded, row["offset"] + row["initialized"], b"\x90")
+                for report, mapped in (inspect(padded), read_kernel(self.reader, padded)):
+                    self.assertEqual(mapped, pages)
+                    self.assertNotEqual(report["sha256"], description["sha256"])
+            self.assertEqual(separate[2], folded[2])
+
+    def test_limits_and_omitted_sections(self):
+        self.compare(writer.image(b"\xcc"))
+        self.compare(writer.image(b"\xcc", zero=1))
+        self.compare(writer.image(bytes(2**21 - 512)))
+        self.compare(writer.image(b"\xcc", zero=0x3fe000))
+        with self.assertRaises(ValueError):
+            writer.image(bytes(2**21 - 511))
+        with self.assertRaises(ValueError):
+            writer.image(b"\xcc", zero=0x3fe001)
+        self.reject(bytes(2**21 + 1))
+        # Keep all other totals consistent for a one-sector file overflow.
+        big = writer.image(bytes(2**21 - 512))[0] + bytes(512)
+        for offset in (220, 464, 472):
+            big = change(big, offset, pack("<I", 2**21))
+        self.reject(big)
+        large = writer.image(b"\xcc", zero=0x3fe000)[0]
+        self.reject(change(change(change(large, 504, pack("<I", 0x3fe001)),
+                                  228, pack("<I", 0x3fe001)), 272, pack("<I", 0x401000)))
+
+    def test_placement_and_resident_copy(self):
+        for layout in ("q35", "q35-utm"):
+            full = writer.image(b"\xcc", zero=0x3fe000)[0]
+            self.assertEqual(read_kernel(self.reader, self.image, layout, "end")[1], self.pages)
+            for conflict in ("middle", "source", "alias", "resident", "stack", "virtual",
+                             "header", "writable"):
+                with self.subTest(layout=layout, conflict=conflict), self.assertRaisesRegex(
+                        ValueError, "placement"):
+                    read_kernel(self.reader, self.image, layout, conflict)
+            with self.assertRaisesRegex(ValueError, "placement"):
+                read_kernel(self.reader, full, layout, "end")
+            read_kernel(self.reader, full, layout)
+
+    def test_preserve_the_working_set(self):
+        path = Path(self.work.name) / "fixture.zip"
+        publish_example(self.reader, path)
+        prior = path.read_bytes()
+        with ZipFile(path) as files:
+            self.assertEqual(files.read("example.pe"), self.image)
+            self.assertEqual(json.loads(files.read("layout.json")), self.description)
+        for offset, value in ((1024 + 9, b"\xcc"), (1536, b"!"), (232, b"\1"),
+                              (288, pack("<QQ", 8192, 8192))):
+            altered = change(self.image, offset, value)
+            description, pages = inspect(altered)
+            with patch.object(writer, "example", return_value=(altered, description, pages)):
+                with self.assertRaises(ValueError):
+                    publish_example(self.reader, path)
+            self.assertEqual(path.read_bytes(), prior)
+        for reader in ("inspect", "read_kernel"):
+            for report, mapped in ((dict(self.description, entry=0), self.pages),
+                                   (self.description, change(self.pages, len(self.pages)-10, b"\1"))):
+                with patch("tools.build.kernel_fixture." + reader, return_value=(report, mapped)):
+                    with self.assertRaises(ValueError):
+                        publish_example(self.reader, path)
+                self.assertEqual(path.read_bytes(), prior)
+        with patch.object(Path, "replace", side_effect=OSError("rename failed")):
+            with self.assertRaisesRegex(OSError, "rename failed"):
+                publish_example(self.reader, path)
+        self.assertEqual(path.read_bytes(), prior)
+
+
+if __name__ == "__main__":
+    unittest.main()

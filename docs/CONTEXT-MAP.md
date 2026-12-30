@@ -95,6 +95,10 @@ the [uploaded stack](../test/q35/execution/check_stack.py) and its
 [x64 guest probes](../test/guest/x86_64/stack.py).
 Use the [placement walkthrough](../microkernel/docs/placement.md) to follow
 the reference frame budget through a proposed replacement.
+Follow the [kernel byte example](tools/build.md#check-the-kernel-byte-example)
+from the [writer](../tools/build/kernel_image.py) through the
+[private reader](../microkernel/kernel_image.c), [independent inspection](../tools/build/inspect_kernel.py)
+and [host checks](../test/host/test_kernel_image.py). The example never boots.
 
 - [Compare the workstation grids](../executive/docs/README.md#inspect-the-workstation-grid-on-the-host)
   with the [host fixture](../executive/test/test_bitmap.c) and the

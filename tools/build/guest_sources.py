@@ -11,6 +11,7 @@ Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 # them into a live startup path or a workstation console.
 UNLINKED_PORTABLE = (
     "microkernel/handoff.c", "microkernel/placement.c",
+    "microkernel/kernel_image.c",
     "executive/lib/display/bitmap.c", "executive/lib/display/workstation.c",
     "executive/lib/display/field.c", "executive/lib/display/tui.c",
 )
