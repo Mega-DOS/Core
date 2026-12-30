@@ -2,6 +2,15 @@
 
 *Co-authored by Mega-DOS contributors and OpenAI Codex.*
 
+## Observe PAUSE during concurrent runs
+
+The [stream test](../../test/q35/execution/check_streams.py) looks for eight
+output bytes before BREAK and sixteen after `cont`. PAUSE makes 65,536
+system calls between writes. Each QMP memory snapshot copies the monitor
+image. Under load, continuous snapshots can delay the very progress they
+check. The observer waits 10 ms between unsuccessful `cont` observations
+and retains the three-second deadline. Time alone never authorizes BREAK.
+
 ## Choose a guest scenario
 
 Run `make billy` for scratch placement and handoff, `make native` for
@@ -315,9 +324,10 @@ empty root pages and the retired CPU and device views after the halt.
 The [host refusals](../../hal/test/board/q35/test_takeover.c) use simulated
 registers for bad requester, root and transition observations.
 
-Then boot without the IOMMU, with `dma-drain=off`, with
-`dma-translation=off`, with a device translation cache,
-and with scalable mode. Each must
+Then boot without the IOMMU, with `dma-translation=off`, with a device
+translation cache and with scalable mode. The
+[version-specific checks](../tools/qemu.md#compare-qemu-10-and-11) add
+`dma-drain=off` on QEMU 10 or `caching-mode=on` on QEMU 11. Each must
 report its specific `STOP` over COM1 and reset without a monitor banner or
 prompt. The runner treats a timeout or emulator startup failure as a failed
 test.

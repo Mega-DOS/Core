@@ -44,6 +44,30 @@ revision and dirty flag, monitor, disk, firmware and emulator identities.
 Read `outcome` first. The `expected` field describes the test even if
 admission fails. A pending or failed report cannot qualify a build.
 
+### Select the emulator
+
+The default `qemu10` profile requires 10.0.12. Selecting a different
+executable alone cannot change the admission rule. After preparing the
+same seeds and [matrix inputs](../tools/qemu.md#compare-qemu-10-and-11),
+run the two guest proofs separately on each engine. From Core on macOS,
+keep the candidate Buildchain checkout in `../Buildchain` alongside
+`../Buildchain-reviewed`.
+
+```sh
+make toolchain BUILDCHAIN=../Buildchain-reviewed
+make -C ../Buildchain compiler-q35 CORE="$PWD" STAGE0=../Buildchain-reviewed
+q11="$(brew --cellar qemu)/11.2.0/bin/qemu-system-x86_64"
+roms=/Applications/UTM.app/Contents/Resources/qemu
+options="--engine-profile qemu11 --qemu $q11 --resources $roms"
+make toolchain BUILDCHAIN=../Buildchain-reviewed TOOLCHAIN_ARGS="$options"
+make -C ../Buildchain compiler-q35 CORE="$PWD" STAGE0=../Buildchain-reviewed COMPILER_ARGS="$options"
+```
+
+Compare `unit.s`, `unit.obj` and `unit.exe` for each matching build.
+Keep the probe results, refusal reasons and final frame and buffer
+balances beside those byte comparisons. Neither guest proof runs as
+part of `make matrix`.
+
 ## Follow the generations
 
 1. Boot a one-CPU Q35 guest with 128 MiB. Run the probes on the seeds.

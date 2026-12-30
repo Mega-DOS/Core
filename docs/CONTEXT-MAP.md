@@ -51,7 +51,9 @@ control channels. See [console input](../tools/console/keyboard.py) for
 host keyboard handling and the [monitor file client](../monitor/tools/artifacts.py)
 for serial framing. The [combined runner](../test/regression.py) checks
 the [named Q35 suite](../test/q35/suite.py), including the [recursive program](../test/q35/execution/check_arena.py), and the
-[ArmVirt checkpoint](../test/virt/checkpoint.py).
+[ArmVirt checkpoint](../test/virt/checkpoint.py). The
+[engine matrix](../test/matrix.py) runs the same observers on two
+[explicit emulator profiles](tools/qemu.md#compare-qemu-10-and-11).
 
 Shared host build utilities live in `tools/build/`. HAL keeps both CPU
 stack checkers in `hal/tools/` and drivers keeps the NVMe COFF checker in

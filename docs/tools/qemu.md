@@ -62,6 +62,62 @@ python3 -Bum test.regression \
   --virt-code "$armvirt" --virt-vars "$arm_vars"
 ```
 
+### Compare QEMU 10 and 11
+
+Use the [matrix runner](../../test/matrix.py) to change the emulator while
+keeping the guest configuration fixed. The four engine selections produce
+six reports because Q35 runs once per OVMF pair. Each pair uses the same
+two flash templates on both engines. ArmVirt uses the pinned UTM 5.0.9
+Arm code and variables. All six tests use TCG, one CPU and 128 MiB.
+
+| Guest | Machine and CPU | QEMU 10.0.12 | QEMU 11.2.0 |
+| --- | --- | --- | --- |
+| AMD64 | `pc-q35-10.0`, Nehalem | Reference and UTM | Reference and UTM |
+| AArch64 | `virt-10.0`, Cortex-A53 | ArmVirt | ArmVirt |
+
+On macOS, keep UTM as the default and select an unlinked Homebrew QEMU
+11.2.0 by absolute path. Prepare the reference OVMF files as above.
+The following commands use the same UTM device ROMs on both engines.
+
+```sh
+q11="$(brew --cellar qemu)/11.2.0/bin"
+roms=/Applications/UTM.app/Contents/Resources/qemu
+matrix="--q35-qemu11 $q11/qemu-system-x86_64 --virt-qemu11 $q11/qemu-system-aarch64 --resources $roms"
+make matrix-check MATRIX_ARGS="$matrix"
+make matrix MATRIX_ARGS="$matrix"
+```
+
+For standalone engines, supply `--q35-qemu10` and `--virt-qemu10` as
+well. Omission uses the [normal selection order](../../tools/qemu/engine.py).
+A mismatched engine fails its check. The firmware flags from the preceding
+example also work with the matrix. Use a common `--resources` directory.
+The runner validates the exact engine versions and records their executable
+hashes. The short check also requires every [Q35 trace event](../../test/q35/storage/check_dma.py)
+by its complete name. It does not boot a guest.
+
+`make matrix` runs host tests and builds the guest images before launching
+the suites. By default they run serially. Append `--jobs 2` or `--jobs 4`
+to `MATRIX_ARGS` to overlap independent guests. Read the fresh report in
+`.build/matrix/` and the nested reports for both profiles. Each suite keeps
+its own console log, launch inputs and observations. A failure leaves the
+other suites scheduled. Compare only reports from one run. The final check
+requires identical EFI, primary and alternate disk and native program
+hashes across the Q35 suites. It also compares both Arm images and disks.
+The checked guest memory ledgers may differ by firmware allocation.
+
+**Coverage differs in one place.** QEMU 10 can disable DMA draining.
+[Upstream removed the switch](https://patchew.org/QEMU/20260309155219.62400-1-philmd%40linaro.org/20260309155219.62400-8-philmd%40linaro.org/).
+QEMU 11 reports `iommu-no-dma-drain` as unavailable and independently
+requires `iommu-caching-mode`. Both profiles require the other 53 Q35
+scenarios. A green matrix leaves the live no-drain refusal proved on
+QEMU 10 alone. The [host layout test](../../hal/test/board/q35/test_vtd.c)
+also withholds each drain bit independently.
+
+Run focused host tests during edits. Use `make regression` for the
+QEMU 10 control. Before changing a machine contract or qualifying a
+milestone, run both profiles and [the separate native tool proofs](../test/toolchain.md#select-the-emulator).
+Two emulator versions still exercise the same virtual board.
+
 ### Read the results
 
 The [combined runner](../../test/regression.py) verifies both OVMF pairs

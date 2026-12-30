@@ -179,6 +179,11 @@ def interrupt_after(port, line, prefix, memory, copies=1):
         if sum(snapshot.startswith(prefix, i) for i in range(0, len(snapshot), 4096)) >= copies:
             break
         require(time.monotonic() < deadline, f"{line} never produced {prefix!r}")
+        if line == "cont":
+            # PAUSE must finish 65,536 traps between its two writes. Each
+            # pmemsave copies the whole monitor image and stalls emulation.
+            # Let it run between observations. Keep the original deadline.
+            time.sleep(0.01)
     stopped = port.send_break()
     require(stopped == b"BREAK  suspended\r\n*", f"{line} failed to stop: {stopped!r}")
 

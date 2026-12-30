@@ -15,7 +15,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from test.q35 import suite
 from test.q35.monitor import check_screen
@@ -54,6 +54,27 @@ class Coverage(unittest.TestCase):
                 validate_completed([completed for completed in REQUIRED if completed != name])
         with self.assertRaisesRegex(RuntimeError, "coverage incomplete"):
             validate_completed((*REQUIRED, REQUIRED[0]))
+
+    def test_cont_observes_progress_without_continuous_guest_reads(self):
+        from test.q35.execution import check_streams
+        port = Mock()
+        port.send_break.return_value = b"BREAK  suspended\r\n*"
+        step = b"abcdefghijklmnop"
+        with patch.object(check_streams, "time") as clock, \
+             patch.object(check_streams, "ram", side_effect=[step[:8], step]) as read:
+            clock.monotonic.side_effect = [0, 1]
+            check_streams.interrupt_after(port, "cont", step, (0, 4096))
+            clock.sleep.assert_called_once()
+            self.assertEqual(read.call_count, 2)
+            port.send_break.assert_called_once()
+        # A partial prefix, even after three seconds, cannot trigger BREAK.
+        port.reset_mock()
+        with patch.object(check_streams, "time") as clock, \
+             patch.object(check_streams, "ram", return_value=step[:8]):
+            clock.monotonic.side_effect = [0, 3]
+            with self.assertRaisesRegex(RuntimeError, "never produced"):
+                check_streams.interrupt_after(port, "cont", step, (0, 4096))
+            port.send_break.assert_not_called()
 
     def test_qemu11_never_credits_the_removed_drain_fixture(self):
         from test.q35.coverage import inventory_for
