@@ -12,7 +12,7 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from test.q35.coverage import BILLY, DMA, NATIVE, validate_completed
+from test.q35.coverage import BILLY, DMA, NATIVE, inventory_for, validate_completed
 from test.q35.execution.check_native import check_native
 from test.q35.monitor.check_artifacts import check_artifacts
 from test.q35.monitor.check_billy import check_billy
@@ -26,11 +26,17 @@ from test.q35.startup.check_board import check_missing_console, check_pci_refusa
 from test.q35.startup.check_guest import check
 from test.q35.storage.check_dma import check_dma
 from test.q35.storage.check_variants import check_alternate_storage, check_moved
-from tools.qemu.engine import evidence
+from tools.qemu.engine import engine_profile, evidence
 
 
 def run(guest, base, image, vga, directory, inputs, group, record, *,
         evidence_dir=None, build_output=None):
+    profile = engine_profile(inputs.get("version", ""))
+    if profile:
+        inputs["engine_profile"] = profile
+    if profile == "qemu11" and group in ("full", "dma"):
+        inputs["unavailable_scenarios"] = ["iommu-no-dma-drain"]
+        print("Q35  iommu-no-dma-drain unavailable on QEMU 11. Checking caching mode separately.")
     completed = []
     started = set()
     current_output = None
@@ -88,8 +94,9 @@ def run(guest, base, image, vga, directory, inputs, group, record, *,
     groups = {"billy": (check_billy, BILLY), "dma": (check_dma, DMA)}
     if group in groups:
         check_group, required = groups[group]
-        check_group(launch, base, vga, scenario)
-        validate_completed(completed, required)
+        options = {"profile": profile} if group == "dma" else {}
+        check_group(launch, base, vga, scenario, **options)
+        validate_completed(completed, inventory_for(profile, required))
         return
 
     program_hashes = {}
@@ -118,13 +125,13 @@ def run(guest, base, image, vga, directory, inputs, group, record, *,
         check_recovery(port, output)
     with scenario("com1-artifacts") as output, launch(*base, extra=vga) as port:
         check_artifacts(port, output, build_output=build_output, retain_exports=evidence_dir is not None)
-    check_dma(launch, base, vga, scenario)
+    check_dma(launch, base, vga, scenario, profile=profile)
     check_native(launch, base, vga, scenario,
                  build_output=build_output, program_hashes=program_hashes)
     check_moved(launch, base, scenario)
     with scenario("alternate-storage") as output:
         inputs["alternate_disk_sha256"] = check_alternate_storage(launch, base[:-1], image, output)
-    validate_completed(completed)
+    validate_completed(completed, inventory_for(profile))
     inputs["scenarios"] = completed
     inputs["boots"] = {"serial": serial, "vga": display}
     inputs["program_sha256"] = program_hashes

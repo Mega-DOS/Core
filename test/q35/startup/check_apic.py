@@ -159,7 +159,8 @@ def _pic(port):
     pins = {int(pin): int(value, 16) for pin, value in rows}
     require(len(io_ids) == 1 and pins and len(rows) == len(pins)
             and sorted(pins) == list(range(len(pins))), "Incomplete QEMU I/O APIC state")
-    pics = re.findall(r"^pic(\d+): .*\bimr=([0-9a-f]+)\b", report, re.M)
+    # QEMU 11.2 prefixes the byte with 0x. Require both masks in full.
+    pics = re.findall(r"^pic(\d+): .*\bimr=(?:0x)?([0-9a-f]{2})(?=\s|$)", report, re.M)
     require(sorted(pics) == [("0", "ff"), ("1", "ff")], "Legacy PIC lines still enabled")
     return int(io_ids[0], 16), pins
 

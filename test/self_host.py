@@ -9,7 +9,6 @@ import argparse
 from hashlib import sha256
 import json
 from pathlib import Path
-import re
 import subprocess
 import tempfile
 
@@ -17,18 +16,13 @@ from test.compiler import artifact
 from test.regression import PAIRS, REPORTS, PC, save, verify_pair
 from tools.build.disk import disk_image
 from tools.build.ports import CPUS, ROOT, check_efi
-from tools.qemu.engine import MACHINES, resolve
+from tools.qemu.engine import MACHINES, PROFILES, check_engine, resolve
 from tools.qemu.q35 import STANDARD_VGA, guest
 
 APPLE = {
     "clang": "Apple clang version 21.0.0 (clang-2100.5.3.3)",
     "lld": "LLD 19.1.7 (https://github.com/ziglang/zig-bootstrap de1b01a8c1dddf75a560123ac1c2ab182b4830da)",
 }
-
-
-def check_engine(version):
-    if not re.match(r"^QEMU emulator version 10\.0\.12(?:\s|$)", version):
-        raise ValueError(f"Qualification requires QEMU 10.0.12, got {version!r}")
 
 
 def checked_source(path, expected, name):
@@ -68,7 +62,7 @@ def prepare_machine(args, folder, record):
     record.update(qemu=str(machine.qemu), qemu_version=version,
                   qemu_sha256=sha256(machine.qemu.read_bytes()).hexdigest(),
                   firmware=fixture)
-    check_engine(version)
+    check_engine(version, args.engine_profile)
     return machine, disk
 
 
@@ -78,6 +72,7 @@ def qualify(name, suite, revision, profiles, expected, load, run):
     parser.add_argument("--buildchain", type=Path, required=True)
     parser.add_argument("--evidence-root", type=Path, default=REPORTS)
     parser.add_argument("--seed-profile", choices=tuple(profiles), default=next(iter(profiles)))
+    parser.add_argument("--engine-profile", choices=tuple(PROFILES), default="qemu10")
     parser.add_argument("--qemu")
     parser.add_argument("--resources")
     parser.add_argument("--code")
@@ -87,6 +82,7 @@ def qualify(name, suite, revision, profiles, expected, load, run):
     folder = Path(tempfile.mkdtemp(prefix=name+"-", dir=args.evidence_root)).resolve()
     print(suite, "evidence", folder, flush=True)
     record = dict(suite=suite, buildchain=revision, seed_profile=args.seed_profile,
+                  engine_profile=args.engine_profile,
                   expected=expected)
     try:
         if (ROOT / ".git").exists():

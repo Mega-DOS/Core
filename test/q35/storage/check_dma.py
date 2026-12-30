@@ -169,7 +169,7 @@ def check_switch(log, old, new, answer, sid, unit):
     check_identifies(after, answer, sid, unit)
 
 
-def check_dma(guest, base, vga, scenario):
+def check_dma(guest, base, vga, scenario, *, profile=None):
     with scenario("dma-takeover") as output:
         trace = output / "takeover.trace"
         with guest(*base, extra=trace_options(trace, EVENTS)) as port:
@@ -216,12 +216,20 @@ def check_dma(guest, base, vga, scenario):
                     "DMA alone must never authorize a missing program")
         check_trace(trace.read_text(), answer, sid, unit)
 
+    # Caching mode also violates the Q35 contract, for a different reason.
+    # Keep both observations distinct in the evidence and coverage inventory.
+    if profile == "qemu11":
+        capability = ("iommu-caching-mode", "intel-iommu,caching-mode=on")
+        scalable = "scalable-mode"
+    else:
+        capability = ("iommu-no-dma-drain", "intel-iommu,dma-drain=off")
+        scalable = "x-scalable-mode"
     for name, iommu, reason, retired in (
         ("iommu-missing", None, "VT-d missing or unsupported", False),
-        ("iommu-no-dma-drain", "intel-iommu,dma-drain=off", "VT-d capabilities", True),
+        (*capability, "VT-d capabilities", True),
         ("iommu-no-dma-translation", "intel-iommu,dma-translation=off", "VT-d capabilities", True),
         ("iommu-device-iotlb", "intel-iommu,device-iotlb=on", "VT-d routing", False),
-        ("iommu-scalable-mode", "intel-iommu,x-scalable-mode=on", "VT-d capabilities", True),
+        ("iommu-scalable-mode", f"intel-iommu,{scalable}=on", "VT-d capabilities", True),
     ):
         with scenario(name) as output:
             trace = output / f"{name}.trace"

@@ -55,6 +55,19 @@ class Coverage(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "coverage incomplete"):
             validate_completed((*REQUIRED, REQUIRED[0]))
 
+    def test_qemu11_never_credits_the_removed_drain_fixture(self):
+        from test.q35.coverage import inventory_for
+        legacy = inventory_for("qemu10")
+        current = inventory_for("qemu11")
+        self.assertEqual(legacy, REQUIRED)
+        self.assertEqual(set(legacy) - set(current), {"iommu-no-dma-drain"})
+        self.assertEqual(set(current) - set(legacy), {"iommu-caching-mode"})
+        for required, wrong in ((legacy, current), (current, legacy)):
+            with self.assertRaises(RuntimeError):
+                validate_completed(wrong, required)
+            with self.assertRaises(RuntimeError):
+                validate_completed(set(current) & set(legacy), required)
+
     def test_isolated_group_checks_its_inventory(self):
         for group, checker, required in (("billy", "check_billy", BILLY),
                                          ("native", "check_native", NATIVE),

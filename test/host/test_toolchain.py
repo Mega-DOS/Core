@@ -16,7 +16,11 @@ class Admission(unittest.TestCase):
     def test_exact_engine_qualification(self):
         from test.self_host import check_engine
         check_engine("QEMU emulator version 10.0.12 (local build)")
-        for wrong in ("10.0.12", "QEMU emulator version 10.0.120",
+        check_engine("QEMU emulator version 11.2.0", "qemu11")
+        for version in ("10.0.12", "11.2.00", "11.2.0x", "11.1.4", "11.2.1"):
+            with self.subTest(version=version), self.assertRaises(ValueError):
+                check_engine("QEMU emulator version " + version, "qemu11")
+        for wrong in ("QEMU emulator version 11.2.0", "10.0.12", "QEMU emulator version 10.0.120",
                       "QEMU emulator version 11.0.0", "QEMU emulator version 10.0.11"):
             with self.subTest(version=wrong), self.assertRaises(ValueError):
                 check_engine(wrong)

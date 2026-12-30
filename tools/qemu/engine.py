@@ -12,6 +12,7 @@ import json
 import os
 from pathlib import Path
 import plistlib
+import re
 import shutil
 import subprocess
 from typing import NamedTuple, Optional
@@ -19,6 +20,24 @@ from typing import NamedTuple, Optional
 from tools.build.ports import BUILD, ROOT
 
 UTM = Path("/Applications/UTM.app/Contents")
+
+
+# Version profiles are explicit. An unqualified invocation of a native
+# tool test must continue to reproduce the original QEMU 10 control.
+PROFILES = {"qemu10": "10.0.12", "qemu11": "11.2.0"}
+
+
+def engine_profile(version):
+    for profile, expected in PROFILES.items():
+        if re.fullmatch(r"QEMU emulator version " + re.escape(expected) + r"(?: [^\r\n]+)?", version):
+            return profile
+    return None
+
+
+def check_engine(version, profile="qemu10"):
+    expected = PROFILES[profile]
+    if engine_profile(version) != profile:
+        raise ValueError(f"{profile} requires QEMU {expected}, got {version!r}")
 
 
 @dataclass(frozen=True)

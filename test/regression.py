@@ -19,8 +19,8 @@ import sys
 import tempfile
 
 from test.q35.startup.check_guest import HELP
-from test.q35.coverage import validate_completed
-from tools.qemu.engine import MACHINES, UTM
+from test.q35.coverage import inventory_for, validate_completed
+from tools.qemu.engine import MACHINES, UTM, engine_profile
 from tools.build.ports import BUILD, CPUS, ROOT, Port
 from test.virt.checkpoint import report
 
@@ -111,7 +111,7 @@ def pc_evidence(record, expected):
     if (record.get("efi_sha256") != sha256(image).hexdigest()
             or not re.fullmatch("[0-9a-f]{64}", record.get("disk_sha256", ""))):
         raise ValueError("Missing or incorrect Q35 image and disk evidence")
-    validate_completed(record.get("scenarios", ()))
+    validate_completed(record.get("scenarios", ()), inventory_for(engine_profile(record.get("version", ""))))
     return record["efi_sha256"], record["disk_sha256"]
 
 

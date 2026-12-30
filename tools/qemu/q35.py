@@ -103,15 +103,32 @@ class Console:
 
     def io_regions(self):
         report = self.hmp("info mtree")
-        match = re.search(r"^address-space: I/O\r?\n(.*?)(?=^address-space:|\Z)", report, re.M | re.S)
-        if not match:
-            raise RuntimeError("Missing QEMU I/O address space")
-        regions = {}
-        for start, end, name in re.findall(
-                r"^ +([0-9a-f]+)-([0-9a-f]+) \(prio -?\d+, i/o\): ([^\r\n]+)", match[1], re.M):
-            regions.setdefault(name, []).append((int(start, 16), int(end, 16)))
-        if regions.get("io") != [(0, 0xffff)]:
+        blocks = re.findall(r"^address-space: I/O\r?\n(.*?)(?=^(?:address-space|memory-region):|\Z)",
+                            report, re.M | re.S)
+        if len(blocks) != 1:
+            raise RuntimeError("Expected one QEMU I/O address space")
+        rows = blocks[0].splitlines()
+        # QEMU 11 labels the root a container. Only this exact root may
+        # use either spelling. The port mappings must still be I/O leaves.
+        if not rows or not re.fullmatch(r"  0{1,16}-0{0,12}ffff \(prio 0, (?:i/o|container)\): io", rows[0]):
             raise RuntimeError("Invalid QEMU I/O address space")
+        regions = {"io": [(0, 0xffff)]}
+        for line in rows[1:]:
+            match = re.fullmatch(r" +([0-9a-f]+)-([0-9a-f]+) \(prio (-?\d+), ([^)]+)\): (.+)", line)
+            if not match:
+                if line.endswith((": io", ": serial")):
+                    raise RuntimeError("Malformed QEMU I/O mapping")
+                continue
+            start, end = int(match[1], 16), int(match[2], 16)
+            priority, kind, name = match.groups()[2:]
+            if name == "io":
+                raise RuntimeError("Duplicate QEMU I/O root")
+            if name == "serial" and (kind != "i/o" or priority != "0"):
+                raise RuntimeError("Invalid UART mapping")
+            if kind == "i/o":
+                if name != "serial" and start <= COM1_BASE + 7 and end >= COM1_BASE:
+                    raise RuntimeError(f"Ambiguous COM1 mapping with {name}")
+                regions.setdefault(name, []).append((start, end))
         return regions
 
     def _uart_port(self, offset):

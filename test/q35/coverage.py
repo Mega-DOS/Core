@@ -32,6 +32,15 @@ REQUIRED = (
 )
 
 
+def inventory_for(profile, required=REQUIRED):
+    # QEMU 11 has no dma-drain property. Its caching-mode refusal is
+    # separately named and must never count as evidence for the old case.
+    if profile == "qemu11":
+        return tuple("iommu-caching-mode" if name == "iommu-no-dma-drain" else name
+                     for name in required)
+    return required
+
+
 def validate_completed(completed, required=REQUIRED):
     missing = set(required) - set(completed)
     unexpected = set(completed) - set(required)

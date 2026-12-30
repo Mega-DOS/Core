@@ -214,6 +214,7 @@ endif
 	python3 -B hal/test/cpu/aarch64/test_arm_stack.py
 	python3 -B test/host/test_virt.py
 	python3 -B test/host/test_engine.py
+	python3 -B test/host/test_matrix.py
 	python3 -B test/host/test_refusal.py
 	python3 -B test/host/test_suite.py
 	python3 -B test/host/test_regression.py
@@ -272,3 +273,11 @@ regression:
 
 test: test-host build programs
 	python3 -Bu tools/qemu/q35.py --test $(Q35_ARGS)
+
+.PHONY: matrix-check matrix
+matrix-check:
+	python3 -Bum test.matrix --preflight $(MATRIX_ARGS)
+
+matrix: test-host build programs
+	ARCH=aarch64 PLATFORM=virt python3 -B tools/build/build.py --negative
+	python3 -Bum test.matrix $(MATRIX_ARGS)

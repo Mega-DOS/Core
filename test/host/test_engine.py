@@ -10,11 +10,68 @@ from io import StringIO
 import os
 from pathlib import Path
 import plistlib
+from types import SimpleNamespace
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from tools.qemu import engine
+
+
+class AddressSpaces(unittest.TestCase):
+    ROOT = "  0000000000000000-000000000000ffff (prio 0, i/o): io"
+    UART = "    00000000000003f8-00000000000003ff (prio 0, i/o): serial"
+    HEADER = "address-space: I/O"
+
+    def connect(self, *rows, present=True):
+        # Exercise the same QMP greeting and COM1 decision as a real boot.
+        from tools.qemu.q35 import Console
+        report = "\r\n".join(("address-space: memory", *rows, "address-space: other", self.UART))
+        with patch.object(Console, "_qmp_reply", return_value={"QMP": {}}), \
+             patch.object(Console, "execute", return_value=report):
+            return Console(SimpleNamespace(stdout=None), None, 0, serial_present=present)
+
+    def test_root_shapes_and_no_uart_fixture(self):
+        for kind in ("i/o", "container"):
+            root = self.ROOT.replace("i/o", kind)
+            with self.subTest(kind=kind):
+                self.assertEqual(self.connect(self.HEADER, root, self.UART).uart_base, 0x3f8)
+                self.assertIsNone(self.connect(self.HEADER, root, present=False).uart_base)
+                with self.assertRaises(RuntimeError):
+                    self.connect(self.HEADER, root, self.UART, present=False)
+
+    def test_memory_region_after_io_is_a_different_tree(self):
+        pci = "  0000000000000000-ffffffffffffffff (prio 0, i/o): pci"
+        port = self.connect(self.HEADER, self.ROOT, self.UART, "memory-region: pci", pci)
+        self.assertEqual(port.uart_base, 0x3f8)
+        with self.assertRaises(RuntimeError):
+            self.connect(self.HEADER, self.ROOT, "memory-region: pci", self.UART)
+
+    def test_legacy_pic_masks_are_full_bytes_on_both_engines(self):
+        from test.q35.startup.check_apic import _pic
+        def read(mask):
+            report = ("ioapic0: id=0x00\n  pin 0 0x00010000 masked\n"
+                      f"pic0: irr=0 imr={mask} isr=0\npic1: irr=0 imr={mask} isr=0\n")
+            return _pic(SimpleNamespace(hmp=lambda command: report))
+
+        for mask in ("ff", "0xff"):
+            self.assertEqual(read(mask), (0, {0: 0x10000}))
+        for mask in ("fe", "0xfe", "0xff0", "0x", "0xffZ", "0xff."):
+            with self.subTest(mask=mask), self.assertRaises(RuntimeError):
+                read(mask)
+
+    def test_missing_duplicate_shifted_and_ambiguous_io(self):
+        h, root, uart = self.HEADER, self.ROOT, self.UART
+        container = root.replace("i/o", "container")
+        for rows in ((root, uart), (h, uart), (h, root), (h, root, root, uart),
+                     (h, root, uart, h, container, uart), (h, root, container, uart),
+                     (h, root.replace("ffff", "fffe"), uart), (h, root.replace("0-", "1-"), uart),
+                     (h, root.replace("prio 0", "prio 1"), uart), (h, root, uart, uart),
+                     (h, root, uart.replace("03ff", "03fe")), (h, root, uart.replace("03f8", "03f9")),
+                     (h, root, uart.replace("serial", "serial2")), (h, root, uart.replace("i/o", "container")),
+                     (h, root, uart, uart.replace("serial", "other")), (h, root, uart, uart.replace("i/o", "container"))):
+            with self.subTest(rows=rows), self.assertRaises(RuntimeError):
+                self.connect(*rows)
 
 
 class Discovery(unittest.TestCase):
