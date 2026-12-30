@@ -64,7 +64,7 @@ source without writing a result. `run count source` should exit 0.
 
 [The host builder](../../tools/build/build_programs.py) cross-compiles each tool
 and test fixture separately. Each image contains its C unit and the x64
-entry stub. For the five small uploads, the builder checks the C call
+entry stub. For the six small uploads, the builder checks the C call
 graph, stack frames and
 [object ownership](../tools/build.md#check-header-and-link-ownership)
 before linking at the guest's fixed address. It verifies one
@@ -86,6 +86,12 @@ per call and never pass an address across the trap. A final short read
 still contains data. Only a subsequent positive read can confirm EOF.
 The writer advances by the confirmed count, stops on error or zero
 progress and never repeats an uncertain transfer.
+
+The separate [GRID probe](../../test/guest/probes/grid.c) reads a measured
+column and row count from its input and writes the last cell's coordinates.
+Follow the [host and Q35 checks](../../executive/docs/README.md#send-a-measured-grid-to-an-application)
+to see how the display owner uses the result. GRID exits 1 for a missing
+stream, 2 for invalid input and 3 for an incomplete write.
 
 ## Exercise the failure paths
 

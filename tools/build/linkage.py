@@ -33,7 +33,8 @@ NVME_SUPPORT = Path("drivers/nvme/cpu/x86_64/support.c")
 NVME_API = {"driver_exit", "driver_order", "driver_relax"}
 PROGRAM_ENTRY = Path("test/guest/x86_64/start.S")
 PROGRAMS = {"copy": "examples", "count": "examples",
-            "arena": "probes", "pause": "probes", "probe": "probes", "producer": "probes"}
+            "arena": "probes", "grid": "probes", "pause": "probes",
+            "probe": "probes", "producer": "probes"}
 # Each cc65 proof links the exported file from one private case directory.
 # Only the chosen loop helper and program_main may come from that file.
 PROOF_SOURCE = Path("output.s")
