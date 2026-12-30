@@ -58,15 +58,65 @@ make toolchain BUILDCHAIN=../Buildchain-reviewed
 make -C ../Buildchain compiler-q35 CORE="$PWD" STAGE0=../Buildchain-reviewed
 q11="$(brew --cellar qemu)/11.2.0/bin/qemu-system-x86_64"
 roms=/Applications/UTM.app/Contents/Resources/qemu
-options="--engine-profile qemu11 --qemu $q11 --resources $roms"
-make toolchain BUILDCHAIN=../Buildchain-reviewed TOOLCHAIN_ARGS="$options"
-make -C ../Buildchain compiler-q35 CORE="$PWD" STAGE0=../Buildchain-reviewed COMPILER_ARGS="$options"
+q11_args="--engine-profile qemu11 --qemu $q11 --resources $roms"
+make toolchain BUILDCHAIN=../Buildchain-reviewed TOOLCHAIN_ARGS="$q11_args"
+make -C ../Buildchain compiler-q35 CORE="$PWD" STAGE0=../Buildchain-reviewed COMPILER_ARGS="$q11_args"
 ```
 
 Compare `unit.s`, `unit.obj` and `unit.exe` for each matching build.
 Keep the probe results, refusal reasons and final frame and buffer
 balances beside those byte comparisons. Neither guest proof runs as
 part of `make matrix`.
+
+### Compare the shared baseline
+
+On the [Core #91 candidate](../tools/qemu.md#reproduce-the-shared-baseline),
+check the four fresh reports against the same monitor, disk, reference
+firmware, reviewed seeds and clean source pins. Match `engine_profile`
+and `qemu_version` to the requested engine. Check `dirty` on every report
+and `compiler_revision` and `compiler_dirty` on both compiler reports.
+Require four independent passing attempts before comparing files.
+
+For each pair of evidence directories, compare the same relative paths
+and bytes for every `unit.s`, `unit.obj` and `unit.exe`. To reproduce
+the SHA-256 column, sort the paths relative to each report directory
+in byte order. Hash the concatenated UTF-8 lines, each containing the
+lowercase file SHA-256, two spaces, the relative path without `./` and LF.
+
+| Command | Assembly | Objects | Programs | SHA-256 of the file list on both engines |
+| --- | ---: | ---: | ---: | --- |
+| `toolchain` | 49 | 57 | 49 | `1016734aa88c2b30b836c87340c9922fef949bde5d2b86991daaf854f9e9b57d` |
+| `compiler-q35` | 101 | 95 | 95 | `2275c19555eb53b678c30ba839423cf573192a450848ef2d8f64176387bb5db3` |
+
+All **446 files** matched byte for byte. The earlier 399 comprise 147
+replacement products and 252 from building the compiler and 83 programs.
+Eleven external callers added 33 products. Each used native AS, a host
+reference link and guest execution. Eight standalone operand objects
+and six assembly outputs from the compiler's limit tests account for
+the remaining 14 files.
+
+On both engines, boots 2 and 3 repeated 39 products and returned the
+ten expected [probe answers](#check-the-results). Both later boots refused
+to run the missing AS, then succeeded after upload. BREAK and abort
+preserved the inputs. One-byte-short CC, AS and LD products stayed
+incomplete and unusable. Replacement boots peaked
+at 247, 203 and 203 owned frames and used at most 925,696 buffer bytes.
+
+After CC removal, the [production compiler](https://github.com/Mega-DOS/Buildchain/blob/e0eeae1d70524973ed3a2f7a340e9a3c5f9aaccd/compiler/README.md)
+passed 81 arithmetic pairs, returned 511,255 and 4,294,967,297 for the
+two other programs and passed all 11 reference calls. Missing or short
+diagnostics and short assembly left no reusable product. Retry matched
+the original bytes. The fitting stack trace reached 3,872 bytes.
+With 23 frames free, the 24-frame variant was refused with buffers
+intact and the 23-frame variant ran. After release the 24-frame variant
+and the original 26-frame compiler reproduced the saved assembly.
+Pressure occupied all 30,360 frames. The largest individual reservation
+was 247 frames and the buffer peak was 671,744 bytes.
+
+Each native boot finished with 30,360 free frames, zero owned frames,
+zero stack charge and the original empty 2 MiB buffer inventory. The
+host still transfers tools across resets. These runs leave offline
+rebuilds and physical hardware untested.
 
 ## Follow the generations
 

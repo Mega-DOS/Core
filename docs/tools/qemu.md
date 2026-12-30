@@ -152,6 +152,101 @@ Use `make regression` for the QEMU 10 control. Machine changes and
 milestone qualification also need [the separate native tool proofs](../test/toolchain.md#select-the-emulator).
 Two emulator versions still exercise the same virtual board.
 
+#### Reproduce the shared baseline
+
+[Core #91](https://github.com/Mega-DOS/Core/issues/91) used clean siblings
+[Core 4b40364](https://github.com/Mega-DOS/Core/commit/4b403648fdd866018734abacb164a3eb20f85426)
+and [Buildchain e0eeae1](https://github.com/Mega-DOS/Buildchain/commit/e0eeae1d70524973ed3a2f7a340e9a3c5f9aaccd)
+on arm64 macOS 27.2.1 with the [host tools above](#prepare-the-host).
+Run the [matrix commands](#compare-qemu-10-and-11) in order, using
+`make matrix MATRIX_ARGS="$matrix --jobs 1"` for the last command.
+Then [build the reviewed seeds](../test/toolchain.md#run-the-qualification)
+with the separate writer. From Core, run `make -C ../Buildchain test-compiler MD_CORE=../Core-cc65`
+and `make -C ../Buildchain test-host MD_CORE=../Core-cc65`, followed by
+[all four native commands](../test/toolchain.md#select-the-emulator).
+Keep each printed directory. Check clean revisions before and after each
+command. Reject pending, failed or mixed reports and preserve the first failure.
+
+On 30 December 2026 all six preflights passed in 1.045 s with zero boots.
+The four short boots took 20.000 s and the full matrix took 768.734 s,
+including builds and the full run's host checks. The corresponding matrix
+runners took 0.928, 13.574 and 703.583 s. The first three rows below
+measure individual suites in that one serial matrix. The last two rows
+measure separate commands on reference OVMF. Costs vary with host load.
+
+| Check | QEMU 10.0.12 | QEMU 11.2.0 |
+| --- | ---: | ---: |
+| ArmVirt, two fresh boots and one refusal | 15.206 s | 15.281 s |
+| Q35, reference OVMF | 177.943 s | 188.447 s |
+| Q35, UTM OVMF | 158.080 s | 148.619 s |
+| Three-boot CC, AS and LD replacement | 65.359 s | 66.364 s |
+| Production compiler | 34.001 s | 36.897 s |
+
+Compare these SHA-256 values with the console and nested reports. The
+UTM console prints the framework hash. Its report names the local CLI
+adapter in `qemu_sha256`. The native runs used the same Q35 monitor and
+primary disk. Short and full checks agreed on each normal EFI and disk.
+Check the [flash hashes](../../test/matrix.py) separately for each profile,
+including [both OVMF pairs](../../tools/qemu/ovmf.json). Use UTM 5.0.9's
+ROM directory for both engines. The [device ROM hashes](../../tools/qemu/container/compare.py)
+apply to the same two Q35 files on macOS.
+
+| Input | SHA-256 |
+| --- | --- |
+| UTM QEMU 10 x86-64 framework | `de6ce472a940ea17e5907247957d30ee25f007ff6b91496d82ec0ee93d3af916` |
+| UTM QEMU 10 AArch64 framework | `f224276c2c1900979c82c588295edb131421d86add5513374026362fcc8a1337` |
+| QEMU 11 x86-64 executable | `5cc03b87685241362ff61ee2e6864c1a1ce46a8a1c6946186d584f4a3368963a` |
+| QEMU 11 AArch64 executable | `d4879d32c434568a096720be2120ac221df818e6e714eeae7fe816f1a3aabe6d` |
+| Q35 EFI | `5bade0210810f5afc20067a0a98447d04a13d9039eb3b58f790c72bade0f9b40` |
+| Q35 disk | `fdff32a76a0e3b61ec791cd71e68242bbf2f5e3803b439f94c1a75c32329c0a3` |
+| Alternate Q35 disk | `dda3658651fac86f0093cb84a13a7693b75c3942fcdf8af77f441a76fc72cc94` |
+| Arm EFI | `9e198b4e6072727b091f4743ccd644bfa6bd685288e23aa2a62c1eca7c75e0d2` |
+| Arm disk | `c1f0733d404f1b884dffe19e8c16bee0d624201a4ed31ccd477a5371b037e4ae` |
+| Invalid handoff EFI | `207b4e427b7c55cd8fddd0b11e4b219d39c0806cef26e5a021f9f147484cb9cc` |
+| Invalid handoff disk | `c2dab1bfc42a84bd895289779ca4e61ce331d56525bab65a43e34debdea913f5` |
+
+**Q35.** All four suites passed the 53 common scenarios and one
+profile-specific refusal each. The guest refused `dma-drain=off` on
+QEMU 10. QEMU 11 lacks that option. Its guest refused the separate
+`caching-mode=on` case. Both printed
+`STOP  VT-d capabilities`. Check the launch argument to tell them apart.
+All seven events appeared in each isolation trace. Before native VT-d
+enablement, NVMe recorded 550 completions on reference OVMF and 549
+on UTM. After enablement all four traces showed the three expected
+completions for the allowed, denied and revoked writes. The legacy fault
+records differed in unused PASID bits. Requester 8, write fault reason 5
+and both intact 4 KiB pages agreed. QMP labeled the full I/O root `i/o`
+on 10 and `container` on 11 with the same COM1 leaf. QEMU 11 warned
+about `-mon` and completed the exchanges.
+
+| OVMF | ECAM base | VGA | Serial frames before + released | VGA frames before + released | Free after pressure |
+| --- | --- | --- | ---: | ---: | ---: |
+| Reference | `0xE0000000` | 1280 × 800 | 19,671 + 10,689 | 19,647 + 10,713 | 30,360 |
+| UTM | `0xB0000000` | 800 × 600 | 22,737 + 7,816 | 22,674 + 7,879 | 30,553 |
+
+The maps partitioned the same 32,768 pages differently. Reference VGA
+reported 89 descriptors on 10 and 93 on 11. Five conventional pages
+changed to eligible boot pages and five changed the other way. The
+recovered frame sets matched between engines for each mode and pair.
+The seven programs, 16 producer results and five exports matched across
+all four suites, including the incomplete export and successful retry.
+Each suite recorded four empty 2 MiB buffer listings in `named-buffers`.
+All moved layouts completed `go`. The intermittent
+[pending interrupt](https://github.com/Mega-DOS/Core/issues/64) remains unexplained.
+
+**ArmVirt.** All six traces reached native EL1. Both normal boots per
+engine agreed with their live RAM and PL011 maps. QEMU 10 reported
+24,994 conventional, 22 image and 7,752 retained pages. QEMU 11 counted
+one more retained page and one fewer conventional page. Both invalid
+handoffs produced only the refusal after firmware output. EL0 remains open.
+
+See the [native product comparison](../test/toolchain.md#compare-the-shared-baseline)
+for recovery and byte checks. The [published Linux control](https://github.com/Mega-DOS/Core/issues/80#issuecomment-8234247664)
+passed 216 Q35 cases in 558.958 s on the older archived inputs below.
+Its scope was Q35 alone. Earlier Linux attempts with lost QMP connections
+or a keyboard mismatch remain unresolved. All evidence here comes from
+emulation.
+
 #### Reproduce Q35 in a clean Linux container
 
 Use this check for [Core #80](https://github.com/Mega-DOS/Core/issues/80).
@@ -232,11 +327,15 @@ the reviewed bytes of all 16 plans independently of the other suites.
 When changing the pinned Core revision, review the producer fixture in
 `test/host/test_q35_container.py` before updating its digest.
 
-**Measured control for [#91](https://github.com/Mega-DOS/Core/issues/91).**
+**Earlier Linux control, before the evidence checks were strengthened.**
 On OrbStack with Docker 29.10.2, the uncached image took 112 seconds
 to build. The offline run took 554 seconds including 55 focused host
-tests, one Clang and LLD 21.1.8 guest build and all four suites. Budget
-about 1.18 GiB for the image plus builder cache and 210 MiB per private
+tests, one Clang and LLD 21.1.8 guest build and the four suites below.
+Those suites took 538.498 s together. The later
+[published #80 comparison](https://github.com/Mega-DOS/Core/issues/80#issuecomment-8234247664)
+used for [#91](https://github.com/Mega-DOS/Core/issues/91) took 558.958 s.
+
+Budget about 1.18 GiB for the image plus builder cache and 210 MiB per private
 run. Download times and competing host work can change these costs.
 
 | OVMF | QEMU 10.0.12 | QEMU 11.2.0 | Free frames after recovery in both modes |
