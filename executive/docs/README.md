@@ -104,13 +104,14 @@ reliable point to capture the display.
 
 ## Try the boundary cases
 
-- `make test-display` runs four host checks. The [renderer test](../test/test_display.c)
+- `make test-display` runs five host checks. The [renderer test](../test/test_display.c)
   uses an array for video memory. Extra pixels after every row must
   survive clearing, drawing and scrolling. The [HAL test](../../hal/test/board/q35/test_video.c)
   checks surface and aperture bounds. The [monitor test](../../monitor/test/test_screen.c)
   sends every byte value through the simulated UART while the real monitor
   loop is active. The [workstation fixture](../test/test_bitmap.c)
-  checks the bitmap grid at both scales.
+  checks the bitmap grid at both scales. The [field fixture](../test/test_field.c)
+  edits counted UTF-8 and checks the pixels for a missing glyph.
 - `make test` also checks the [running guest](../../docs/test/regression.md#how-to-check-the-display).
   In the printed Q35 evidence directory, open `scenarios/vga-startup/first-prompt.png` to see the star. Compare `scenarios/vga-startup/monitor.png`,
   `scenarios/vga-startup/scroll.png` and `scenarios/vga-startup/after-scroll.png` to see a command before
@@ -190,3 +191,60 @@ for a padded surface.
 `make portable` checks both workstation files on both CPUs. Neither
 guest links them yet. The emergency display and monitor keep the
 1,152-byte Stage 0 font, and the monitor keeps its original grid.
+
+## Edit counted UTF-8 on the host
+
+Run `make test-field` for the [field fixture](../test/test_field.c).
+`make test-display` and `make test-host` include it. The
+[private interface](../include/private/display/field.h) works on a caller's
+fixed byte buffer. The [implementation](../lib/display/field.c) compiles for
+both CPUs and stays outside the guest images.
+
+Start at `split_corner`. Write E2, 94 and 8C in three calls. After each of
+the first two calls the field owns the bytes and has no complete character
+to show. The third completes U+250C (┌). Finish input and press Backspace
+once to erase all three bytes. A zero-byte write leaves the decoder where
+it was. Only `field_finish` ends input.
+
+### Where is the cursor?
+
+Keep the cursor at a byte boundary. Starting at offset zero, call
+`field_next` until you reach the cursor. Each successful step returns
+the next byte offset and the cells for one code point. Count steps for
+the editing position and add their widths for the screen column. The
+`view` case begins with these three characters.
+
+| Bytes consumed so far | Last code point | Byte offset | Editing steps | Column |
+| --- | --- | --- | --- | --- |
+| E2 94 8C | U+250C | 3 | 1 | 1 |
+| … 00 | U+0000 | 4 | 2 | 5 |
+| … F0 9F 99 82 | U+1F642 | 8 | 3 | 6 |
+
+The field shows C0, DEL and C1 controls as four printable cells such
+as `\x00`. Other scalars each occupy one cell in this prototype. The
+bitmap renderer paints its fallback for U+1F642. Export still gives
+F0 9F 99 82. A precomposed é takes one editing step. In the sequence
+65 CC 81, Backspace removes the combining acute first and leaves 65.
+This field performs no normalization, grapheme grouping or shaping.
+
+### What survives refusal?
+
+- Load with `field_write`. A refusal takes zero bytes. Every other status
+  takes the whole span. After the first invalid sequence, continue loading
+  for inspection. For 41 FF 42 the recorded offset is 1. For a bad
+  continuation the offset identifies that byte. If input ends mid-sequence,
+  it identifies the unfinished lead. Read any retained byte as two safe
+  hex digits with `field_hex`. Failed validation blocks editing and text
+  export, leaving the original bytes available.
+- After a successful finish, `field_text` lends a counted span until the
+  next mutation. Supply a separate input span to `field_insert`. It checks
+  space, overlap and the entire encoding before moving the suffix. Refusal
+  preserves the bytes and cursor. The field uses one buffer and no heap.
+  A split write revisits at most three previous bytes. Cursor movement
+  crosses at most four bytes, while edits can shift the whole suffix.
+- [ADR 0010](https://github.com/Mega-DOS/Design/blob/main/docs/adr/0010-streams-and-presentation.md)
+  and [Spec 12](https://github.com/Mega-DOS/Design/blob/main/docs/specs/12-streams-and-pipes.md#presentation)
+  keep presentation at an explicit boundary. Raw streams bypass the field.
+  The [monitor fixture](../../monitor/test/test_screen.c) sends all 256 byte
+  values through raw COM1, checks their order and verifies the ASCII prompt.
+  This field introduces no code page or line-ending conversion.
