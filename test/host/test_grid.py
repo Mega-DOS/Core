@@ -15,6 +15,8 @@ from tempfile import TemporaryDirectory
 import unittest
 
 PAIR = Struct("<II")
+MINIMUM = (640, 400)
+VIEWS = (MINIMUM, (639, 400), MINIMUM, (640, 399), MINIMUM)
 
 
 def build_surface(folder):
@@ -27,40 +29,61 @@ def build_surface(folder):
     return owner
 
 
-def exercise(owner, width, height, enlarge, client):
-    """Keep the surface alive until the client has chosen its cell."""
+def receive(surface, count):
+    # EOF or a stalled owner must never be mistaken for an empty report.
+    data = b""
+    while len(data) < count:
+        if not select([surface.stdout], [], [], 5)[0]:
+            surface.kill()
+            raise TimeoutError("Missing grid report")
+        chunk = os.read(surface.stdout.fileno(), count - len(data))
+        if not chunk:
+            raise ValueError("Surface rejected the reply or pixel check")
+        data += chunk
+    return data
+
+
+def views(owner, sizes, enlarge, exchange):
+    """Keep the same owner and backing pixels alive across every exchange."""
+    width, height = sizes[0]
     args = [owner, str(width), str(height), str(int(enlarge))]
+    args.extend(str(n) for size in sizes[1:] for n in size)
+    results = []
     with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as surface:
-        # Bound both halves of the exchange. A missing flush in the owner
-        # must fail the test even when both programs are waiting for input.
-        report = b""
-        while len(report) < PAIR.size:
-            if not select([surface.stdout], [], [], 5)[0]:
-                surface.kill()
-                raise TimeoutError("Missing grid report")
-            chunk = os.read(surface.stdout.fileno(), PAIR.size - len(report))
-            if not chunk:
-                break
-            report += chunk
-        reply = client(report) if report else b""
+        for index in range(len(sizes)):
+            # The two lengths and the scale are private to the host harness.
+            # Only the observed report and reply cross the client boundary.
+            count = receive(surface, 1)[0]
+            if count not in (0, PAIR.size):
+                raise ValueError(f"Unexpected grid report length {count}")
+            report = receive(surface, count)
+            reply = exchange(index, report)
+            surface.stdin.write(bytes([len(reply)]) + reply)
+            surface.stdin.flush()
+            scale = receive(surface, 1)[0]
+            if not report:
+                if reply or scale:
+                    raise ValueError("Unexpected reply without a grid")
+                results.append(None)
+                continue
+            columns, rows = PAIR.unpack(report)
+            x, y = PAIR.unpack(reply)
+            if (x, y) != (columns - 1, rows - 1) or scale not in (1, 2):
+                raise ValueError(f"GRID returned {x},{y} for {columns} by {rows} at {scale}x")
+            results.append((columns, rows, scale))
         try:
-            verified, _ = surface.communicate(reply, timeout=5)
+            extra, _ = surface.communicate(timeout=5)
         except subprocess.TimeoutExpired:
             surface.kill()
             raise
-        if surface.returncode:
-            raise ValueError("Surface rejected the reply or pixel check")
-        if not report:
-            if verified:
-                raise ValueError("Unexpected reply without a grid")
-            return None
-        columns, rows = PAIR.unpack(report)
-        x, y = PAIR.unpack(reply)
-        if (x, y) != (columns - 1, rows - 1):
-            raise ValueError(f"GRID returned {x},{y} for {columns} by {rows}")
-        if verified not in (b"\1", b"\2"):
-            raise ValueError(f"Unexpected scale acknowledgement {verified!r}")
-        return columns, rows, verified[0]
+        if extra or surface.returncode:
+            raise ValueError("Unexpected data or failed surface check")
+    return results
+
+
+def exercise(owner, width, height, enlarge, client):
+    return views(owner, [(width, height)], enlarge,
+                 lambda index, report: client(report) if report else b"")[0]
 
 
 class Grid(unittest.TestCase):
@@ -98,6 +121,43 @@ class Grid(unittest.TestCase):
     def test_no_grid_supplies_nothing(self):
         for width, height in ((639, 400), (640, 399), (0, 0)):
             self.assertIsNone(exercise(self.owner, width, height, False, self.fail))
+
+    def test_refuse_and_restore(self):
+        def exchange(index, report):
+            run = subprocess.run([self.client], input=report, capture_output=True, timeout=5)
+            if VIEWS[index] == MINIMUM:
+                self.assertEqual((report, run.returncode, run.stdout),
+                                 (PAIR.pack(80, 25), 0, PAIR.pack(79, 24)))
+            else:
+                self.assertEqual((report, run.returncode, run.stdout), (b"", 2, b""))
+            return run.stdout
+
+        valid = (80, 25, 1)
+        self.assertEqual(views(self.owner, VIEWS, False, exchange),
+                         [valid, None, valid, None, valid])
+
+    def test_refused_view_rejects_stale_reply(self):
+        def replay(index, report):
+            nonlocal previous
+            if not index:
+                previous = self.reply(report)
+            return previous
+
+        for size in ((639, 400), (640, 399)):
+            previous = None
+            with self.subTest(size=size), self.assertRaisesRegex(ValueError, "Surface rejected"):
+                views(self.owner, (MINIMUM, size), False, replay)
+
+    def test_invalid_view_is_not_a_refusal(self):
+        # A view outside the allocation must stop the test before the
+        # callback could recover from an apparent zero-length report.
+        def exchange(index, report):
+            self.assertEqual(index, 0)
+            return self.reply(report)
+
+        for size in ((641, 399), (639, 401)):
+            with self.subTest(size=size), self.assertRaisesRegex(ValueError, "Surface rejected"):
+                views(self.owner, (MINIMUM, size), False, exchange)
 
     def test_bad_input_yields_no_coordinates(self):
         good = PAIR.pack(100, 37)

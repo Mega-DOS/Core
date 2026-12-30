@@ -102,6 +102,7 @@ the reference frame budget through a proposed replacement.
 - [Send a measured grid to an application](../executive/docs/README.md#send-a-measured-grid-to-an-application)
   from the [surface owner](../executive/test/grid_surface.c) through the
   [host check](../test/host/test_grid.py) or the [Q35 check](../test/q35/execution/check_grid.py).
+  Then [follow a one-pixel refusal through COM1](../executive/docs/README.md#follow-a-one-pixel-refusal-through-com1).
 - [Follow a split UTF-8 character](../executive/docs/README.md#edit-counted-utf-8-on-the-host)
   through the [field fixture](../executive/test/test_field.c) and compare
   the original bytes with the displayed cells.

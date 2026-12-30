@@ -208,8 +208,8 @@ for column 99, row 36. The owner paints a solid block at that cell,
 tries both coordinates just beyond the grid and checks every pixel.
 Three extra words per row and two guard words bring this allocation to
 1,927,208 bytes. At 1280 × 800 it uses 4,105,608 bytes at either scale.
-At 639 × 400 or 640 × 399 the owner sends nothing and leaves every
-word untouched.
+At 639 × 400 or 640 × 399 the owner has no counts to send. Drawing
+leaves every word untouched.
 
 ### Try the ring 3 client and serial recovery
 
@@ -238,12 +238,50 @@ coordinates. A seven-byte destination leaves an incomplete prefix in
 `full.output.incomplete`. A fresh eight-byte destination must reproduce
 that prefix and finish the pair.
 
-Two more boots per pair exercise COM1 with no VGA card and with a
-rejected 8 MiB aperture. The page walk checks for zero video mappings.
-Send BREAK at the prompt and during LOAD, reconnect, check refusal to
-save the interrupted transfer and round-trip every byte from 00 to FF.
-Compare `absent/raw.bin` and `unsupported/raw.bin`. These boots cover
-unavailable video. The one-pixel-below-minimum cases run on the host.
+### Follow a one-pixel refusal through COM1
+
+Stay in `application/`. The [host test](../../test/host/test_grid.py)
+keeps one 1,028,808-byte allocation alive through five views. The live
+check uses the same sequence with one Q35 boot and one uploaded GRID.
+The stride stays at 643 pixels. Before measuring each view the fixture
+fills the entire array with a known value, including any hidden strip.
+
+| View | Input to GRID | Result |
+| --- | --- | --- |
+| `0-640x400` | 80 × 25 | Paint (79, 24) at 1× |
+| `1-639x400` | Empty | Refuse and recover over COM1 |
+| `2-640x400` | Fresh 80 × 25 | Paint (79, 24) again |
+| `3-640x399` | Empty | Refuse and recover over COM1 |
+| `4-640x400` | Fresh 80 × 25 | Paint (79, 24) again |
+
+On each short edge, `bitmap_measure` returns zero columns, rows and
+scale. The owner tries both the previous reply and the origin. Both
+draws must fail and every pixel, padding word and guard must survive.
+Only then does the owner signal an empty report. The host keeps its
+length and scale checks private. A lost connection to the owner fails
+the test.
+
+GRID reads a complete zero-byte SIZE and exits 2. The monitor refuses
+to save CELL or use it as input. Keep both reservations, send BREAK
+at the prompt and start a framed LOAD into CUT using the previous
+eight valid bytes. After the guest acknowledges the record, send BREAK
+before the file trailer. [Replace the COM1 connection](../../monitor/docs/serial-protocol.md)
+and check that CUT also fails both operations. Compare
+`cut.bin.incomplete` with the preceding view's `grid.input`. The bytes
+survived for inspection. CELL is still empty and incomplete.
+
+Check `raw.bin` for all bytes from 00 to FF. GRID, SIZE, CELL and one
+transfer buffer reserve four 4 KiB pages at most. Each view returns to
+GRID alone and releases the stack frame. Dropping GRID returns the full
+2 MiB buffer pool. See `boundary` in `passed.json` for the measurements.
+
+These are bounded host views. On both pinned engines, requesting the
+three sizes through VGA `xres` and `yres`, with and without matching
+`xmax` and `ymax`, left the guest at 1280 × 800 or 800 × 600. The VGA
+registers, QMP capture and monitor agreed. A genuinely undersized guest
+mode remains unobserved. Two separate boots per pair cover no VGA card
+and a rejected 8 MiB aperture. Both have zero mapped video pages.
+Compare `absent/raw.bin` and `unsupported/raw.bin` for those controls.
 
 ## Edit counted UTF-8 on the host
 
