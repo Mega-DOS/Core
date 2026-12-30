@@ -7,9 +7,12 @@ dependencies count too. See ../../docs/tools/README.md for the build checks.
 Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """
 
-# Compile both guest objects and exercise the host interface before any
-# live startup path consumes the directory or placement planner.
-UNLINKED_PORTABLE = ("microkernel/handoff.c", "microkernel/placement.c")
+# Check these on both CPUs and exercise them on the host before wiring
+# them into a live startup path or a workstation console.
+UNLINKED_PORTABLE = (
+    "microkernel/handoff.c", "microkernel/placement.c",
+    "executive/lib/display/bitmap.c", "executive/lib/display/workstation.c",
+)
 
 PORTABLE = (
     "hal/firmware/uefi/map.c", "hal/firmware/uefi/route.c",

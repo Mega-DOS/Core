@@ -22,7 +22,7 @@ describes responsibilities. Follow these links to the current implementation.
 | Boot adapter | Calls UEFI, collects the evidence needed after firmware exits, and enters Stage 0. | [`hal/firmware/uefi/loader.c`](../hal/firmware/uefi/loader.c) · [UEFI and first boot](../hal/docs/uefi.md) · [first-run observations](../hal/docs/first-boot.md) |
 | HAL | Owns translations, protection, interrupts, timers, device bindings, and reset. | [`hal/cpu/x86_64/cpu.c`](../hal/cpu/x86_64/cpu.c) · [HAL guide](../hal/docs/README.md) · [x64 user mappings](../hal/cpu/x86_64/layout.c) |
 | Microkernel | Owns thread and Process execution, isolation, authority, communication, synchronization, preemption, and placement policy. | [Process](../microkernel/process.c) · [frame ownership](../microkernel/docs/frames.md) · [pool](../microkernel/frame_pool.c) · [placement planner](../microkernel/placement.c) · [boot directory decoder](../microkernel/handoff.c) · [microkernel guide](../microkernel/docs/README.md) |
-| Executive | Groups future services for objects, streams and namespaces in one job. Its first reusable library renders text into a surface checked and mapped by HAL. | [Display library](../executive/lib/display/text.c) · [Executive guide](../executive/docs/README.md) |
+| Executive | Groups future services for objects, streams and namespaces in one job. Its first reusable library renders text into a surface checked and mapped by HAL. | [Stage 0 renderer](../executive/lib/display/text.c) · [Workstation grid](../executive/lib/display/bitmap.c) · [Bitmap font](../executive/lib/display/workstation.c) · [Executive guide](../executive/docs/README.md) |
 | Drivers | Own device protocols and device-specific request handling in isolated programs. | [`drivers/nvme/nvme.c`](../drivers/nvme/nvme.c) · [driver guide](../drivers/docs/README.md) |
 | Monitor | Stage 0's privileged developer and recovery interface. It can inspect and operate the current machine before user-space services exist. | [`monitor/monitor.c`](../monitor/monitor.c) · [monitor guide](../monitor/docs/README.md) · [serial protocol](../monitor/docs/serial-protocol.md) |
 | Guest fixtures | Exercise the upload and execution path as ordinary user programs. | [COPY example](../test/guest/examples/copy.c) · [guest program notes](test/guest-programs.md) · [recursive arena guest](test/guest-programs.md#build-the-recursive-arena-guest) |
@@ -96,6 +96,9 @@ the [uploaded stack](../test/q35/execution/check_stack.py) and its
 Use the [placement walkthrough](../microkernel/docs/placement.md) to follow
 the reference frame budget through a proposed replacement.
 
+- [Compare the workstation grids](../executive/docs/README.md#inspect-the-workstation-grid-on-the-host)
+  with the [host fixture](../executive/test/test_bitmap.c) and the
+  [Stage 0 prompt](../executive/docs/README.md#how-do-you-draw-a-star).
 - Compare the [four-section upload](../monitor/docs/program.md#inspect-a-four-section-image)
   with the [working set reservation](../microkernel/docs/frames.md#reserve-a-process-working-set).
   Follow [the larger mapping](../hal/docs/user.md#map-a-larger-image)

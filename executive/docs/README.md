@@ -114,3 +114,79 @@ reliable point to capture the display.
   In the printed Q35 evidence directory, open `scenarios/vga-startup/first-prompt.png` to see the star. Compare `scenarios/vga-startup/monitor.png`,
   `scenarios/vga-startup/scroll.png` and `scenarios/vga-startup/after-scroll.png` to see a command before
   and after scrolling.
+
+## Inspect the workstation grid on the host
+
+Run these commands from the Core root.
+
+```sh
+make test-display
+python3 -B -m executive.test.test_bitmap
+```
+
+The first command checks Stage 0. The second runs a separate
+[workstation fixture](../test/test_bitmap.c). Compare `.build/bitmap-1x.png`
+and `.build/bitmap-2x.png`. Look for the slash in zero, the flag on one,
+the foot on lowercase L and the two bars on uppercase I. Follow each of
+the four sample frames through its corners and intersections. The
+[comparison](../test/test_bitmap.py) checks the RGB bytes of the first
+image against a fixed digest and every 2 × 2 square against its original
+pixel. PNG compression can vary without changing the test.
+
+### Which glyph does a byte select?
+
+The [inventory](../lib/display/workstation.c) pairs each Unicode value
+with sixteen bytes of original Mega-DOS artwork. Read bit 7 first.
+The drawings use no firmware or host font data. Two Unicode Consortium
+tables supply the character assignments.
+
+| Screen slots (hex) | Inventory | Source |
+| --- | --- | --- |
+| 00 | Empty screen slot paints a space. The unused font index holds U+FFFD for unknown scalars. | Local choice |
+| 01–1F, 7F | Faces, suits, arrows, musical notes, geometric shapes, signs and house | Ken Whistler, [IBMGRAPH 1.0](https://www.unicode.org/Public/MAPPINGS/VENDORS/MISC/IBMGRAPH.TXT), general PC column |
+| 20–7E | All 95 printable ASCII characters | [CP437 2.00](https://www.unicode.org/Public/MAPPINGS/VENDORS/MICSFT/PC/CP437.TXT) |
+| 80–AF | Accented letters, currency, fractions and punctuation | CP437 |
+| B0–B2, B3–DA, DB–DF | Three shades, 40 box joins and five solid or half blocks | CP437 |
+| E0–FF | Greek letters, mathematics, square and nonbreaking space | CP437 |
+
+The [renderer](../lib/display/bitmap.c) takes a Unicode scalar and a
+separate pair of colors. Given legacy screen slot 0D, `bitmap_screen_symbol`
+returns U+266A (♪). Given text byte 0D, `bitmap_cp437_text` returns U+000D.
+The stream consumer handles controls before drawing. In the fixture the
+real Stage 0 terminal returns to column zero and preserves the letter
+already there. Both conversions are explicit. [Native text and raw
+streams](https://github.com/Mega-DOS/Design/blob/main/docs/specs/12-streams-and-pipes.md#presentation)
+keep their own rules.
+
+Box strokes reach the outer pixels. Counting from zero, single verticals
+use column 3 and doubles use 2 and 4. Horizontal strokes use row 7 or
+rows 5 and 9. The fixture reads all four painted edges of every join at
+both scales, including edges expected to stay empty.
+
+### What fits?
+
+The [private display interface](../include/private/display/bitmap.h)
+lets a caller use `bitmap_measure(surface, false)` to get the actual
+columns, rows and scale. Count whole 8 × 16 cells, center the grid and
+leave spare pixels untouched. Requesting enlargement selects 16 × 32
+only when at least 80 × 25 cells still fit. Otherwise the caller gets
+1× if possible. Below 640 × 400, or without a usable surface, the result
+is all zeroes and drawing refuses every cell. Continue on serial.
+
+| Surface | Default | Enlargement requested | Visible pixel storage |
+| --- | --- | --- | --- |
+| 640 × 400 | 80 × 25 | 80 × 25 at 1× | 1,024,000 bytes |
+| 800 × 600 | 100 × 37 | 100 × 37 at 1× | 1,920,000 bytes |
+| 1280 × 800 | 160 × 50 | 80 × 25 at 2× | 4,096,000 bytes |
+
+Each pixel occupies four bytes. With padding, the span through the last
+visible byte is `4 × ((height − 1) × stride + width)` bytes. The HAL
+still owns the mapping. The font costs 4 KiB for the bitmaps and 512
+bytes for the scalar index. A grid result takes 12 bytes and the color
+pair takes eight. Drawing stores pixels directly and retains no cell
+array or second frame. The host fixture alone reserves 4,108,800 bytes
+for a padded surface.
+
+`make portable` checks both workstation files on both CPUs. Neither
+guest links them yet. The emergency display and monitor keep the
+1,152-byte Stage 0 font, and the monitor keeps its original grid.
