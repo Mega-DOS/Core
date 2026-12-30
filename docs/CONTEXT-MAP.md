@@ -25,7 +25,7 @@ describes responsibilities. Follow these links to the current implementation.
 | Executive | Groups future services for objects, streams and namespaces in one job. Its first reusable library renders text into a surface checked and mapped by HAL. | [Stage 0 renderer](../executive/lib/display/text.c) · [Workstation grid](../executive/lib/display/bitmap.c) · [Bitmap font](../executive/lib/display/workstation.c) · [UTF-8 field](../executive/lib/display/field.c) · [Executive guide](../executive/docs/README.md) |
 | Drivers | Own device protocols and device-specific request handling in isolated programs. | [`drivers/nvme/nvme.c`](../drivers/nvme/nvme.c) · [driver guide](../drivers/docs/README.md) |
 | Monitor | Stage 0's privileged developer and recovery interface. It can inspect and operate the current machine before user-space services exist. | [`monitor/monitor.c`](../monitor/monitor.c) · [monitor guide](../monitor/docs/README.md) · [serial protocol](../monitor/docs/serial-protocol.md) |
-| Guest fixtures | Exercise the upload and execution path as ordinary user programs. | [COPY example](../test/guest/examples/copy.c) · [guest program notes](test/guest-programs.md) · [recursive arena guest](test/guest-programs.md#build-the-recursive-arena-guest) |
+| Guest fixtures | Exercise the upload and execution path as ordinary user programs. | [COPY example](../test/guest/examples/copy.c) · [GRID probe](../test/guest/probes/grid.c) · [guest program notes](test/guest-programs.md) · [recursive arena guest](test/guest-programs.md#build-the-recursive-arena-guest) |
 | Host tools and tests | Build, launch, inspect and verify the guest from the host. | [Q35 runner](../tools/qemu/q35.py) · [combined boot-disk check](../test/host/test_boot_disk.c) · [host tools](tools/README.md) · [regression suites](test/regression.md) · [external compiler](../test/compiler.py) · [translation guide](test/compiler.md) · [guest assembler](test/assembler.md) · [guest linker](test/linker.md) · [self-hosted toolset](test/self-host-cc.md) · [LD parser inputs](../test/read_sections.py) · [parser checks](test/read-sections.md) |
 
 ### Module layout
@@ -99,6 +99,9 @@ the reference frame budget through a proposed replacement.
 - [Compare the workstation grids](../executive/docs/README.md#inspect-the-workstation-grid-on-the-host)
   with the [host fixture](../executive/test/test_bitmap.c) and the
   [Stage 0 prompt](../executive/docs/README.md#how-do-you-draw-a-star).
+- [Send a measured grid to an application](../executive/docs/README.md#send-a-measured-grid-to-an-application)
+  from the [surface owner](../executive/test/grid_surface.c) through the
+  [host check](../test/host/test_grid.py) or the [Q35 check](../test/q35/execution/check_grid.py).
 - [Follow a split UTF-8 character](../executive/docs/README.md#edit-counted-utf-8-on-the-host)
   through the [field fixture](../executive/test/test_field.c) and compare
   the original bytes with the displayed cells.

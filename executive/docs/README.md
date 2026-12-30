@@ -104,14 +104,15 @@ reliable point to capture the display.
 
 ## Try the boundary cases
 
-- `make test-display` runs five host checks. The [renderer test](../test/test_display.c)
+- `make test-display` runs six host checks. The [renderer test](../test/test_display.c)
   uses an array for video memory. Extra pixels after every row must
   survive clearing, drawing and scrolling. The [HAL test](../../hal/test/board/q35/test_video.c)
   checks surface and aperture bounds. The [monitor test](../../monitor/test/test_screen.c)
   sends every byte value through the simulated UART while the real monitor
   loop is active. The [workstation fixture](../test/test_bitmap.c)
   checks the bitmap grid at both scales. The [field fixture](../test/test_field.c)
-  edits counted UTF-8 and checks the pixels for a missing glyph.
+  edits counted UTF-8 and checks the pixels for a missing glyph. The
+  [grid test](../../test/host/test_grid.py) lets an application choose the last cell.
 - `make test` also checks the [running guest](../../docs/test/regression.md#how-to-check-the-display).
   In the printed Q35 evidence directory, open `scenarios/vga-startup/first-prompt.png` to see the star. Compare `scenarios/vga-startup/monitor.png`,
   `scenarios/vga-startup/scroll.png` and `scenarios/vga-startup/after-scroll.png` to see a command before
@@ -191,6 +192,58 @@ for a padded surface.
 `make portable` checks both workstation files on both CPUs. Neither
 guest links them yet. The emergency display and monitor keep the
 1,152-byte Stage 0 font, and the monitor keeps its original grid.
+
+## Send a measured grid to an application
+
+Run `make test-grid` to follow the exchange on the host. The
+[surface owner](../test/grid_surface.c) measures a padded pixel array and
+keeps it alive while [GRID](../../test/guest/probes/grid.c) runs as a separate
+program. GRID reads two little-endian 32-bit counts and returns two
+zero-based coordinates. Only this probe uses that format. A normal
+stream has no prefix, and the launch record carries no display grant.
+
+On an 800 × 600 surface the owner sends `64 00 00 00 25 00 00 00`
+for 100 columns and 37 rows. GRID returns `63 00 00 00 24 00 00 00`
+for column 99, row 36. The owner paints a solid block at that cell,
+tries both coordinates just beyond the grid and checks every pixel.
+Three extra words per row and two guard words bring this allocation to
+1,927,208 bytes. At 1280 × 800 it uses 4,105,608 bytes at either scale.
+At 639 × 400 or 640 × 399 the owner sends nothing and leaves every
+word untouched.
+
+### Try the ring 3 client and serial recovery
+
+With the [Q35 firmware pairs](../../tools/qemu/ovmf.json), UTM 5.0.9
+and QEMU 11 installed, run this separate check from the Core root.
+
+```sh
+q11=/opt/homebrew/Cellar/qemu/11.2.0/bin
+roms=/Applications/UTM.app/Contents/Resources/qemu
+make test-grid-live GRID_ARGS="--q35-qemu11 $q11/qemu-system-x86_64 --resources $roms"
+```
+
+The [live check](../../test/q35/execution/check_grid.py) verifies the
+88 × 32 recovery screen and uses the observed pixel dimensions to
+allocate a separate workstation surface on the host. It uploads the
+1,024-byte GRID image to Q35 and runs `run GRID SIZE CELL`. The
+program receives only the measured counts through SIZE. The host
+draws using CELL from that run. At 1280 × 800 compare (159, 49) at
+1× with (79, 24) at 2×. The 640 × 400 minimum is a separate host
+surface. GRID cannot query or paint the monitor's own screen.
+
+Open `application/` under each engine and firmware pair in the printed
+evidence directory. Compare `default.input` and `default.output` with
+`passed.json`. Missing, malformed or undersized input produces no
+coordinates. A seven-byte destination leaves an incomplete prefix in
+`full.output.incomplete`. A fresh eight-byte destination must reproduce
+that prefix and finish the pair.
+
+Two more boots per pair exercise COM1 with no VGA card and with a
+rejected 8 MiB aperture. The page walk checks for zero video mappings.
+Send BREAK at the prompt and during LOAD, reconnect, check refusal to
+save the interrupted transfer and round-trip every byte from 00 to FF.
+Compare `absent/raw.bin` and `unsupported/raw.bin`. These boots cover
+unavailable video. The one-pixel-below-minimum cases run on the host.
 
 ## Edit counted UTF-8 on the host
 
