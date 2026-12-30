@@ -5,55 +5,17 @@ The observer drops seed AS and LD before the decisive program link and run.
 See docs/test/self-host-as.md. Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """
 
-from hashlib import sha256
 import re
-from struct import unpack_from
-from time import monotonic
 
-from test.q35.execution.check_compiler import ERROR, OK, elapsed, get, put
+from test.q35.execution.check_compiler import ERROR, OK, get, put
 from test.q35.execution.check_native_copy import check_abi
 from test.q35.execution.check_stack import frames
 from test.q35.execution.check_streams import command
 from test.q35.execution.compiler_output import proof_reply
+from test.q35.execution.toolchain import (balanced, checked, compiler_measurements,
+                                          drop, identity, program_stack, run_tool)
 from test.q35.startup.check_guest import require
 from tools.build.ports import CPUS, check_program
-
-
-def drop(port, *names):
-    for name in names:
-        command(port, "drop " + name)
-
-
-def identity(data):
-    return {"bytes": len(data), "sha256": sha256(data).hexdigest()}
-
-
-def checked(data, expected, name):
-    actual = identity(data)
-    require(actual == expected, f"Unexpected {name} identity {actual!r}")
-    return actual
-
-
-def balanced(port, initial, label):
-    current = frames(port)
-    require(current == initial._replace(peak=current.peak),
-            f"{label} leaked frames: {current!r}")
-    return current._asdict()
-
-
-def run_tool(port, line, expected, row, key):
-    start = monotonic()
-    row[key + "_reply"] = command(port, line, expected)
-    row[key + "_ms"] = elapsed(start)
-
-
-def compiler_measurements(log, source, assembly, row):
-    match = re.fullmatch(rb"arena=(\d+) stack_sample=(\d+)\r\n", log)
-    require(match, f"Unexpected CC measurements {log!r}")
-    arena, stack_sample = map(int, match.groups())
-    require(arena == len(source) + len(assembly) and 0 <= stack_sample <= 256*1024,
-            f"Wrong CC measurements {log!r}")
-    row.update(arena=arena, stack_sample=stack_sample, cc_log=log.decode().strip())
 
 
 def observe(port, folder, images, ordinary, source, linker_source, second, expected, record):
@@ -114,9 +76,7 @@ def observe(port, folder, images, ordinary, source, linker_source, second, expec
     require(ld_log == b"linked\r\n", f"Unexpected seed LD diagnostic {ld_log!r}")
     check_program(replacement_as, CPUS["x86_64"], "NEWAS")
     build["replacement"] = checked(replacement_as, expected["new_as"], "rebuilt AS")
-    reserve, commit = unpack_from("<QQ", replacement_as, 216 + 72)
-    require(reserve == commit == 16384, "Unexpected rebuilt AS stack request")
-    build["stack_bytes"] = reserve
+    program_stack(replacement_as, build, "AS")
     build["after_seed_ld"] = balanced(port, initial, "seed LD for AS")
     drop(port, "ASOURCE", "ASASSEMBLY", "ASCCLOG", "ASOBJECT", "ASLOG", "ASLDLOG")
 
@@ -151,9 +111,7 @@ def observe(port, folder, images, ordinary, source, linker_source, second, expec
     require(new_ld_log == b"linked\r\n", f"Unexpected seed LD diagnostic {new_ld_log!r}")
     check_program(replacement_ld, CPUS["x86_64"], "NEWLD")
     linker["replacement"] = checked(replacement_ld, expected["new_ld"], "rebuilt LD")
-    reserve, commit = unpack_from("<QQ", replacement_ld, 216 + 72)
-    require(reserve == commit == 16384, "Unexpected rebuilt LD stack request")
-    linker["stack_bytes"] = reserve
+    program_stack(replacement_ld, linker, "LD")
     linker["after_seed_ld"] = balanced(port, initial, "seed LD for LD")
 
     drop(port, "LDSOURCE", "LDASSEMBLY", "LDCCLOG", "LDOBJECT", "LDASLOG",

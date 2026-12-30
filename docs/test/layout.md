@@ -32,7 +32,7 @@ make ld-trial BUILDCHAIN=../Buildchain-layout TINYCC=../tinycc LD_TRIAL_ARGS=--l
 ```
 
 The run retains every earlier alignment, reader, section-table and parser
-case, then adds `layout`. A successful final line is:
+case, then adds `layout`. A passing run includes the following line.
 
 ```text
 layout 0
@@ -44,7 +44,7 @@ The driver verifies the Buildchain revision, fixture digest, source digest,
 TinyCC revision, adapter digest and all three guest tool manifests before
 boot. The source bytes, Clang target flags and expected exit are shared.
 Clang runs the caller as a native little-endian LP64 reference. Guest CC
-receives those C bytes through its input stream; host TinyCC contributes only
+receives those C bytes through its input stream. Host TinyCC contributes only
 assembly text. Both listings then pass through the same uploaded AS and LD in
 one Q35 guest.
 
@@ -53,8 +53,17 @@ The observer requires the local call graph—three `align`, six `copy`, twenty
 right shift, static tables, initialized section table and at least 135,228
 bytes of zero-filled storage. It records assembly, object and executable size
 and SHA-256 for both candidates, along with host TinyCC time, guest CC/AS/LD
-times and calculated static stack depth. These measurements describe one run;
-they are not compiler benchmarks.
+times and calculated static stack depth.
+
+The [frame checker](../../test/assembly_frames.py) counts both `call` and `callq`.
+Each call saves eight bytes for the return address. Each callee saves eight
+more for RBP and allocates a multiple of 16 bytes. With RSP fixed at the
+bottom of that allocation, each direct stack access must fit entirely in
+`[RSP, RBP)`. For example, `-1(%rbp)` can hold one byte. An eight-byte store
+there would overwrite the saved RBP. The checker rejects extra pushes, pops,
+writes to the stack or frame pointer and returns without `leave`. This
+calculation covers direct frame slots and the known call graph. It cannot
+prove the bounds of accesses through arbitrary pointers.
 
 Before the successful guest compilation, CC receives a four-byte output
 buffer. The retained `.tex` prefix is marked incomplete and cannot be reused
@@ -67,7 +76,9 @@ See the generated `report.json` and the `layout/cc`, `layout/tinycc` and
 `layout/repeat` directories for the measured sizes, stack depths, timings and
 retained intermediates.
 
-In the recorded Fedora Clang/LLD 23 and QEMU 10.0.12 run, the layout row was:
+The following measurements come from the original layout revision
+`4263ffdbb04a4de418ca9252f101407e6c5a87ca` with Fedora Clang/LLD 23 and
+QEMU 10.0.12.
 
 | Candidate | Assembly | Object | Executable | Static stack | Compile | AS | LD |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |

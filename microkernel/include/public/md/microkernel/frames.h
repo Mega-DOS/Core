@@ -34,6 +34,8 @@ uintptr_t working_next(uint64_t launch, unsigned *cursor);
 
 struct frame_counts {
     unsigned before, released, free, owned, peak;
+    // The latest attempt to reserve a working set, including rollback.
+    unsigned reservation_peak;
     uintptr_t stack;
 };
 enum pressure_action { HOLD_CONVENTIONAL, HOLD_REMAINING, RETURN_HELD };

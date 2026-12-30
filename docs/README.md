@@ -35,7 +35,9 @@ the rebuilt PE to link and run a second program. Next [rebuild and replace the
 assembler](test/self-host-as.md), use it to rebuild LD and assemble another
 return-29 program, and discard both seed tools. Finally [rebuild CC and remove
 all three seeds](test/self-host-cc.md) before the rebuilt trio creates a second
-C program from source.
+C program from source. [Repeat the rebuild on three fresh boots](test/toolchain.md)
+to check the corrected tools against independent answers and compare every
+product across the last two boots.
 
 [Follow the code in execution order](CONTEXT-MAP.md), from the host compiler to a command on COM1.
 The [glossary map](GLOSSARY-MAP.md) lists the terms each component owns.

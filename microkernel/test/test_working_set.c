@@ -51,6 +51,7 @@ static void exact_fit(void) {
     counts = working_status();
     assert(!counts.user && !counts.system && !counts.in_image && !counts.holds);
     assert(counts.peak == TOTAL && counts.initial_free == TOTAL);
+    assert(frame_status().reservation_peak == TOTAL);
     assert(frame_status().free == TOTAL && !frame_status().owned);
 }
 
@@ -58,6 +59,7 @@ static void refused_after(struct working_pages request, unsigned available) {
     assert(!working_reserve(request));
     struct working_counts counts = working_status();
     assert(counts.initial_free == available && counts.peak == available);
+    assert(frame_status().reservation_peak == available && frame_status().peak == TOTAL);
     assert(!counts.user && !counts.system && !counts.holds);
     assert(frame_status().free == available && frame_status().owned == TOTAL - available);
 }
@@ -122,6 +124,7 @@ static void old_stack_uses_the_same_slot(void) {
     assert(stack == 256 * PAGE && stack_frame() == stack && !stack_acquire());
     struct working_counts counts = working_status();
     assert(counts.user == 1 && counts.system == 0 && counts.peak == 1);
+    assert(frame_status().reservation_peak == 1 && frame_status().peak == TOTAL);
     assert(counts.holds == WORKING_CPU && counts.in_image == 2);
     assert(!working_reserve((struct working_pages){.code = 1, .stack = 1}));
     assert(frame_status().free == TOTAL - 1);

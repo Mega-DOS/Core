@@ -4,6 +4,7 @@ See docs/test/ld-trial.md for the distinction between an extract and a rebuild.
 Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """
 
+from hashlib import sha256
 from pathlib import Path
 import re
 from struct import pack_into, unpack_from
@@ -14,7 +15,7 @@ from test import (coff_reader as reader, ld_layout as layout, ld_sections as sec
 from test.q35.execution.check_ld_trial import check_calls
 from test.q35.execution.check_native_copy import check_abi
 from test.compiler import COPY_AS, COPY_CC, COPY_LD
-from test.ld_trial import BUILDCHAIN, TINYCC, TOOLS, VECTORS, constant, examples
+from test.ld_trial import BUILDCHAIN, TINYCC, TOOLS, VECTORS, constant, examples, prepare
 
 
 class LDTrial(unittest.TestCase):
@@ -161,6 +162,33 @@ class LDTrial(unittest.TestCase):
             with self.assertRaises(ValueError):
                 parser.check_calls("sections", bad)
 
+    def check_fixed_frames(self, check, asm, expected):
+        # Both callers have 16-byte frames in these listings. The last byte
+        # below saved RBP is a valid byte slot but never a quadword slot.
+        def insert(line):
+            return asm.replace(b" leave\n", b" " + line + b"\n leave\n", 1)
+
+        self.assertEqual(check(asm.replace(b"call ", b"callq\t")), expected)
+        self.assertEqual(check(asm.replace(b"retq", b"ret")), expected)
+        for line in (b"movq %rbp, %rax", b"movq -16(%rbp), %rax", b"movq %rax, -8(%rbp)",
+                     b"movq (%rsp), %rax", b"movq %rax, +8(%rsp)",
+                     b"movl -4(%rbp), %eax", b"movb %al, -1(%rbp)",
+                     b"movzbq -1(%rbp), %rax", b"movzbq 15(%rsp), %rax"):
+            with self.subTest(valid=line):
+                self.assertEqual(check(insert(line)), expected)
+        for line in (b"callq align", b"call\talign", b"callq  align # hidden",
+                     b"subq $4096, %rsp", b"addq $16,%rsp # restore",
+                     b"movl %eax, %ebp", b"movq %rax, %rsp", b"negq%rbp",
+                     b"movq %rsp, %rbp", b"movl %ecx, %esp", b"leave\n.L1:\n retq",
+                     b"pushq %rax", b"popq\t%rdx", b"ret", b"leave",
+                     b"movq -32(%rsp), %rax", b"movq 9(%rsp), %rax",
+                     b"movq %rax, -1(%rbp)", b"movq %rax, -17(%rbp)",
+                     b"movq (%rbp), %rax", b"movq +8(%rbp), %rax",
+                     b"movl %eax, -3(%rbp)", b"movzbq 16(%rsp), %rax",
+                     b"movb %al, -17(%rbp)", b"movq - 1 ( %rbp ), %rax"):
+            with self.subTest(invalid=line), self.assertRaises(ValueError):
+                check(insert(line))
+
     def test_layout_pin_and_call_graph(self):
         guide = Path(__file__).resolve().parents[2] / "docs/test/layout.md"
         text = guide.read_text()
@@ -183,6 +211,7 @@ class LDTrial(unittest.TestCase):
                function(b"align", []) + function(b"write_le", []) + function(b"copy", []) +
                layout_function + b".globl program_main\n" + function(b"program_main", [b"layout"]))
         self.assertEqual(layout.check_calls(asm), 96)
+        self.check_fixed_frames(layout.check_calls, asm, 96)
         for bad in (asm.replace(b"call layout", b"call align", 1),
                     asm.replace(b"movb %al, (%rcx)", b"movq %rax, (%rcx)"),
                     asm.replace(b"message:", b"other:"), b".globl layout\n" + asm):
@@ -212,12 +241,54 @@ class LDTrial(unittest.TestCase):
             bodies.append(function(name, calls))
         asm = storage + b".text\n" + b"".join(bodies)
         self.assertEqual(link.check_calls(asm), 192)
+        self.check_fixed_frames(link.check_calls, asm, 192)
         for bad in (asm.replace(b"call link_object", b"call patch", 1),
                     asm.replace(b"culprit:", b"other:", 1),
                     asm.replace(b"subq $16, %rsp", b"subq $8, %rsp", 1),
                     b".globl resolve\n" + asm):
             with self.assertRaises(ValueError):
                 link.check_calls(bad)
+
+    def test_complete_inner_image(self):
+        expected = link.expected_image()
+        self.assertEqual(len(expected), 2560)
+        self.assertEqual(unpack_from("<i", expected, 1037), (1,))
+        for offset in (1536, 2048):
+            self.assertEqual(unpack_from("<Q", expected, offset), (0x40001012,))
+        self.assertEqual(sha256(expected).hexdigest(),
+                         "d2784a255cb27f7317fa62f52cd38d7a10074a451631c95ab95a70010a0964dd")
+        # The observer must see the entire reference in each candidate's
+        # read-only data, including relocation high bytes and tail padding.
+        link.check_expected(expected)
+        for at in (0, 512, 1028, 1040, 1543, 2055, 2559):
+            damaged = bytearray(expected)
+            damaged[at] ^= 1
+            with self.subTest(at=at), self.assertRaises(ValueError):
+                link.check_expected(damaged)
+
+    def test_link_object_profiles_keep_historical_pins_separate(self):
+        with self.assertRaisesRegex(ValueError, "requires --link-object"):
+            prepare(None, None, None, {}, trial=layout, seed_profile="apple")
+        self.assertNotEqual(link.APPLE_ADAPTER, link.ADAPTER)
+        self.assertEqual(link.APPLE_TOOLS.keys(), link.TOOLS.keys())
+        for name, pin in link.TOOLS.items():
+            apple = link.APPLE_TOOLS[name]
+            self.assertNotEqual(apple["sha256"], pin["sha256"])
+            self.assertEqual({key: apple[key] for key in pin if key != "sha256"},
+                             {key: pin[key] for key in pin if key != "sha256"})
+
+    def test_historical_fetches_verify_the_pr_heads(self):
+        guides = Path(__file__).resolve().parents[2] / "docs/test"
+        for guide, number, checkout in (("link-object", 11, "../Buildchain-link"),
+                                        ("self-host-ld", 13, "../Buildchain"),
+                                        ("self-host-as", 15, "../Buildchain")):
+            text = (guides / (guide + ".md")).read_text()
+            switch = f"git -C {checkout} switch --detach"
+            pin = re.search(re.escape(switch) + r" ([0-9a-f]{40})", text)[1]
+            fetch = f"git -C {checkout} fetch origin refs/pull/{number}/head"
+            verify = f'test "$(git -C {checkout} rev-parse FETCH_HEAD)" = {pin} || exit 1'
+            self.assertLess(text.index(fetch), text.index(verify))
+            self.assertLess(text.index(verify), text.index(switch))
 
     def test_reader_object_requires_two_local_rel32_sites(self):
         # A tiny independent object with two LEAs and a local data symbol.

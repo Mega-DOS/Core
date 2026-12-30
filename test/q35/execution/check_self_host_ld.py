@@ -5,46 +5,17 @@ seed LD before NEWLD links and runs a separately assembled program. See
 docs/test/self-host-ld.md. Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """
 
-from hashlib import sha256
 import re
-from struct import unpack_from
-from time import monotonic
 
-from test.q35.execution.check_compiler import ERROR, OK, elapsed, get, put
+from test.q35.execution.check_compiler import ERROR, OK, get, put
 from test.q35.execution.check_native_copy import check_abi
 from test.q35.execution.check_stack import frames
 from test.q35.execution.check_streams import command
 from test.q35.execution.compiler_output import proof_reply
+from test.q35.execution.toolchain import (balanced, checked, compiler_measurements,
+                                          drop, identity, program_stack, run_tool)
 from test.q35.startup.check_guest import require
 from tools.build.ports import CPUS, check_program
-
-
-def drop(port, *names):
-    for name in names:
-        command(port, "drop " + name)
-
-
-def identity(data):
-    return {"bytes": len(data), "sha256": sha256(data).hexdigest()}
-
-
-def checked(data, expected, name):
-    actual = identity(data)
-    require(actual == expected, f"Unexpected {name} identity {actual!r}")
-    return actual
-
-
-def balanced(port, initial, label):
-    current = frames(port)
-    require(current == initial._replace(peak=current.peak),
-            f"{label} leaked frames: {current!r}")
-    return current._asdict()
-
-
-def run_tool(port, line, expected, row, key):
-    start = monotonic()
-    row[key + "_reply"] = command(port, line, expected)
-    row[key + "_ms"] = elapsed(start)
 
 
 def observe(port, folder, images, ordinary, source, second, expected, record):
@@ -84,13 +55,7 @@ def observe(port, folder, images, ordinary, source, second, expected, record):
     cc_log = get(port, "CCLOG", folder / "cc.log")
     build["assembly"] = checked(translated, expected["assembly"], "bootstrap assembly")
     build.update(source_bytes=len(source), assembly_bytes=len(translated))
-    measurements = re.fullmatch(rb"arena=(\d+) stack_sample=(\d+)\r\n", cc_log)
-    require(measurements, f"Unexpected CC measurements {cc_log!r}")
-    arena, stack_sample = map(int, measurements.groups())
-    require(arena == len(source) + len(translated) and 0 <= stack_sample <= 256*1024,
-            f"Wrong CC measurements {cc_log!r}")
-    build.update(arena=arena, stack_sample=stack_sample)
-    build["cc_log"] = cc_log.decode().strip()
+    compiler_measurements(cc_log, source, translated, build)
     build["after_cc"] = balanced(port, initial, "CC")
 
     command(port, "create OBJECT 32K")
@@ -111,9 +76,7 @@ def observe(port, folder, images, ordinary, source, second, expected, record):
     require(ld_log == b"linked\r\n", f"Unexpected seed LD diagnostic {ld_log!r}")
     check_program(replacement, CPUS["x86_64"], "NEWLD")
     build["replacement"] = checked(replacement, expected["replacement"], "rebuilt LD")
-    reserve, commit = unpack_from("<QQ", replacement, 216 + 72)
-    require(reserve == commit == 16384, "Unexpected rebuilt LD stack request")
-    build["stack_bytes"] = reserve
+    program_stack(replacement, build, "LD")
     build["after_seed_ld"] = balanced(port, initial, "seed LD")
 
     # NEWLD remains, but the source, intermediates and seed LD do not. Keeping

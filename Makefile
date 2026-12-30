@@ -12,7 +12,7 @@ export ARCH PLATFORM CLANG
 HOST_CC = python3 -B tools/build/host.py
 export PYTHONPATH := .
 
-.PHONY: build arm portable programs run display keyboard recovery artifacts dma native billy test regression compiler assembler linker tool-images native-copy ld-trial self-host-ld self-host-as self-host-cc test-host test-display test-keys test-buffers test-transfer test-process test-handoff test-target test-memory test-placement test-virt test-discovery test-apic test-cpu test-console test-route test-windows test-remapping
+.PHONY: build arm portable programs run display keyboard recovery artifacts dma native billy test regression compiler assembler linker tool-images native-copy ld-trial self-host-ld self-host-as self-host-cc toolchain test-host test-display test-keys test-buffers test-transfer test-process test-handoff test-target test-memory test-placement test-virt test-discovery test-apic test-cpu test-console test-route test-windows test-remapping
 
 build:
 	python3 -B tools/build/build.py
@@ -210,6 +210,7 @@ endif
 	python3 -B test/host/test_self_host_ld.py
 	python3 -B test/host/test_self_host_as.py
 	python3 -B test/host/test_self_host_cc.py
+	python3 -B test/host/test_toolchain.py
 	python3 -B hal/test/cpu/aarch64/test_arm_stack.py
 	python3 -B test/host/test_virt.py
 	python3 -B test/host/test_engine.py
@@ -256,6 +257,10 @@ self-host-as: build
 self-host-cc: build
 	python3 -Bu -m test.self_host_cc $(if $(BUILDCHAIN),--buildchain "$(BUILDCHAIN)") \
 		$(SELF_HOST_CC_ARGS)
+
+toolchain: build
+	python3 -Bu -m test.toolchain $(if $(BUILDCHAIN),--buildchain "$(BUILDCHAIN)") \
+		$(TOOLCHAIN_ARGS)
 
 regression:
 	@echo "External CC, AS and LD unexercised by Core regression. See docs/test/linker.md."

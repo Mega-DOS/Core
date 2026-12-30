@@ -1,14 +1,14 @@
-"""Run LD's unchanged layout function on one staged section.
+"""test/ld_layout.py | Run LD's unchanged layout function on one staged section.
 
 The source fixture lives in the pinned Buildchain checkout so both compiler
-projects consume exactly the case covered by Buildchain's host tests.
+projects consume the same input. See docs/test/layout.md and link-object.md.
 Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """
 
 from hashlib import sha256
 import importlib.util
-import re
 
+from test.assembly_frames import check_frames
 from test.compiler import COPY_AS, COPY_CC, COPY_LD
 from test.ld_sections import TABLE
 from test.q35.execution.assembler_output import HEADER, SECTION
@@ -48,45 +48,15 @@ def examples(build, ld):
 
 
 def check_calls(assembly):
-    """Check the call graph and calculate the deepest emitted stack path."""
-    lines = [line.strip() for line in assembly.splitlines()]
+    """Check layout-specific evidence before measuring the call graph."""
     graph = {b"align": [], b"write_le": [], b"copy": [],
              b"layout": [b"align"]*3 + [b"copy"]*6 + [b"write_le"]*20,
              b"program_main": [b"layout"]}
-    if [line for line in lines if line.startswith(b".globl ")] != [b".globl program_main"]:
-        raise ValueError("Only program_main may be exported")
-    for label in (b"obj:", b"image:", b"output:", b"sections:", b"by_index:",
-                  b"dos:", b"message:"):
-        if lines.count(label) != 1:
-            raise ValueError(f"Missing or duplicate object {label!r}")
+    labels = (b"obj:", b"image:", b"output:", b"sections:", b"by_index:", b"dos:", b"message:")
+    lines = [line.strip() for line in assembly.splitlines()]
     if not any(line.startswith(b"movb %") for line in lines) or b"shrq %cl, %rax" not in lines:
         raise ValueError("Missing byte store or variable right shift")
-    names = list(graph)
-    peaks = {}
-    for i, name in enumerate(names):
-        if lines.count(name + b":") != 1:
-            raise ValueError(f"Missing or duplicate function {name!r}")
-        first = lines.index(name + b":")
-        last = lines.index(names[i+1] + b":") if i+1 < len(names) else len(lines)
-        body = lines[first+1:last]
-        if body and body[-1] == b".globl program_main":
-            body = body[:-1]
-        frame = re.fullmatch(rb"subq \$(\d+), %rsp", body[2]) if len(body) >= 5 else None
-        if (body[:2] != [b"pushq %rbp", b"movq %rsp, %rbp"] or not frame or
-                int(frame[1]) % 16 or body[-2:] != [b"leave", b"retq"] or
-                any((a == b"leave") != (b == b"retq") for a, b in zip(body, body[1:]))):
-            raise ValueError(f"Incomplete frame for {name!r}")
-        size = int(frame[1])
-        if any(int(offset) > size for line in body
-               for offset in re.findall(rb"-(\d+)\(%rbp\)", line)):
-            raise ValueError(f"Slot beyond frame in {name!r}")
-        calls = sorted(line[5:] for line in body if line.startswith(b"call "))
-        if calls != sorted(graph[name]):
-            raise ValueError(f"Unexpected calls from {name!r}: {calls!r}")
-        peaks[name] = 16 + size + max((peaks[target] for target in calls), default=0)
-    if peaks[b"program_main"] > 16384:
-        raise ValueError("Layout extract exceeds LD's default stack")
-    return peaks[b"program_main"]
+    return check_frames(assembly, graph, labels)
 
 
 def check_object(case, obj):

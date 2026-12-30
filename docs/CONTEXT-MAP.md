@@ -143,6 +143,14 @@ the reference frame budget through a proposed replacement.
   immutable input checks in [the driver](../test/self_host_cc.py), then the
   seed removal, second C program and failure/retry proof in the
   [Q35 observer](../test/q35/execution/check_self_host_cc.py).
+- [Repeat the toolchain build on fresh boots](test/toolchain.md). The
+  [driver](../test/toolchain.py) uses [shared admission](../test/self_host.py)
+  and [reference identities](../test/toolchain.json). Follow the
+  [guest inputs](../test/guest/probes/toolchain.py) through the
+  [observer](../test/q35/execution/check_toolchain.py) and
+  [handoff checks](../test/q35/execution/toolchain.py). The call witnesses and
+  LD trials share [fixed frame checks](../test/assembly_frames.py). Compare the
+  [host tests](../test/host/test_toolchain.py) with the observed exit words.
 - `run copy source dest log` starts with [image validation](../monitor/docs/program.md).
   [Process](../microkernel/docs/README.md#follow-a-process-result) owns grants and
   execution. The [HAL](../hal/docs/user.md) installs mappings and enters

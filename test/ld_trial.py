@@ -80,11 +80,16 @@ def parser_reference(clang, folder, source):
     return result.returncode
 
 
-def prepare(build, tinycc, folder, record, *, trial=None):
+def prepare(build, tinycc, folder, record, *, trial=None, seed_profile="original"):
     revision, digest, pins = BUILDCHAIN, ADAPTER, TOOLS
     if trial:
         revision, digest, pins = trial.BUILDCHAIN, trial.ADAPTER, trial.TOOLS
     link = trial is link_object
+    if seed_profile != "original":
+        if not link or seed_profile != "apple":
+            raise ValueError("The Apple seed profile requires --link-object")
+        digest, pins = link_object.APPLE_ADAPTER, link_object.APPLE_TOOLS
+    record["seed_profile"] = seed_profile
     layout = trial is ld_layout or link
     parse = trial is read_sections or layout
     sections = trial is ld_sections
@@ -138,6 +143,9 @@ def prepare(build, tinycc, folder, record, *, trial=None):
         cases.extend(link_object.examples(build, ld))
         record["link_object_fixture_sha256"] = link_object.FIXTURE_SHA256
         record["link_object_input_sha256"] = link_object.OBJECT_SHA256
+        reference = link_object.expected_image()
+        (folder / "expected-inner.exe").write_bytes(reference)
+        record["expected_inner_image"] = dict(bytes=len(reference), sha256=sha256(reference).hexdigest())
         # The extract declares INT32_MIN/MAX for both compiler candidates.
         # Core's forced model header reaches host stdint.h and defines those
         # macros first. The explicit x86-64 target and the executed LP64
@@ -232,6 +240,8 @@ def main():
                        help="include LD's unchanged layout function")
     trial.add_argument("--link-object", dest="trial", action="store_const", const=link_object,
                        help="include LD's pure symbol and relocation core")
+    parser.add_argument("--seed-profile", choices=("original", "apple"), default="original",
+                        help="select the pinned adapter and seed set (apple requires --link-object)")
     parser.add_argument("--evidence-root", type=Path, default=REPORTS)
     args = parser.parse_args()
     args.evidence_root.mkdir(parents=True, exist_ok=True)
@@ -248,7 +258,7 @@ def main():
         record["dirty"] = bool(subprocess.check_output(["git", "-C", ROOT, "status", "--porcelain"]))
     try:
         images, inputs = prepare(args.buildchain.resolve(), args.tinycc.resolve(),
-                                 folder, record, trial=args.trial)
+                                 folder, record, trial=args.trial, seed_profile=args.seed_profile)
         monitor = (ROOT / ".build/monitor.efi").read_bytes()
         check_efi(monitor, CPUS["x86_64"], "monitor")
         record["monitor_sha256"] = sha256(monitor).hexdigest()

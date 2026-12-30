@@ -91,6 +91,7 @@ static void report(const struct handoff *boot, const struct machine *state) {
     text("  owned "); number(counts.owned, 10);
     text("  peak "); number(counts.peak, 10);
     text("  stack "); number(counts.stack, 16);
+    text("\r\nLast reservation peak "); number(counts.reservation_peak, 10);
     text("\r\n");
 }
 

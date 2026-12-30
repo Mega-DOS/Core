@@ -120,6 +120,12 @@ sizes independently of the CPU. Both paths use the same pool.
 Read `working_status` alongside `frame_status`. The former reports the
 latest reservation attempt that reached the pool. The latter includes
 pressure allocations and the high-water mark for the entire boot.
+The monitor's `status` command prints that mark on the `Frames` line.
+`Last reservation peak` reports the pool frames claimed in the most recent
+reservation attempt. It persists after release or rollback. A command
+refused before reservation leaves this sample unchanged, so the
+[toolchain observer](../../docs/test/toolchain.md) attributes it only to
+commands that reached execution.
 
 | Working count | Meaning |
 | --- | --- |

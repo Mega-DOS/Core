@@ -26,7 +26,7 @@ struct frame_counts frame_status(void) {
     return (struct frame_counts){
         .before = pool.before, .released = pool.released, .free = pool.free,
         .owned = pool.before + pool.released - pool.free,
-        .peak = pool.peak_owned, .stack = uploaded
+        .peak = pool.peak_owned, .reservation_peak = working.peak, .stack = uploaded
     };
 }
 

@@ -6,20 +6,27 @@ This focused qualification rebuilds the complete linker inside Stage 0 and
 then removes the seed linker. The rebuilt PE links a separately assembled
 program, and that program exits 29. This is the first replacement slice in
 [Buildchain #12](https://github.com/Mega-DOS/Buildchain/issues/12) and
-[Core #81](https://github.com/Mega-DOS/Core/issues/81). It does not expand the
-QEMU or firmware matrix; that work follows self-hosted CC, AS and LD.
+[Core #81](https://github.com/Mega-DOS/Core/issues/81). The proof uses one
+Q35 firmware pair.
 
 ## Prepare the immutable inputs
 
-Use the archived Core writer already required by Buildchain, then build all
-three seeds from the pinned revision. The manifests must report `dirty: false`.
+Start in Core with clean sibling checkouts. Skip the clone commands for
+existing trial directories. An ordinary clone omits the historical pull
+request head, so fetch it explicitly and verify the full revision first.
+All three manifests must report `dirty: false`.
 
 ```sh
+git clone --no-checkout https://github.com/Mega-DOS/Core.git ../Core-cc65
+git -C ../Core-cc65 switch --detach ac82d547e7a8ab3bd1ab0c38ef29e6761cb0c3ab
+git clone --no-checkout https://github.com/Mega-DOS/Buildchain.git ../Buildchain
+git -C ../Buildchain fetch origin refs/pull/13/head || exit 1
+test "$(git -C ../Buildchain rev-parse FETCH_HEAD)" = 2ca943dfaa8cac21e0f83c3fe814b934739af28c || exit 1
 git -C ../Buildchain switch --detach 2ca943dfaa8cac21e0f83c3fe814b934739af28c
-make -C ../Buildchain stream-compiler assembler linker MD_CORE=.build/core-cc65
+make -C ../Buildchain stream-compiler assembler linker MD_CORE=../Core-cc65
 ```
 
-The Q35 driver admits only these files and clean manifests:
+The default `original` profile requires these three seed images.
 
 | Tool | Bytes | SHA-256 |
 | --- | ---: | --- |
@@ -35,21 +42,32 @@ preprocessing, source extraction or helper object in the guest proof.
 
 ## Run the proof
 
-Build Core and start one disposable Q35 guest:
+Run the original seed set on Q35 with the default profile.
 
 ```sh
 make self-host-ld BUILDCHAIN=../Buildchain
 ```
 
-Set `SELF_HOST_LD_ARGS=--qemu=/path/to/qemu-system-x86_64` to select a
-particular QEMU 10 executable. The default firmware files are the pinned pair
-under `.build/firmware`; `--code` and `--vars` may select the same verified
-fixture elsewhere.
+For arm64 macOS with Apple Clang 21.0.0 (`clang-2100.5.3.3`) and Zig
+0.14.1 providing LLD 19.1.7, use the separate
+[`APPLE_HASHES` set](../../test/self_host_ld.py). The guest source and
+expected outputs stay the same.
+
+```sh
+make self-host-ld BUILDCHAIN=../Buildchain SELF_HOST_LD_ARGS="--seed-profile apple"
+```
+
+Both profiles require QEMU 10.0.12. To select the executable, include
+`--qemu=/path/to/qemu-system-x86_64` in `SELF_HOST_LD_ARGS`. The driver uses
+the pinned firmware pair under `.build/firmware` by default. Pass both
+`--code` and `--vars` to use that same verified fixture elsewhere.
 
 The [driver](../../test/self_host_ld.py) checks the checkout, source, manifests,
 monitor, firmware and emulator identities. The
-[Q35 observer](../../test/q35/execution/check_self_host_ld.py) then performs
-this sequence without retrieving or changing an intermediate:
+[Q35 observer](../../test/q35/execution/check_self_host_ld.py) exports copies
+of the assembly, objects and images for inspection as each stage finishes.
+The next tool consumes the original guest buffer directly. No build step
+uses a host-edited or reuploaded intermediate.
 
 1. Give ordinary `ld.c` to CC and preserve its first exact unsupported-source
    diagnostic. It must publish no assembly.
@@ -58,29 +76,26 @@ this sequence without retrieving or changing an intermediate:
 3. Check the resulting 19,456-byte `NEWLD` image and its 16 KiB stack request,
    then drop the seed `LD` buffer.
 4. Assemble a separate 62-byte return-29 source into a 159-byte object. Run
-   `NEWLD`, not seed LD, to create a 1,024-byte program and execute it.
-5. Reuse `NEWLD` against a damaged header, a missing log, a one-byte-short
-   output and a four-byte log. Retry in fresh buffers, compare the complete
-   program byte-for-byte and execute it again.
+   `NEWLD` to create a 1,024-byte program and execute it.
+5. Upload a separate copy of the second object with a damaged header. Test
+   the damaged input, a missing log, a one-byte-short output and a four-byte
+   log. Retry with the original guest object and fresh output buffers,
+   compare the complete program byte-for-byte and execute it again.
 6. Require the final frame ledger and buffer inventory to match the initial
    state, apart from the recorded peak.
 
 The replacement's dynamic log calls preserve exact linker diagnostics. A
-short program destination contains the expected prefix and `output full`; a
+short program destination contains the expected prefix and `output full`. A
 short log contains `link`. Neither failed buffer is admissible as input.
 
 ## Read the evidence
 
-Each run creates `.build/regression/self-host-ld-*/report.json`. A passing
-report records source, assembly, object, rebuilt linker, second object and
-second-program byte counts and SHA-256 identities; CC arena and stack samples
-(the early ordinary-source rejection can report zero while the complete build
-records its measured use);
-the rebuilt linker's requested stack; tool timings; emulator, firmware,
-monitor and disk identities; failure replies; frame ledgers; and the two
-return-29 executions. The adjacent files are the exact guest artifacts and
-logs exported after execution.
+Each run creates `.build/regression/self-host-ld-*/report.json`. The report
+identifies the selected seed profile, emulator, firmware, monitor and disk.
+Compare the source byte counts and SHA-256 digests with the pinned inputs.
+Check the output digests against the adjacent guest exports. The report lists
+the compiler's arena and stack samples, stack requests, tool timings, failure
+replies and frame ledgers. A zero stack sample means the measurement was
+unavailable. A passing report records both executions that returned 29.
 
-This closes only LD's replacement slice. Seed CC and seed AS remain by design;
-their own complete rebuild-and-second-program proofs are required before the
-expanded QEMU test platform work begins.
+Continue with [the AS and LD rebuild](self-host-as.md).

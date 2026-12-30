@@ -5,19 +5,11 @@ clean seed manifests. It does not expand the platform matrix. See
 docs/test/self-host-as.md. Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """
 
-import argparse
 from hashlib import sha256
-import json
-from pathlib import Path
-import subprocess
-import tempfile
 
-from test.compiler import COPY_AS, COPY_CC, COPY_LD, artifact
-from test.regression import PAIRS, REPORTS, PC, save, verify_pair
-from tools.build.disk import disk_image
-from tools.build.ports import CPUS, ROOT, check_efi
-from tools.qemu.engine import MACHINES, resolve
-from tools.qemu.q35 import STANDARD_VGA, guest
+from test.compiler import COPY_AS, COPY_CC, COPY_LD
+from test.guest.probes.toolchain import RETURN_29
+from test.self_host import checked_source, historical
 
 BUILDCHAIN = "ccedb1ddb3492273d9bbd87d0acd645d2b0e35ba"
 TOOLS = {
@@ -36,7 +28,7 @@ SOURCE = {"bytes": 27373,
 ORDINARY = {"bytes": 24493, "sha256": TOOLS["AS"]["source_sha256"]}
 LINKER_SOURCE = {"bytes": 15673,
                  "sha256": "ea63d3a0f02ab4df6916b20f1aa7da282fdcbe3e4a9b006d4b26fd4936da6739"}
-SECOND = b".text\n.globl program_main\nprogram_main:\n movq $29, %rax\n retq\n"
+SECOND = RETURN_29
 EXPECTED = {
     "as_assembly": {"bytes": 178276,
                     "sha256": "8436af7b105a4476f6c4ed27106cebf23cc411b9efe4ba847a486362f0f3d3ff"},
@@ -55,93 +47,32 @@ EXPECTED = {
     "second_image": {"bytes": 1024,
                      "sha256": "24f40a83f11b9cbd1d753c28eaa4a1aa9a5b910081af0e7f00affaccb418d21b"},
 }
+APPLE_HASHES = {
+    "CC": "8caf0d76980b4a83a424fa6d83d4540a220f8526a162a6ad1007c50c05f753de",
+    "AS": "7c88c155d6f2cb660507223e2b12ac574c64482559684ca9543f1abbe572b94c",
+    "LD": "62939cb7039081f213eff901d4b29072dc72766c1b90e16790181ac274e93f13"
+}
 
 
-def checked_source(path, expected, name):
-    data = path.read_bytes()
-    actual = {"bytes": len(data), "sha256": sha256(data).hexdigest()}
-    if actual != expected:
-        raise ValueError(f"Unexpected {name} identity {actual!r}")
-    return data
+def load(build, record):
+    ordinary = checked_source(build / "experiments/as/as.c", ORDINARY,
+                              "ordinary AS source")
+    source = checked_source(build / "experiments/as/bootstrap.c", SOURCE,
+                            "bootstrap AS source")
+    linker_source = checked_source(build / "experiments/ld/bootstrap.c", LINKER_SOURCE,
+                                   "bootstrap LD source")
+    record["ordinary_source"] = dict(ORDINARY)
+    record["source"] = dict(SOURCE)
+    record["linker_source"] = dict(LINKER_SOURCE)
+    record["second_source"] = {"bytes": len(SECOND), "sha256": sha256(SECOND).hexdigest()}
+    return ordinary, source, linker_source, SECOND
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--buildchain", type=Path, required=True)
-    parser.add_argument("--evidence-root", type=Path, default=REPORTS)
-    parser.add_argument("--qemu")
-    parser.add_argument("--resources")
-    parser.add_argument("--code")
-    parser.add_argument("--vars")
-    args = parser.parse_args()
-    args.evidence_root.mkdir(parents=True, exist_ok=True)
-    folder = Path(tempfile.mkdtemp(prefix="self-host-as-", dir=args.evidence_root)).resolve()
-    print("Self-hosted AS evidence", folder, flush=True)
-    record = dict(suite="self-hosted AS and LD", assembler_rebuilt=True,
-                  linker_rebuilt=True, second_program_result=29,
-                  buildchain=BUILDCHAIN, expected=EXPECTED)
-    if (ROOT / ".git").exists():
-        record["core"] = subprocess.check_output(
-            ["git", "-C", ROOT, "rev-parse", "HEAD"], text=True).strip()
-        record["dirty"] = bool(subprocess.check_output(
-            ["git", "-C", ROOT, "status", "--porcelain"]))
-    try:
-        build = args.buildchain.resolve()
-        head = subprocess.check_output(["git", "-C", build, "rev-parse", "HEAD"],
-                                       text=True).strip()
-        dirty = bool(subprocess.check_output(["git", "-C", build, "status", "--porcelain"]))
-        if head != BUILDCHAIN or dirty:
-            raise ValueError(f"Expected clean Buildchain {BUILDCHAIN} in {build}")
-        ordinary = checked_source(build / "experiments/as/as.c", ORDINARY,
-                                  "ordinary AS source")
-        source = checked_source(build / "experiments/as/bootstrap.c", SOURCE,
-                                "bootstrap AS source")
-        linker_source = checked_source(build / "experiments/ld/bootstrap.c", LINKER_SOURCE,
-                                       "bootstrap LD source")
-        record["ordinary_source"] = dict(ORDINARY)
-        record["source"] = dict(SOURCE)
-        record["linker_source"] = dict(LINKER_SOURCE)
-        record["second_source"] = {"bytes": len(SECOND), "sha256": sha256(SECOND).hexdigest()}
-
-        images = {}
-        for name, pin in TOOLS.items():
-            images[name], record[name] = artifact(
-                build / ".build" / pin["experiment"], folder / name, pin)
-
-        monitor = (PC.output / "monitor.efi").read_bytes()
-        check_efi(monitor, CPUS["x86_64"], "monitor")
-        disk = disk_image(monitor)
-        profile = MACHINES["q35"]
-        record.update(monitor_sha256=sha256(monitor).hexdigest(),
-                      disk_sha256=sha256(disk).hexdigest(),
-                      machine={"machine": profile.machine, "cpu": profile.cpu,
-                               "ram_mib": profile.ram_mib, "cpus": profile.cpus,
-                               "accelerator": profile.accelerator})
-
-        default = PAIRS["q35"][1]
-        if (args.code is None) != (args.vars is None):
-            raise ValueError("Supply both --code and --vars")
-        pair = ((default / "edk2-x86_64-code.fd", default / "edk2-i386-vars.fd")
-                if args.code is None else (Path(args.code).resolve(), Path(args.vars).resolve()))
-        fixture = json.loads((ROOT / "tools/qemu/ovmf.json").read_text())["q35"]
-        verify_pair(pair, fixture)
-        machine = resolve("x86_64", folder, args.qemu, args.resources, *pair)
-        record.update(qemu=str(machine.qemu),
-                      qemu_version=subprocess.check_output(
-                          [machine.qemu, "--version"], text=True).splitlines()[0],
-                      qemu_sha256=sha256(machine.qemu.read_bytes()).hexdigest(),
-                      firmware=fixture)
-        save(folder, record, "pending")
-        from test.q35.execution.check_self_host_as import observe
-        with guest(*machine, disk, extra=STANDARD_VGA, evidence_dir=folder) as port:
-            observe(port, folder, images, ordinary, source, linker_source,
-                    SECOND, EXPECTED, record)
-        verify_pair(pair, fixture)
-    except Exception as exc:
-        save(folder, dict(record, error=str(exc)), "failed")
-        raise
-    save(folder, record, "passed")
-    print("Rebuilt AS and LD built and ran the second program on Q35")
+    from test.q35.execution.check_self_host_as import observe
+    success = dict(assembler_rebuilt=True, linker_rebuilt=True)
+    historical("as", "self-hosted AS and LD", BUILDCHAIN, TOOLS, APPLE_HASHES,
+               EXPECTED, load, observe, success)
 
 
 if __name__ == "__main__":

@@ -7,11 +7,14 @@ contributors and OpenAI Codex. MIT, see LICENSE.
 
 from hashlib import sha256
 import importlib.util
-import re
+from struct import pack
 
+from test.assembly_frames import check_frames
 from test.compiler import COPY_AS, COPY_CC, COPY_LD
 from test.ld_sections import TABLE
 from test.q35.execution.assembler_output import HEADER, SECTION
+from test.self_host import APPLE
+from tools.build.program import _image
 
 BUILDCHAIN = "fff82fac3d6d199bb93756ccf0cbd23e651e533d"
 ADAPTER = "d7b38f8453fc47acaa491477b284e2674c9586ca8f3928b1014c68c38717dc48"
@@ -19,7 +22,9 @@ FIXTURE_SHA256 = "5a590ebbd598650306fda9ecf8699db21a4f5a1dbac1b0df004c545d041b73
 SOURCE_SHA256 = "fd87cd1b145265668a0c5937d8cd1ba18d781391608d060f108bc986caecd665"
 OBJECT_SHA256 = "f1576f0b9c7fbc6edb2baa5740638839a49ec070b247c91e77e3958f84108f50"
 CASE = "link-object"
-VECTORS = {CASE: 0}
+COMPLETE = "link-object-full"
+COMPLETE_SOURCE_SHA256 = "4bbbaab4cf092b0a9dbdd87bf4a09087446fb2f5b1a8a8408f934ec28dd4fd68"
+VECTORS = {CASE: 0, COMPLETE: 0}
 TOOLS = {
     "CC": dict(COPY_CC, buildchain=BUILDCHAIN, bytes=44544,
                source_sha256="bda202853576c6012ab29d0eec3d650d82fcce309f7ce039043a5a90b87278ff",
@@ -30,6 +35,18 @@ TOOLS = {
     "LD": dict(COPY_LD, buildchain=BUILDCHAIN, bytes=8704,
                source_sha256="63d0e11a4697a261386fcfed8ff3cd6473d7ea75d6b523d83b92ba5a3dc4bffe",
                sha256="fdfca1eb5a66aa7852abcd3915f1cc95ee7f133dead89cc6e48bffa0e56f941f"),
+}
+
+# One alternate host build of the same revision, sizes, inputs and writer.
+# Select the adapter and all three binaries together. Never mix profiles.
+APPLE_ADAPTER = "7b5445ead98d4cc87ba2c2044904c3b38034e6e803d06a7be7644558e46e1a22"
+APPLE_TOOLS = {
+    name: dict(TOOLS[name], **APPLE, sha256=digest)
+    for name, digest in {
+        "CC": "57c7a448db4822f9db51a246899d57e780eda29d2750b6b50e3ad3a9487dc382",
+        "AS": "194663845ba52201c0f9841efef36a5b7f8d2351d729fa7529fc88c57fc18d5a",
+        "LD": "62939cb7039081f213eff901d4b29072dc72766c1b90e16790181ac274e93f13",
+    }.items()
 }
 
 # Keep callees before callers. Repeated entries are distinct static call sites.
@@ -49,6 +66,34 @@ CALLS = {
 }
 
 
+def expected_image():
+    """Construct the inner answer using Core's independent ABI 0 writer."""
+    # The stub's CALL crosses seven trap/padding bytes and six object bytes
+    # to program_main. The object's own CALL skips one byte to the same RET.
+    code = bytes.fromhex("e8 0d000000 cd80 0f0b cccccc e8 01000000 c3 c3 90")
+    # The address is the fixed base + .text RVA + 12-byte stub + symbol offset 6.
+    pointer = pack("<Q", 0x40001012)
+    return _image([(b".text", code, len(code), 0x60000020),
+                   (b".rdata", pointer, 8, 0x40000040),
+                   (b".data", pointer, 8, 0xc0000040),
+                   (b".bss", b"", 16, 0xc0000080)], 4096, 16384)
+
+
+def complete_source(source):
+    """Keep the historical LD extract, input and state checks verbatim."""
+    # The pinned caller sampled 13 bytes. Only this second caller checks
+    # every byte of the inner image, while it is still live in guest memory.
+    before, entry, caller = source.partition(b"long program_main(void)")
+    setup = caller[:caller.index(b"    if (output !=")]
+    state = caller[caller.index(b"    if (sections[CODE]"):]
+    values = b",".join(str(value).encode() for value in expected_image())
+    return (before + b"static const uint8_t expected[] = {" + values + b"};\n"
+            + entry + setup
+            + b"    if (output != sizeof expected) return 2;\n"
+              b"    for (unsigned j = 0; j < sizeof expected; ++j) if (image[j] != expected[j]) return 3;\n"
+            + state)
+
+
 def examples(build, ld):
     """Load the shared fixture only after the checkout pin is verified."""
     path = build / "experiments/ld-trial/link_object_case.py"
@@ -63,51 +108,28 @@ def examples(build, ld):
             sha256(module.OBJECT).hexdigest() != OBJECT_SHA256):
         raise ValueError("Unexpected link_object source or input")
     yield CASE, module.SOURCE, VECTORS[CASE]
+    source = complete_source(module.SOURCE)
+    if sha256(source).hexdigest() != COMPLETE_SOURCE_SHA256:
+        raise ValueError("Unexpected full-image caller")
+    yield COMPLETE, source, VECTORS[COMPLETE]
 
 
 def check_calls(assembly):
     """Check every static call site and calculate the deepest stack path."""
-    lines = [line.strip() for line in assembly.splitlines()]
-    if [line for line in lines if line.startswith(b".globl ")] != [b".globl program_main"]:
-        raise ValueError("Only program_main may be exported")
-    for label in (b"obj:", b"image:", b"length:", b"output:", b"sections:",
-                  b"by_index:", b"symbols:", b"culprit:", b"where:", b"site:",
-                  b"range:", b"value:", b"input:"):
-        if lines.count(label) != 1:
-            raise ValueError(f"Missing or duplicate object {label!r}")
-    names = list(CALLS)
-    peaks = {}
-    for i, name in enumerate(names):
-        if lines.count(name + b":") != 1:
-            raise ValueError(f"Missing or duplicate function {name!r}")
-        first = lines.index(name + b":")
-        last = lines.index(names[i + 1] + b":") if i + 1 < len(names) else len(lines)
-        body = lines[first + 1:last]
-        if (len(body) < 5 or b"retq" not in body or body[-1] == b"leave" or
-                any((a == b"leave") != (b == b"retq") for a, b in zip(body, body[1:]))):
-            raise ValueError(f"Incomplete frame for {name!r}")
-        frame = re.fullmatch(rb"subq \$(\d+), %rsp", body[2])
-        if (body[:2] != [b"pushq %rbp", b"movq %rsp, %rbp"] or not frame or
-                int(frame[1]) % 16 or any(
-                    line.endswith((b"%rsp", b"%rbp", b"%esp", b"%ebp")) or
-                    line.startswith((b"pushq ", b"popq ")) for line in body[3:])):
-            raise ValueError(f"Unexpected frame for {name!r}")
-        size = int(frame[1])
-        if any(int(offset) > size for line in body
-               for offset in re.findall(rb"-(\d+)\(%rbp\)", line)):
-            raise ValueError(f"Slot beyond frame in {name!r}")
-        calls = sorted(line[5:] for line in body if line.startswith(b"call "))
-        if calls != sorted(CALLS[name]):
-            raise ValueError(f"Unexpected calls from {name!r}: {calls!r}")
-        peaks[name] = 16 + size + max((peaks[target] for target in calls), default=0)
-    if peaks[b"program_main"] > 16384:
-        raise ValueError("link_object extract exceeds LD's default stack")
-    return peaks[b"program_main"]
+    labels = (b"obj:", b"image:", b"length:", b"output:", b"sections:",
+              b"by_index:", b"symbols:", b"culprit:", b"where:", b"site:",
+              b"range:", b"value:", b"input:")
+    return check_frames(assembly, CALLS, labels)
+
+
+def check_expected(rdata):
+    if expected_image() not in rdata:
+        raise ValueError("Missing or changed inner image reference")
 
 
 def check_object(case, obj):
     """Require the independent input, initialized records and large workspace."""
-    if case != CASE:
+    if case not in VECTORS:
         raise ValueError("Unknown link_object case")
     _, count, _, _, _, _, _ = HEADER.unpack_from(obj)
     rows = [SECTION.unpack_from(obj, HEADER.size + i * SECTION.size) for i in range(count)]
@@ -119,6 +141,8 @@ def check_object(case, obj):
     data = obj[initialized[4]:initialized[4] + initialized[3]]
     if data != TABLE or zero[3] < 269000:
         raise ValueError("Missing link_object storage")
+    if case == COMPLETE:
+        check_expected(rdata)
     # Recover the canonical input from the pinned fixture identity without
     # importing the Buildchain checkout during object inspection.
     if len(rdata) < 325 or not any(

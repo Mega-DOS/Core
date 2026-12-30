@@ -65,6 +65,10 @@ def execute(port, folder, origin, expected, assembly=None, *, calls=1, case=None
         command(port, line, OK)
         row[key + "_ms"] = elapsed(start)
     row["reply"] = command(port, "run RESULT", proof_reply(expected))
+    if case == link_object.COMPLETE:
+        # RESULT is the outer program. Its caller compares the inner image
+        # against the independently constructed table before returning zero.
+        row["inner_image_bytes_checked"] = len(link_object.expected_image())
     for name, filename in (("ASM", "unit.s"), ("OBJ", "unit.obj"), ("RESULT", "unit.exe")):
         data = get(port, name, folder / filename)
         row[filename] = dict(size=len(data), sha256=sha256(data).hexdigest())
@@ -150,7 +154,8 @@ def observe(port, folder, images, inputs, record):
             if case == "sections":
                 record["coff_control"] = coff_control(port, folder / "coff-control")
         else:
-            if case in ("round-up", "unaligned", "flags", "sections", "layout", "link-object"):
+            repeat = case in ("unaligned", "flags", "sections", "layout") or case in link_object.VECTORS
+            if case == "round-up" or repeat:
                 row["short"] = rejected(port, here, b"output full", b".tex")
             if case in read_sections.VECTORS:
                 row["seed"] = parser_control(port, here / "seed", case)
@@ -163,11 +168,11 @@ def observe(port, folder, images, inputs, record):
                 require(row["cc"]["static_stack_bytes"] <= 512 and
                         row["tinycc"]["static_stack_bytes"] <= 512,
                         "Layout stack regression")
-            if case == "link-object":
+            if case in link_object.VECTORS:
                 require(row["cc"]["static_stack_bytes"] <= 512 and
                         row["tinycc"]["static_stack_bytes"] <= 512,
                         "link_object stack regression")
-            if case in ("unaligned", "flags", "sections", "layout", "link-object"):
+            if repeat:
                 row["repeat"] = execute(port, here / "repeat", "guest CC", expected, **checks)
                 for key in ("unit.s", "unit.obj", "unit.exe"):
                     require(row["repeat"][key] == row["cc"][key], f"Retry changed {key}")
