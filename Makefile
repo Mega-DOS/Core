@@ -62,7 +62,13 @@ MONITOR_SOURCES = executive/lib/display/text.c executive/lib/display/font.c \
 	monitor/io/format.c monitor/run/lifecycle.c monitor/buffers/commands.c monitor/storage/checks.c \
 	drivers/gpt/gpt.c monitor/run/program.c monitor/buffers/buffers.c monitor/io/stream.c monitor/io/transfer.c
 
-.PHONY: test-field test-grid test-grid-live
+.PHONY: tui test-tui test-field test-grid test-grid-live
+tui:
+	python3 -B -m executive.test.test_tui --library
+
+test-tui:
+	python3 -B -m executive.test.test_tui
+
 test-field:
 	$(HOST_CC) executive/test/test_field.c executive/lib/display/field.c \
 		executive/lib/display/bitmap.c executive/lib/display/workstation.c -o .build/test-field
@@ -74,7 +80,7 @@ test-grid:
 test-grid-live: build programs test-grid
 	python3 -Bum test.q35.execution.check_grid $(GRID_ARGS)
 
-test-display: test-field test-grid
+test-display: test-field test-grid test-tui
 	$(HOST_CC) executive/test/test_display.c executive/lib/display/text.c -o .build/test-display
 	.build/test-display
 	$(HOST_CC) hal/test/board/q35/test_video.c hal/board/q35/console/video.c -o .build/test-video

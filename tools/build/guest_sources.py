@@ -12,7 +12,7 @@ Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 UNLINKED_PORTABLE = (
     "microkernel/handoff.c", "microkernel/placement.c",
     "executive/lib/display/bitmap.c", "executive/lib/display/workstation.c",
-    "executive/lib/display/field.c",
+    "executive/lib/display/field.c", "executive/lib/display/tui.c",
 )
 
 PORTABLE = (

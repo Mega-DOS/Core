@@ -12,7 +12,8 @@ The Executive will group services in [one job with separate processes](https://g
 Its first reusable component is the freestanding renderer and font in
 `executive/lib/display/`. The build checks privileged copies as part
 of their EFI link. Each caller supplies its own memory and authority.
-Stage 0 links this code directly and runs it in the caller's context.
+Stage 0 links the small recovery renderer and font directly. The
+workstation grid and text UI below run on the host.
 
 ## Who owns the screen?
 
@@ -104,7 +105,7 @@ reliable point to capture the display.
 
 ## Try the boundary cases
 
-- `make test-display` runs six host checks. The [renderer test](../test/test_display.c)
+- `make test-display` runs seven host checks. The [renderer test](../test/test_display.c)
   uses an array for video memory. Extra pixels after every row must
   survive clearing, drawing and scrolling. The [HAL test](../../hal/test/board/q35/test_video.c)
   checks surface and aperture bounds. The [monitor test](../../monitor/test/test_screen.c)
@@ -113,6 +114,7 @@ reliable point to capture the display.
   checks the bitmap grid at both scales. The [field fixture](../test/test_field.c)
   edits counted UTF-8 and checks the pixels for a missing glyph. The
   [grid test](../../test/host/test_grid.py) lets an application choose the last cell.
+  The [TUI check](../test/test_tui.py) links two clients and compares rendered frames.
 - `make test` also checks the [running guest](../../docs/test/regression.md#how-to-check-the-display).
   In the printed Q35 evidence directory, open `scenarios/vga-startup/first-prompt.png` to see the star. Compare `scenarios/vga-startup/monitor.png`,
   `scenarios/vga-startup/scroll.png` and `scenarios/vga-startup/after-scroll.png` to see a command before
@@ -339,3 +341,78 @@ This field performs no normalization, grapheme grouping or shaping.
   The [monitor fixture](../../monitor/test/test_screen.c) sends all 256 byte
   values through raw COM1, checks their order and verifies the ASCII prompt.
   This field introduces no code page or line-ending conversion.
+
+## Link the text UI from a C client
+
+From the Core root, build a host archive and try the
+[second client](../test/tui_second.c). It exits with zero on success.
+
+```sh
+make tui
+clang -std=c23 -Wall -Wextra -Werror -Iexecutive/include/public \
+    executive/test/tui_second.c .build/libmdtui.a -o .build/second-client
+.build/second-client
+make test-tui
+```
+
+The [public C23 header](../include/public/md/executive/tui.h) is the
+only project header the clients need. The archive contains the
+[UI](../lib/display/tui.c) and [field](../lib/display/field.c) objects.
+Both run in the caller with its own memory and authority. The library
+has no editor dependency, keyboard driver or display grant. Focus
+chooses which control receives a key inside one client. Routing input
+between clients belongs to a future resident console.
+
+Follow [Field Notes](../test/tui_client.c) from a key to a frame.
+
+1. Give `tui_init` the grid dimensions and a row-major cell array.
+   Capacity counts cells. A missing or short array, a grid below
+   80 × 25 or an overflowing size leaves the previous screen and cells
+   intact. Call `tui_controls_init` with nonempty menu and list arrays
+   and the number of visible list rows. Keep the arrays and their
+   UTF-8 labels alive and immutable. Keep descriptors, cells, labels
+   and draft storage separate.
+2. Send one `tui_event` to `tui_input`. The list starts with focus.
+   Up, Down, Page Up and Page Down move the selection and scroll the
+   first visible row as needed. Tab or F10 switches between list and
+   menu. Left and Right move along the menu. Home and End move to the
+   first and last items. Escape returns from the menu to the list.
+   Enter and the remaining function keys return `TUI_COMMAND`. The
+   client chooses the action. Here F2 calls `tui_open` with a separate
+   scratch buffer and an initial label.
+3. While the dialog is open, only the field receives input. Send
+   complete counted UTF-8 spans with `TUI_TEXT`. Left, Right, Backspace
+   and Delete cross one code point. Home and End move to the ends.
+   A malformed, overlapping or oversized paste returns `TUI_REFUSED`
+   without moving the cursor or changing the bytes. A successful edit
+   returns `TUI_CHANGED`. Keys with no effect return `TUI_IGNORED`.
+   Enter returns `TUI_ACCEPT` and Escape returns `TUI_CANCEL`. Both
+   restore focus, selection and scroll position. Copy `draft[0..length)`
+   on acceptance before reusing scratch. No terminator is implied.
+4. Call `tui_clear` and draw the frame again. It hides the cursor
+   and leaves the controls intact. Rectangles use zero-based cell
+   coordinates with exclusive right and bottom edges. Clipping keeps
+   offscreen border edges outside the screen. Use `tui_fill` and
+   `tui_label` for a status row, `tui_menu` for equal-width slots and
+   `tui_list` for the visible page. A label with invalid UTF-8 fails
+   before drawing, even if the bad byte is clipped. `tui_entry` scrolls
+   horizontally and places the cursor. C0, DEL and C1 occupy four cells
+   each as `\xHH`. Other code points occupy one cell each. Missing
+   glyphs leave the original bytes intact.
+
+Open `.build/tui/80-dialog.png` and `.build/tui/100-restored.png`.
+The [host presenter](../test/tui_bitmap.c) reads native test records,
+draws each cell with the workstation font and swaps ink and paper at
+the cursor. These records stay inside the test. The check compares
+five frames at each size. Redrawing the dialog must reproduce every
+pixel. Accepting “Café del Sol” changes only the label row. Its 13
+bytes put the insertion point 12 columns from the start of the field.
+
+On the 64-bit host a cell costs 12 bytes for a scalar and two
+`0xRRGGBB` colors. Field Notes reserves 44,400 bytes once, using
+24,000 at 80 × 25 and all 44,400 at 100 × 37. The screen descriptor
+costs 32 bytes and the controls cost 104. The client supplies 592 bytes
+of label spans plus the strings, 64 bytes each for draft and committed
+text and a temporary 64-byte status buffer. The library allocates no
+heap storage. Only the separate presenter reserves the 1,927,208-byte
+pixel array, including row padding and guards.
