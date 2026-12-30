@@ -10,6 +10,7 @@ MIT, see LICENSE.
 import argparse
 import json
 import math
+import os
 from pathlib import Path
 import shlex
 import socket
@@ -18,7 +19,7 @@ import tempfile
 import time
 
 from tools.qemu.engine import MACHINES, flash
-from tools.build.ports import selected
+from tools.build.ports import BUILD, selected
 
 
 
@@ -58,7 +59,7 @@ def qemu_memory_map(control, deadline):
             raise TimeoutError("Timed out waiting for QEMU memory map") from error
 
 
-def observe(command, work, timeout, *, terminals, log=None):
+def observe(command, work, timeout, *, terminals, log=None, watch=None):
     # Capture only PL011. A message from QEMU on stdout or stderr is
     # never guest evidence. Each invocation has a fresh working directory.
     log = log or work / "serial.log"
@@ -69,6 +70,8 @@ def observe(command, work, timeout, *, terminals, log=None):
             serial = stream.read(65537)
         if len(serial) > 65536:
             raise ValueError("Excessive PL011 output")
+        if watch:
+            watch.sample(serial)
         return serial
 
     mtree = None
@@ -111,7 +114,7 @@ def observe(command, work, timeout, *, terminals, log=None):
     return read(), mtree
 
 
-def boot(qemu, resources, code, variables, disk, timeout, *, terminals, evidence_dir=None):
+def boot(qemu, resources, code, variables, disk, timeout, *, terminals, evidence_dir=None, watch=None):
     with tempfile.TemporaryDirectory() as folder:
         work = Path(folder)
         (work / "disk.raw").write_bytes(disk)
@@ -125,7 +128,9 @@ def boot(qemu, resources, code, variables, disk, timeout, *, terminals, evidence
                    "-device", "nvme,serial=MD0001,bus=pcie.0,addr=0x1,drive=d,bootindex=1"]
         if resources:
             command.extend(["-L", str(resources.resolve())])
-        return observe(command, work, timeout, terminals=terminals, log=log)
+        if watch:
+            command.extend(watch.options())
+        return observe(command, work, timeout, terminals=terminals, log=log, watch=watch)
 
 
 def main():
@@ -141,11 +146,16 @@ def main():
     args = parser.parse_args()
     if not math.isfinite(args.timeout) or args.timeout <= 0:
         parser.error("--timeout requires a finite positive number of seconds")
-    if args.record and args.record.exists():
+    if args.record and os.path.lexists(args.record):
         parser.error("Use a fresh record path")
     port = selected()
     if (port.cpu.arch, port.platform) != ("aarch64", "virt"):
         parser.error("Arm checkpoint requires ARCH=aarch64 PLATFORM=virt")
+    if args.evidence_dir is None:
+        parent = BUILD / "regression"
+        parent.mkdir(parents=True, exist_ok=True)
+        args.evidence_dir = Path(tempfile.mkdtemp(dir=parent, prefix="virt-"))
+    print("Arm evidence", args.evidence_dir.resolve(), flush=True)
 
     from test.virt.suite import run
     run(port, args, boot)

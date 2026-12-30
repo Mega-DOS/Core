@@ -7,15 +7,23 @@ Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 
 from contextlib import redirect_stdout
 from io import StringIO
+import json
 import os
 from pathlib import Path
+from struct import pack_into
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
+from tools.build.ports import CPUS
+from tools.build.program import PE_OFFSET, executable
 from tools.qemu import virt
+from test.virt import suite
 from test.virt.checkpoint import SUCCESS, report
+from test.virt.entry import BootTrace, entry_points, stages
 
 SUCCESS = b"MD-CORE ARM POST-UEFI OK\r\n"
 REFUSAL = b"MD-CORE ARM HANDOFF REFUSED\r\n"
@@ -31,6 +39,189 @@ MACHINE_MAP = ("FlatView #0\r\n"
                " Root memory region: system\r\n"
                "  0000000009a00000-0000000009a00fff (prio 0, i/o): pl011\r\n"
                "  0000000048000000-000000004fffffff (prio 0, ram): mach-virt.ram\r\n")
+
+
+DISK = (b'Boot0002 "UEFI QEMU NVMe Ctrl MD0001 1" from '
+        b'PciRoot(0x0)/Pci(0x1,0x0)/NVMe(0x1,00-00-00-00-00-00-00-00)\r\n')
+LOADING = b"\x1b[40mBdsDxe: loading " + DISK
+STARTING = LOADING + b"BdsDxe: starting " + DISK
+POINTS = dict(efi=0x1000, exit_return=0x1080, enter=0x1100, native=0x1040)
+
+
+def frame(name, *, x0=0x9000, sp=0x8000, level=1):
+    registers = [x0, 64, 0x4000] + [0] * 27 + [0x110c]
+    words = [f"PC={POINTS[name]:016x}"] + [f"X{i:02}={value:016x}" for i, value in enumerate(registers)]
+    words.append(f"SP={sp:016x}")
+    body = "\n".join(" ".join(words[i:i+3]) for i in range(0, len(words), 3))
+    return f" {body}\nPSTATE={level*4+1:08x} ---- EL{level}h\n".encode()
+
+
+EFI = frame("efi")
+EXITED = EFI + frame("exit_return", x0=0)
+ENTER = EXITED + frame("enter")
+NATIVE = ENTER + frame("native", sp=0x4000)
+
+
+class BootEvidence(unittest.TestCase):
+    def image(self):
+        # A single synthetic .text containing a service call, the X16
+        # dispatcher and the stack stub with a backward BL. Never booted.
+        code = bytearray(0x120)
+        pack_into("<I", code, 0x7c, 0x94000009)  # BL 0xa0, return to 0x80
+        code[0xa0:0xb0] = bytes.fromhex("30000090 100240f9 107640f9 00021fd6")
+        code[0x100:0x10c] = bytes.fromhex("df4f03d5 5f000091 ceffff97")  # BL 0x40
+        image = bytearray(executable(code))
+        pack_into("<H", image, PE_OFFSET + 4, 0xaa64)
+        pack_into("<Q", image, PE_OFFSET + 24 + 24, 0)
+        pack_into("<H", image, PE_OFFSET + 24 + 68, 10)
+        return image
+
+    def test_points_follow_the_linked_image_and_never_guess_a_missing_call(self):
+        image = self.image()
+        self.assertEqual(entry_points(image), POINTS)
+        pack_into("<Q", image, PE_OFFSET + 24 + 24, 0x41000000)
+        self.assertEqual(entry_points(image), {k: v + 0x41000000 for k, v in POINTS.items()})
+        pack_into("<I", image, 512 + 0x108, 0)
+        self.assertNotIn("native", entry_points(image))
+        pack_into("<I", image, 512 + 0x7c, 0)
+        self.assertNotIn("exit_return", entry_points(image))
+
+    def test_injected_partial_frames_and_missing_serial_never_advance_a_boundary(self):
+        for serial, trace, last in (
+                (b"", b"", None), (LOADING[:-1], b"", None),
+                (LOADING, b"", "disk-loading"), (STARTING, EFI[:-1], "disk-starting"),
+                (STARTING, EXITED[:-1], "efi-entry"),
+                (STARTING, ENTER[:-1], "firmware-exit"),
+                (STARTING, NATIVE[:-1], "switch-entry"),
+                (STARTING, NATIVE, "native-el1")):
+            with self.subTest(last=last):
+                result = stages(serial, trace, POINTS)
+                self.assertEqual(result["last_confirmed"], last)
+                self.assertFalse(result["exit_errors"])
+                with self.assertRaises(ValueError):
+                    report(serial, mtree=MACHINE_MAP)
+
+    def test_every_truncated_cpu_prefix_keeps_the_last_complete_frame(self):
+        # A short write can leave even the first space of the next
+        # " PC=" line. It must not swallow the preceding PSTATE line.
+        complete = [len(part) for part in (EFI, EXITED, ENTER, NATIVE)]
+        stages_by_count = ("disk-starting", "efi-entry", "firmware-exit", "switch-entry", "native-el1")
+        for stop in range(len(NATIVE) + 1):
+            result = stages(STARTING, NATIVE[:stop], POINTS)
+            count = sum(stop >= end for end in complete)
+            self.assertEqual(result["last_confirmed"], stages_by_count[count], stop)
+            self.assertEqual(bool(result["missing"]), stop < len(NATIVE), stop)
+
+    def test_incomplete_firmware_pair_cannot_be_filled_in_by_native_output(self):
+        missing = stages(LOADING + REPORT, NATIVE, POINTS)
+        self.assertEqual(missing["missing"], ["disk-starting"])
+        self.assertEqual(missing["last_confirmed"], "native-el1")
+        for bad in (STARTING.replace(b"Boot0002", b"Boot0001", 1), STARTING + STARTING):
+            self.assertTrue(stages(bad, NATIVE, POINTS)["problem"])
+
+    def test_only_a_successful_exit_can_reach_the_native_stack(self):
+        stale = frame("exit_return", x0=0x8000000000000002)
+        failed = stages(STARTING, EFI + stale, POINTS)
+        self.assertEqual(failed["last_confirmed"], "efi-entry")
+        self.assertEqual(failed["exit_errors"], ["0x8000000000000002"])
+        retry = stages(STARTING, EFI + stale + NATIVE[len(EFI):], POINTS)
+        self.assertFalse(retry["missing"])
+        self.assertFalse(retry["problem"])
+        for bad in (NATIVE + EFI, NATIVE + NATIVE, EFI + frame("efi", x0=1) + NATIVE[len(EFI):],
+                    EFI + stale + ENTER[len(EXITED):], EFI + stale * 3 + NATIVE[len(EFI):],
+                    ENTER + frame("native", sp=0x8000), ENTER + frame("native", sp=0x4000, level=2),
+                    ENTER + frame("native", sp=0x4000, x0=1), NATIVE[len(EFI):],
+                    NATIVE.replace(b"EL1h", b"EL0t"), NATIVE + b" PC=0000"):
+            with self.subTest(tail=bad[-35:]):
+                self.assertTrue(stages(STARTING, bad, POINTS)["problem"])
+
+    def test_adjacent_identical_cpu_dump_is_one_observation(self):
+        # Both engines repeated the EFI entry dump under heavy host load.
+        repeated = stages(STARTING, EFI + NATIVE, POINTS)
+        self.assertEqual(repeated["repeated_frames"], ["efi-entry"])
+        self.assertEqual(repeated["observed"], stages(STARTING, NATIVE, POINTS)["observed"])
+        self.assertFalse(repeated["problem"])
+        self.assertEqual(stages(STARTING, EFI + EFI, POINTS)["last_confirmed"], "efi-entry")
+        self.assertTrue(stages(STARTING, EFI + EFI[:-1], POINTS)["problem"])
+        self.assertTrue(stages(STARTING, EXITED + EFI + ENTER[len(EXITED):], POINTS)["problem"])
+
+    def test_pending_report_keeps_diagnostics_without_advancing_the_stage(self):
+        # Read before context exit. A supervisor may stop the observer here.
+        with TemporaryDirectory() as tmp, redirect_stdout(StringIO()):
+            with BootTrace(Path(tmp), POINTS, 30) as watch:
+                watch.trace.write_bytes(EFI)
+                watch.sample(STARTING)
+                first = json.loads(watch.progress.read_text())
+                watch.trace.write_bytes(EFI + EFI)
+                watch.sample(STARTING)
+                repeated = json.loads(watch.progress.read_text())
+                self.assertEqual(repeated["repeated_frames"], ["efi-entry"])
+                watch.trace.write_bytes(EFI + EFI + frame("exit_return", x0=0x8000000000000003))
+                watch.sample(STARTING)
+                failed = json.loads(watch.progress.read_text())
+                self.assertEqual(failed["outcome"], "pending")
+                self.assertEqual(failed["last_confirmed"], "efi-entry")
+                self.assertEqual(failed["observed_seconds"], first["observed_seconds"])
+                self.assertEqual(failed["exit_errors"], ["0x8000000000000003"])
+                self.assertEqual(failed["problem"], "ExitBootServices returned an error")
+
+    def test_injected_timeouts_keep_the_first_transcript_at_each_boundary(self):
+        for serial, trace, last in ((LOADING, b"", "disk-loading"),
+                                    (STARTING, EFI, "efi-entry"),
+                                    (STARTING, EXITED, "firmware-exit"),
+                                    (STARTING + REPORT[:-1], NATIVE, "native-el1")):
+            with self.subTest(last=last), TemporaryDirectory() as directory, redirect_stdout(StringIO()):
+                folder = Path(directory)
+                fixture = ("from pathlib import Path\nimport time\n"
+                           f"Path('serial.log').write_bytes({serial!r})\n"
+                           f"Path('entry.trace').write_bytes({trace!r})\n"
+                           "time.sleep(5)\n")
+                with self.assertRaisesRegex(TimeoutError, "PL011"), BootTrace(folder, POINTS, 0.4) as watch:
+                    virt.observe([sys.executable, "-Bc", fixture], folder, 0.4,
+                                 terminals=(SUCCESS, REFUSAL), watch=watch)
+                saved = json.loads((folder / "progress.json").read_text())
+                self.assertEqual(saved["outcome"], "timeout")
+                self.assertEqual(saved["last_confirmed"], last)
+                self.assertGreaterEqual(saved["seconds"], 0.39)
+                self.assertEqual((folder / "timeout-serial.log").read_bytes(), serial)
+                self.assertEqual((folder / "serial.log").read_bytes(), serial)
+                self.assertFalse((folder / "checkpoint.json").exists())
+
+    def test_previous_trace_cannot_complete_a_new_attempt(self):
+        with TemporaryDirectory() as directory:
+            folder = Path(directory)
+            (folder / "entry.trace").write_bytes(NATIVE)
+            with self.assertRaises(FileExistsError), BootTrace(folder, POINTS, 1):
+                self.fail("reused existing CPU trace")
+            self.assertEqual((folder / "entry.trace").read_bytes(), NATIVE)
+
+    def test_second_boot_cannot_borrow_first_trace_or_pass_on_a_serial_replay(self):
+        with TemporaryDirectory() as directory, redirect_stdout(StringIO()):
+            root = Path(directory)
+            (root / "checkpoint.efi").write_bytes(self.image())
+            port = SimpleNamespace(output=root, cpu=CPUS["aarch64"])
+            args = SimpleNamespace(evidence_dir=root, record=root / "record.json", negative=False,
+                                   code=None, vars=None, qemu=None, resources=None, timeout=30)
+
+            def guest(*args, terminals, evidence_dir, watch):
+                # A full, plausible PL011 report and QMP reply, but the
+                # second VM only has a fresh partial CPU trace.
+                serial = STARTING + REPORT
+                (evidence_dir / "serial.log").write_bytes(serial)
+                watch.trace.write_bytes(NATIVE if evidence_dir.name == "checkpoint-1" else EFI)
+                watch.sample(serial)
+                return serial, MACHINE_MAP
+
+            with patch.object(suite, "resolve", return_value=()), patch.object(suite, "describe", return_value={}), \
+                 patch.object(suite, "disk_image", return_value=b"disk"), self.assertRaisesRegex(ValueError, "trace"):
+                suite.run(port, args, guest)
+            proof = json.loads(args.record.read_text())
+            self.assertEqual(proof["markers"], [])
+            self.assertEqual([r["outcome"] for r in proof["attempts"]], ["passed", "failed"])
+            self.assertEqual(proof["attempts"][1]["last_confirmed"], "efi-entry")
+            self.assertEqual((root / "checkpoint-1/serial.log").read_bytes(), STARTING + REPORT)
+            self.assertTrue((root / "checkpoint-1/checkpoint.json").is_file())
+            self.assertFalse((root / "checkpoint-2/checkpoint.json").exists())
 
 
 class ArmBoot(unittest.TestCase):

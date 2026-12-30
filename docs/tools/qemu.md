@@ -193,8 +193,8 @@ for the remapper and `scenarios/com1-artifacts/exports/` for transfers.
 Search the console log for `Upload SHA-256` and `Replacement SHA-256`
 to identify the input even when a transfer or disk swap fails.
 A start record without a result marks an interrupted observation.
-Arm keeps separate serial transcripts for its two checkpoints and
-invalid handoff.
+Arm keeps separate [boot evidence](#locate-an-incomplete-arm-boot) for
+its two checkpoints and invalid handoff.
 
 Run `make regression REGRESSION_ARGS="--arm-first --utm-first"` to
 reverse both CPU and firmware order. Compare each tree using its printed
@@ -208,3 +208,50 @@ printed to host stdout cannot pass a guest. The default deadline is
 The [failure tests](../../test/host/test_regression.py) use disposable files and
 short deadlines. Use `make test` for Q35 alone or `make arm` for Arm.
 Neither guest provides physical-machine evidence.
+
+### Locate an incomplete Arm boot
+
+For the full Arm suite, start with the printed evidence directory.
+Open `checkpoint-1/`, `checkpoint-2/` or `invalid-handoff/` for the first
+incomplete attempt. `make arm` also keeps these directories under
+`.build/regression/virt-…/` by default. The short pre-push check retains
+its own single PL011 and QMP observation per engine.
+
+Read `progress.json` beside the original `serial.log` and `entry.trace`.
+The [observer](../../test/virt/entry.py) records the last confirmed stage,
+missing observations, any firmware exit errors, elapsed seconds and the
+input and capture hashes. The host polls at 50 ms intervals. Several
+stages can first appear in one sample. The times include host scheduling
+and file buffering. A pending report means observation was interrupted.
+On a timeout the observer also saves the last sampled bytes in
+`timeout-serial.log` and `timeout-entry.trace`. Preserve these even if
+the final logs contain more data after QEMU stops.
+
+| Last confirmed stage | Evidence and limits |
+| --- | --- |
+| `disk-loading` or `disk-starting` | ArmVirt reported loading the NVMe boot option or starting that same option. Either message can precede EFI execution. |
+| `efi-entry` | The CPU reached the entry address from this disk's linked EFI application. |
+| `firmware-exit` | X0 was zero at the return from [ExitBootServices](../../hal/firmware/uefi/aarch64/efi.S). A nonzero result in `exit_errors` records an actual failed call. A stale map key allows a [bounded retry](../../hal/include/private/uefi/exit.h). |
+| `switch-entry` | The CPU reached the [stack switch](../../hal/cpu/aarch64/takeover.S). SP has yet to change at this PC. |
+| `native-el1` | At the first native C frame the CPU reported EL1h, the new aligned SP, the expected link register and the same X0 and X1 handoff. |
+
+TCG logs CPU state only at four addresses decoded from the actual PE.
+Both engines have logged consecutive identical EFI entry snapshots.
+The observer lists adjacent byte-identical repeats of a confirmed stage
+in `repeated_frames` and preserves every byte in the trace. Repeats
+cannot confirm another stage. Each failed exit call counts separately.
+A missing frame can reflect the observation itself, including a changed
+image layout or log format. It cannot establish that execution failed
+there. A complete trace still needs the [checked PL011 output](../../test/virt/checkpoint.py).
+Each good boot must match its own live QMP map and balance 32,768 pages.
+The invalid disk must reach native entry and emit only the handoff
+refusal after firmware output. Neither case exercises EL0.
+
+Run `python3 -B -m unittest -v test.host.test_virt` for injected stalls,
+truncated frames and stale evidence. These fixtures use disposable
+files and short test deadlines. The real Arm boot deadline remains
+30 seconds. For fresh controls, run the [Arm suite](build.md#boot-the-arm-checkpoint)
+on each pinned engine separately, then run the [full matrix](#full-comparison)
+with `--jobs 4` to overlap ordinary guest work. Record competing activity
+and the first result for each run. Passing QEMU 11.2.0 controls leave
+the historical 11.1.4 second-boot timeout unexplained.
