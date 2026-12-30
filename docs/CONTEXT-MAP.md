@@ -163,6 +163,10 @@ the reference frame budget through a proposed replacement.
   [handoff checks](../test/q35/execution/toolchain.py). The call witnesses and
   LD trials share [fixed frame checks](../test/assembly_frames.py). Compare the
   [host tests](../test/host/test_toolchain.py) with the observed exit words.
+- [Collect guest AS objects for LD](../monitor/docs/operator.md#collect-guest-objects-for-ld).
+  Follow the [private buffer operation](../monitor/buffers/buffers.c) through
+  the [serial check](../test/q35/execution/check_objects.py) and compare
+  [independent bytes](../test/q35/execution/object_output.py) after execution.
 - `run copy source dest log` starts with [image validation](../monitor/docs/program.md).
   [Process](../microkernel/docs/README.md#follow-a-process-result) owns grants and
   execution. The [HAL](../hal/docs/user.md) installs mappings and enters

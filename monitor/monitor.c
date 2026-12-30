@@ -188,7 +188,7 @@ static void result(struct process_result event) {
 
 static void command(struct line *editor, const struct handoff *boot, const struct machine *state) {
     char *line = editor->data;
-    // Split the private line in place. Only `run` accepts stream arguments.
+    // Only run and objects accept up to four buffer names.
     // Reject extra input before dispatch so a malformed write has no effect.
     char *word[5];
     unsigned count = 0;
@@ -203,7 +203,7 @@ static void command(struct line *editor, const struct handoff *boot, const struc
         // Even surplus arguments commit a recognized `go`. Never route
         // this command through a recoverable syntax error or `run`.
         if (count == 2 && equal(word[0], "go")) stop("GO entry");
-        if (count == 5 || (count == 3 && !equal(word[0], "run"))) {
+        if (count == 5 || (count == 3 && !equal(word[0], "run") && !equal(word[0], "objects"))) {
             text("Too many arguments\r\n");
             return;
         }
@@ -235,7 +235,7 @@ static void command(struct line *editor, const struct handoff *boot, const struc
              "test conventional  test frames  test release  (physical RAM pressure)\r\n"
              "test nvme  test driverfault  read block  (decimal, 512 bytes)\r\n"
              "run name [input [output [log]]]  (- omits a stream)  regs  cont  abort  BREAK suspends\r\n"
-             "load / save / dump name [frames]  (binary COM1)\r\n");
+             "load / save / dump name [frames]  (binary COM1)  objects dest a b [c]\r\n");
     } else if (count == 2 && equal(op, "test") && equal(word[1], "fail")) test_failure();
     else if (count == 2 && equal(op, "test") && equal(word[1], "conventional")) pressure(HOLD_CONVENTIONAL);
     else if (count == 2 && equal(op, "test") && equal(word[1], "frames")) pressure(HOLD_REMAINING);
@@ -256,6 +256,17 @@ static void command(struct line *editor, const struct handoff *boot, const struc
     else if (count == 1 && equal(op, "map")) memory_map(boot);
     else if (count == 3 && equal(op, "create")) buffer_result(buffer_create(word[1], word[2]));
     else if (count == 1 && equal(op, "buffers")) buffer_inventory();
+    else if ((count == 4 || count == 5) && equal(op, "objects")) {
+        buffer_id inputs[3];
+        for (unsigned i = 2; i < count; ++i) inputs[i-2] = buffer_find(word[i]);
+        unsigned bad;
+        const char *error = buffer_objects(buffer_find(word[1]), inputs, count-2, &bad);
+        if (error) {
+            text("OBJECTS refused ");
+            if (bad) { text("input "); number(bad, 10); text(" "); }
+        }
+        buffer_result(error);
+    }
     else if (count == 2 && equal(op, "drop")) buffer_result(buffer_drop(buffer_find(word[1])));
     else if ((count == 2 || (count == 3 && equal(word[2], "frames"))) &&
              (equal(op, "load") || equal(op, "save") || equal(op, "dump")))
