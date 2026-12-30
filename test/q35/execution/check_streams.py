@@ -168,7 +168,7 @@ def check_rights(port):
     print("PROBE  zero requests, wrong directions, 256 octets, partial read and stable EOF")
 
 
-def interrupt_after(port, line, prefix, memory, copies=1):
+def interrupt_after(port, line, prefix, memory, copies=1, *, poll_interval=0):
     port.write(line.encode() + b"\r\n")
     port.expect(b"Running\r\n")
     # Wait for real bytes at the start of an image page, not a fixed
@@ -179,11 +179,8 @@ def interrupt_after(port, line, prefix, memory, copies=1):
         if sum(snapshot.startswith(prefix, i) for i in range(0, len(snapshot), 4096)) >= copies:
             break
         require(time.monotonic() < deadline, f"{line} never produced {prefix!r}")
-        if line == "cont":
-            # PAUSE must finish 65,536 traps between its two writes. Each
-            # pmemsave copies the whole monitor image and stalls emulation.
-            # Let it run between observations. Keep the original deadline.
-            time.sleep(0.01)
+        if poll_interval:
+            time.sleep(poll_interval)
     stopped = port.send_break()
     require(stopped == b"BREAK  suspended\r\n*", f"{line} failed to stop: {stopped!r}")
 
@@ -226,7 +223,9 @@ def check_lifetime(port, directory, pause):
         log = b"A1\nA2\n"[:capacity]
         for line, step in (("run PAUSE SRC BIN LOG", 1), ("cont", 2)):
             prefix = data[:8*step].lower()
-            interrupt_after(port, line, prefix, memory)
+            # PAUSE makes 65,536 traps between writes. Continuous pmemsave
+            # requests can stall it. ARENA needs prompt observation instead.
+            interrupt_after(port, line, prefix, memory, poll_interval=0.01 if step == 2 else 0)
             check_parked(port, "PAUSE", prefix, log[:3*step])
         if abort:
             command(port, "abort", "Output incomplete\r\nDiagnostics incomplete\r\nAborted")

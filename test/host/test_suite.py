@@ -55,7 +55,20 @@ class Coverage(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "coverage incomplete"):
             validate_completed((*REQUIRED, REQUIRED[0]))
 
-    def test_cont_observes_progress_without_continuous_guest_reads(self):
+    def test_arena_cont_observes_the_first_partial_write_without_delay(self):
+        from test.q35.execution import check_streams
+        port = Mock()
+        port.send_break.return_value = b"BREAK  suspended\r\n*"
+        step = b"B09F8E7D6C5B4A39"
+        with patch.object(check_streams, "time") as clock, \
+             patch.object(check_streams, "ram", side_effect=[step[:8], step]) as read:
+            clock.monotonic.side_effect = [0, 1]
+            check_streams.interrupt_after(port, "cont", step, (0, 4096))
+            clock.sleep.assert_not_called()
+            self.assertEqual(read.call_count, 2)
+            port.send_break.assert_called_once()
+
+    def test_pause_cont_observes_progress_without_continuous_guest_reads(self):
         from test.q35.execution import check_streams
         port = Mock()
         port.send_break.return_value = b"BREAK  suspended\r\n*"
@@ -63,8 +76,8 @@ class Coverage(unittest.TestCase):
         with patch.object(check_streams, "time") as clock, \
              patch.object(check_streams, "ram", side_effect=[step[:8], step]) as read:
             clock.monotonic.side_effect = [0, 1]
-            check_streams.interrupt_after(port, "cont", step, (0, 4096))
-            clock.sleep.assert_called_once()
+            check_streams.interrupt_after(port, "cont", step, (0, 4096), poll_interval=0.01)
+            clock.sleep.assert_called_once_with(0.01)
             self.assertEqual(read.call_count, 2)
             port.send_break.assert_called_once()
         # A partial prefix, even after three seconds, cannot trigger BREAK.
@@ -73,7 +86,7 @@ class Coverage(unittest.TestCase):
              patch.object(check_streams, "ram", return_value=step[:8]):
             clock.monotonic.side_effect = [0, 3]
             with self.assertRaisesRegex(RuntimeError, "never produced"):
-                check_streams.interrupt_after(port, "cont", step, (0, 4096))
+                check_streams.interrupt_after(port, "cont", step, (0, 4096), poll_interval=0.01)
             port.send_break.assert_not_called()
 
     def test_qemu11_never_credits_the_removed_drain_fixture(self):

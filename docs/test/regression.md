@@ -9,7 +9,9 @@ output bytes before BREAK and sixteen after `cont`. PAUSE makes 65,536
 system calls between writes. Each QMP memory snapshot copies the monitor
 image. Under load, continuous snapshots can delay the very progress they
 check. The observer waits 10 ms between unsuccessful `cont` observations
-and retains the three-second deadline. Time alone never authorizes BREAK.
+for PAUSE alone and retains the three-second deadline. ARENA needs prompt
+sampling to catch a partial transfer before it finishes. Both checks require
+the expected bytes before BREAK.
 
 ## Choose a guest scenario
 
