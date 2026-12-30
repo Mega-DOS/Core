@@ -152,6 +152,115 @@ Use `make regression` for the QEMU 10 control. Machine changes and
 milestone qualification also need [the separate native tool proofs](../test/toolchain.md#select-the-emulator).
 Two emulator versions still exercise the same virtual board.
 
+#### Reproduce Q35 in a clean Linux container
+
+Use this check for [Core #80](https://github.com/Mega-DOS/Core/issues/80).
+The [macOS control](https://github.com/Mega-DOS/Core/issues/80#issuecomment-8211284323)
+also covered Arm and separate native tool builds. Those comparisons belong
+to the [combined candidate](https://github.com/Mega-DOS/Core/issues/91).
+Here the four suites exercise Q35 and its ordinary in-memory tool chain.
+
+Use an unprivileged account, Bash, Git, tar and a local Docker Engine
+with BuildKit on Linux/arm64. The host may be macOS with a Linux VM.
+Keep Core and Buildchain as sibling repositories containing the pinned
+commits. The [launcher](../../tools/qemu/container/qualify.sh) exports
+these trees with `git archive`, then copies just the container harness
+and its focused test onto the Core snapshot. Local guest edits and old
+builds cannot enter the comparison.
+
+| Input | Pin |
+| --- | --- |
+| Core guest and observers | [c7e43a5206a922698071ecff780c6c895339b617](https://github.com/Mega-DOS/Core/commit/c7e43a5206a922698071ecff780c6c895339b617) |
+| Buildchain, read-only control | [95e429e353abdad360370b87d0ed107ab75e31d2](https://github.com/Mega-DOS/Buildchain/commit/95e429e353abdad360370b87d0ed107ab75e31d2) |
+| Linux host | [Dockerfile](../../tools/qemu/container/Dockerfile) with the Debian image digest, signed 20261227T000000Z snapshot and upstream QEMU 10.0.12 and 11.2.0 release archive hashes |
+| Reference OVMF | [Unpacked QEMU 11.2.0 x86 code and 10.0.0 i386 variables](https://github.com/Mega-DOS/Design/blob/c6e4deac1e9274e121f1d187e6e8c846ca68394d/research/small-uefi.md#repeat-the-experiment) |
+| UTM OVMF and device ROMs | UTM 5.0.9 `Contents/Resources/qemu`, including `vgabios-stdvga.bin` and `kvmvapic.bin` |
+
+Put each private firmware pair in its own directory. Both expect
+`edk2-x86_64-code.fd` and `edk2-i386-vars.fd`. Keep the two ROMs beside
+the UTM pair. From Core, run the following commands, replacing the
+UTM path with the private directory on another host.
+
+```sh
+python3 -B -m unittest -v test.host.test_q35_container test.host.test_engine test.host.test_matrix
+bash tools/qemu/container/qualify.sh .build/firmware /Applications/UTM.app/Contents/Resources/qemu
+```
+
+Only the Dockerfile goes to the builder. It fetches the pinned public
+sources and packages, builds the emulators offline and copies only their
+executables into the development image. Debian Clang uses built-in
+headers for the freestanding x64 target. QEMU 11 requires explicit HMP
+support for QMP's `human-monitor-command`. The observer uses that command
+to check the complete I/O root and exact COM1 leaf before register access.
+
+The container has no network, capabilities or writable source mounts.
+It runs the focused host tests and builds the guest once. It checks
+the [device ROMs](../../tools/qemu/container/compare.py) and
+[firmware hashes](../../tools/qemu/ovmf.json) before boot.
+The [matrix runner](../../test/matrix.py) launches four independent suites
+one at a time, UTM first, with private disks and variable stores.
+Each engine must pass its exact version and trace checks. The guest must
+refuse `dma-drain=off` on QEMU 10. On QEMU 11 the runner records that case
+as unavailable and checks the guest refusal of `caching-mode=on`. Keep
+each command, trace and serial refusal together. Both end with
+`STOP  VT-d capabilities`.
+
+Read `host.log` and `image.id` in the printed `.build/q35-linux-…/`
+directory. Check `output/packages.txt` and `output/comparison-…/report.json`
+before opening each engine and firmware directory. A pending or failed
+report cannot qualify a run. Keep the entire private directory on failure.
+The first failing scenario has its own launch command, COM1 bytes and QMP
+exchange under `scenarios/` if it reached guest launch. Every invocation
+uses a new directory. Preserve prior evidence when repeating a check.
+
+For each passing scenario the comparison requires the start, launch and
+result records, a COM1 recording and a QMP transcript. Only the two
+no-COM1 boots have empty serial files. The transcript must show a greeting,
+capability negotiation, the initial `info mtree` I/O map and a reply to
+every request. Reject conflicting replies and errors. Events do not
+count as replies. The live checks still verify the device observations.
+
+Compare the EFI, both GPT disks and seven uploaded program hashes across
+all four reports. Inspect the [recovered frames](../test/regression.md#check-reclaimed-ram),
+empty buffer listings, byte-identical producer results in
+`program-streams/completion.log` and all five exports in
+`com1-artifacts/exports/`. The interrupted export stays marked
+`.incomplete`. Firmware can change the page split and display mode.
+Different host compilers can also produce different guest images.
+Compare guest bytes within one run. The producer log must also match
+the reviewed bytes of all 16 plans independently of the other suites.
+When changing the pinned Core revision, review the producer fixture in
+`test/host/test_q35_container.py` before updating its digest.
+
+**Measured control for [#91](https://github.com/Mega-DOS/Core/issues/91).**
+On OrbStack with Docker 29.10.2, the uncached image took 112 seconds
+to build. The offline run took 554 seconds including 55 focused host
+tests, one Clang and LLD 21.1.8 guest build and all four suites. Budget
+about 1.18 GiB for the image plus builder cache and 210 MiB per private
+run. Download times and competing host work can change these costs.
+
+| OVMF | QEMU 10.0.12 | QEMU 11.2.0 | Free frames after recovery in both modes |
+| --- | ---: | ---: | ---: |
+| UTM | 117.030 s | 121.433 s | 30,553 |
+| Reference | 149.576 s | 150.392 s | 30,360 |
+
+All 54 scenarios passed per suite. Each suite returned to the empty
+2 MiB buffer inventory four times. The 16 producer cases and five
+exports matched across suites. Both engines balanced 32,768 pages
+with either firmware. The recovered counts include released pages.
+
+The live QMP maps label the full 0–0xFFFF I/O root `i/o` on QEMU 10
+and `container` on QEMU 11. Both require the priority-zero `serial` I/O
+leaf at 0x3F8–0x3FF. QEMU 11 warns about the shared `-mon` syntax.
+VT-d permission diagnostics accompany the deliberate NVMe isolation
+probe on both engines. Check the recorded trace and guest outcome.
+
+Keep these runs serial. In development, concurrent UTM-firmware runs
+lost the QMP connection during interrupted export on QEMU 10 and left
+four punctuation characters in the keyboard preview on QEMU 11 after
+the host sent Backspace. Those attempts failed. The causes remain open.
+There is no automatic retry or deadline increase here.
+
 ### Read the results
 
 The [combined runner](../../test/regression.py) verifies both OVMF pairs
