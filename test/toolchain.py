@@ -43,6 +43,10 @@ def run(machine, disk, folder, images, sources, record):
         save(folder, record, "pending")
         with guest(*machine, disk, extra=STANDARD_VGA, evidence_dir=location) as port:
             images = observe(port, location, number, images, sources, LOCK["products"], row)
+        expected = set(TOOLS) | {"replacement-" + name for name in PROGRAMS}
+        if number == 1:
+            expected.update("seed-" + name for name in PROGRAMS)
+        require(set(row["builds"]) == expected, f"Incomplete generation {number}")
         print("Generation", number, "passed, peak owned frames", row["final"]["peak"])
         if number == 3:
             # Check the actual repeat products as well as the independent host pins.
@@ -52,6 +56,7 @@ def run(machine, disk, folder, images, sources, record):
                     require((location / path).read_bytes() ==
                             (folder / "generation-2" / path).read_bytes(),
                             f"Repeat changed {path}")
+            record["repeat_products"] = 3 * len(row["builds"])
             record["repeat_identical"] = True
         row["complete"] = True
 

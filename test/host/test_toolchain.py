@@ -22,7 +22,7 @@ class Admission(unittest.TestCase):
                 check_engine(wrong)
 
     def test_bad_checkout_never_reports_a_rebuild_or_execution(self):
-        for driver in ("self_host_ld", "self_host_as", "self_host_cc", "toolchain"):
+        for driver in ("self_host_ld", "self_host_as", "self_host_cc", "toolchain", "toolchain_capacity"):
             with self.subTest(driver=driver), TemporaryDirectory() as tmp:
                 # The Core repo is a real checkout but cannot supply a Buildchain pin.
                 proc = subprocess.run([sys.executable, "-B", "-m", "test." + driver,
@@ -55,6 +55,26 @@ class ToolchainCases(unittest.TestCase):
                 for kind, kib in (("CC", 448), ("AS", 128), ("LD", 96)):
                     self.assertGreater(stages[kind]["bytes"], 0)
                     self.assertLessEqual(stages[kind]["bytes"], kib * 1024)
+
+    def test_capacity_changes_only_admitted_input_copies(self):
+        from unittest.mock import patch
+        from test.toolchain import LOCK, identity
+        from test.toolchain_capacity import padded_sources
+        data = {key: b"sample" for key in LOCK["sources"]}
+        pins = {key: identity(value) for key, value in data.items()}
+        record = {"sources": pins}
+        with patch("test.toolchain_capacity.load", return_value=data) as admit:
+            padded = padded_sources(Path("."), record)
+            admit.assert_called_once_with(Path("."), record)
+            self.assertEqual(record["original_sources"], pins)
+            self.assertEqual(record["sources"], {k: identity(v) for k, v in padded.items()})
+            for key, size in (("CC", 73728), ("AS", 32769), ("LD", 16385)):
+                self.assertEqual(padded[key], b" " * (size - 6) + b"sample")
+                free = 496 * 1024 - size - LOCK["products"][key]["CC"]["bytes"]
+                self.assertGreaterEqual(free, 24 * 1024)
+            data["CC"] = padded["CC"]
+            with self.assertRaisesRegex(ValueError, "CC no longer fits"):
+                padded_sources(Path("."), record)
 
     def test_c23_answers_against_clang(self):
         from test.guest.probes.toolchain import PROGRAMS

@@ -12,7 +12,7 @@ export ARCH PLATFORM CLANG
 HOST_CC = python3 -B tools/build/host.py
 export PYTHONPATH := .
 
-.PHONY: build arm portable programs run display keyboard recovery artifacts dma native billy test regression compiler assembler linker tool-images native-copy ld-trial self-host-ld self-host-as self-host-cc toolchain test-host test-display test-keys test-buffers test-transfer test-process test-handoff test-target test-memory test-placement test-virt test-discovery test-apic test-cpu test-console test-route test-windows test-remapping
+.PHONY: build arm portable programs run display keyboard recovery artifacts dma native billy test regression compiler assembler linker tool-images native-copy ld-trial self-host-ld self-host-as self-host-cc toolchain toolchain-capacity test-host test-display test-keys test-buffers test-transfer test-process test-handoff test-target test-memory test-placement test-virt test-discovery test-apic test-cpu test-console test-route test-windows test-remapping
 
 build:
 	python3 -B tools/build/build.py
@@ -260,6 +260,10 @@ self-host-cc: build
 
 toolchain: build
 	python3 -Bu -m test.toolchain $(if $(BUILDCHAIN),--buildchain "$(BUILDCHAIN)") \
+		$(TOOLCHAIN_ARGS)
+
+toolchain-capacity: build
+	python3 -Bu -m test.toolchain_capacity $(if $(BUILDCHAIN),--buildchain "$(BUILDCHAIN)") \
 		$(TOOLCHAIN_ARGS)
 
 regression:

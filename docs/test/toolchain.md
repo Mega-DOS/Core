@@ -127,3 +127,19 @@ The [PE checks](../../test/q35/execution/toolchain.py) require
 a 16 KiB stack reserve and commit. A replacement CC log with
 `stack_sample=0` means the sampler is unavailable. It gives no bound on
 actual stack consumption.
+
+## Repeat with padded source
+
+After preparing the same host and seeds, run
+`make toolchain-capacity BUILDCHAIN=../Buildchain-reviewed`.
+The [separate experiment](../../test/toolchain_capacity.py) verifies the stock
+files first. It prepends spaces in memory to reach 73,728 bytes for CC,
+32,769 for AS and 16,385 for LD. The report records both source identities
+and the unchanged expected products. Inspect `outcome`, the three completed
+generations, `repeat_identical` and `repeat_products` (39).
+
+This checks the old source boundaries with a real guest build. It cannot
+replace the stock qualification. Generated assembly still competes with
+the source for the same arena. A short function can use more space than
+all the extra blanks. Use Buildchain's `make test-bootstrap-capacity` for
+the dense case and both reserve checks. Raw logs stay in private storage.
