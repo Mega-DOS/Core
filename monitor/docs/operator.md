@@ -38,6 +38,7 @@ An overlong line or an invalid byte invalidates the entire command.
 | `map` | Print the GPT disk GUID in disk byte order, device and file paths, and the final EFI region map. |
 | `create name size` | Reserve an empty buffer. Use decimal bytes, `K` or `k` for KiB, `M` or `m` for MiB. |
 | `buffers` | List names, readable lengths, capacities and states, then show free space in the pool. |
+| `objects dest a b [c]` | [Collect two or three complete objects](#collect-guest-objects-for-ld) in an empty buffer for the experimental linker. |
 | `put name bytes` | Finish an empty buffer with compact or space-separated hex pairs. Use `-` for a complete zero-byte result. |
 | `load name [frames]` | Receive a [binary artifact](serial-protocol.md#binary-frame) from COM1 in an empty buffer. |
 | `save name [frames]` | Export exactly the produced bytes of a complete buffer. |
@@ -145,6 +146,87 @@ an ASCII letter and can contain up to 16 letters, digits, dots, underscores
 and hyphens in total. Dropping `source` leaves `SOURCE` intact.
 Each reservation takes whole 4 KiB pages, including a final partial page. `buffers` reports the
 exact capacity and charges the rounded reservation to free space.
+
+### Collect guest objects for LD
+
+The private `objects` command gives guest LD one counted input. The
+Monitor reads the existing AS buffers in command order. You need no
+directory, new stream role or intermediate file transfer.
+
+Start with the matching AS and LD below. Load the [caller and helper
+assembly](../../test/guest/probes/objects.py) in separate buffers named
+`A.S` and `B.S`. Each starts with `.role program`. Try these commands.
+
+```text
+create A 4K
+create ALOG 512
+run AS A.S A ALOG
+create B 4K
+create BLOG 512
+run AS B.S B BLOG
+create PAIR 442
+objects PAIR A B
+create GOOD 2K
+create LDLOG 512
+run LD PAIR GOOD LDLOG
+run GOOD
+```
+
+Expect exit 42. The caller occupies 264 bytes and the helper 162.
+For a third object, assemble `THIRD` from the same fixture into `C`.
+Use `create THREE 583` and `objects THREE C A B`. Give LD fresh output
+and log buffers while keeping GOOD. A raw single object still goes
+straight to LD.
+
+The [buffer store](../buffers/buffers.c) checks the following rules
+before writing any byte.
+
+- Reserve a distinct empty destination. Each source must be distinct,
+  complete, nonempty and available. A suspended program's pins still apply.
+- Allow 16 bytes for two objects or 20 for three, plus the exact produced
+  lengths. The [MDL0 stream](https://github.com/Mega-DOS/Buildchain/blob/998bb9013b422e667546a3711dc32c5b04d800c2/experiments/ld/README.md#counted-input-for-the-core-experiment)
+  starts with the four ASCII bytes `MDL0` and a little-endian 32-bit count.
+  Each member has a little-endian 32-bit byte length followed immediately
+  by its bytes. The total must fit the destination and 128 KiB.
+- A refusal leaves the destination and all sources unchanged. The command
+  charges no additional pages. A maximum-size destination occupies 32 of
+  the pool's 512 pages. Drop it when LD no longer needs it.
+
+Collection checks lengths and availability. LD checks the object format,
+ordinary role, ABI and symbol references. Both report input numbers from
+one in the original order. A complete collection can contain invalid
+objects. On a failed link, keep the originals and GOOD, read the diagnostic
+and discard the incomplete image before retrying with fresh destinations.
+The command neither certifies a producer nor grants a privileged role.
+
+#### Repeat the guest handoff
+
+From Core, use the [Q35 prerequisites](../../docs/test/toolchain.md#run-the-qualification)
+with the clean [Buildchain revision](https://github.com/Mega-DOS/Buildchain/tree/998bb9013b422e667546a3711dc32c5b04d800c2)
+in `../Buildchain` and Core writer `ac82d547e7a8ab3bd1ab0c38ef29e6761cb0c3ab`
+in `../Core-cc65`. The [driver](../../test/native_objects.py) checks the
+Apple tool identities. The separate three-generation control still uses
+its own reviewed seeds.
+
+```sh
+make -C ../Buildchain assembler linker MD_CORE=../Core-cc65
+make native-objects BUILDCHAIN=../Buildchain
+q11="$(brew --cellar qemu)/11.2.0/bin/qemu-system-x86_64"
+roms=/Applications/UTM.app/Contents/Resources/qemu
+make native-objects BUILDCHAIN=../Buildchain \
+  OBJECTS_ARGS="--engine-profile qemu11 --qemu $q11 --resources $roms"
+```
+
+In the printed evidence directory check `report.json`, `first.tx` and
+`change.tx` alongside the returned COM1 bytes in `com1.bin`. The
+[observer](../../test/q35/execution/check_objects.py) checks each upload
+and command through execution. The first transfer window accepts only the
+two pinned tools and three separate assembly sources. The second accepts
+only the edited helper source and a legacy single-object source. Only
+after each window does it [inspect the exported bytes](../../test/q35/execution/object_output.py).
+Expect the same images on retry and permutation, the edited helper to
+return 43, and GOOD to keep returning 42. The two-source C build remains
+separate in [Core #92](https://github.com/Mega-DOS/Core/issues/92).
 
 ### Enter bytes by hand
 

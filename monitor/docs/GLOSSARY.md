@@ -44,6 +44,12 @@ Resume suspended work when its saved execution context can be restored safely.
 
 Terminate a suspended **run** test while retaining the **monitor buffers**.
 
+**objects**
+
+Collect two or three complete **monitor buffers** in caller order into
+one empty reservation for the [experimental linker](operator.md#collect-guest-objects-for-ld).
+The original buffers remain available.
+
 **place**
 
 Copy the produced bytes of a complete monitor buffer to a contiguous

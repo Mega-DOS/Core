@@ -242,6 +242,7 @@ endif
 	python3 -B test/host/test_self_host_as.py
 	python3 -B test/host/test_self_host_cc.py
 	python3 -B test/host/test_toolchain.py
+	python3 -B test/host/test_objects.py
 	python3 -B hal/test/cpu/aarch64/test_arm_stack.py
 	python3 -B test/host/test_virt.py
 	python3 -B test/host/test_engine.py
@@ -293,6 +294,11 @@ self-host-cc: build
 toolchain: build
 	python3 -Bu -m test.toolchain $(if $(BUILDCHAIN),--buildchain "$(BUILDCHAIN)") \
 		$(TOOLCHAIN_ARGS)
+
+.PHONY: native-objects
+native-objects: build
+	python3 -Bu -m test.native_objects $(if $(BUILDCHAIN),--buildchain "$(BUILDCHAIN)") \
+		$(OBJECTS_ARGS)
 
 toolchain-capacity: build
 	python3 -Bu -m test.toolchain_capacity $(if $(BUILDCHAIN),--buildchain "$(BUILDCHAIN)") \

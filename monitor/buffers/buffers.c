@@ -211,6 +211,56 @@ static uint8_t *at(struct slot *s, size_t offset) {
     return &pool[s->pages[offset / PAGE]][offset % PAGE];
 }
 
+// The private MDL0 format uses little-endian counts even across page
+// boundaries. The caller proves room for every field before copying.
+static void object_word(struct slot *s, size_t offset, uint32_t value) {
+    for (unsigned i = 0; i < 4; ++i) *at(s, offset + i) = value >> (8*i);
+}
+
+const char *buffer_objects(buffer_id output, const buffer_id *inputs, unsigned count, unsigned *bad) {
+    enum { LIMIT = 128 * 1024 };
+    *bad = 0;
+    if (count != 2 && count != 3) return "Expected two or three objects";
+    struct slot *dest = resolve(output), *source[3];
+    if (!dest) return "No such destination";
+
+    // Charge all framing first. LD owns object format and ABI checks.
+    // Take only the produced bytes, in caller order, with no padding.
+    size_t total = 8 + 4 * count;
+    for (unsigned i = 0; i < count; ++i) {
+        *bad = i + 1;
+        source[i] = resolve(inputs[i]);
+        if (!source[i]) return "No such buffer";
+        if (source[i] == dest) return "Aliases destination";
+        for (unsigned j = 0; j < i; ++j)
+            if (source[i] == source[j]) return "Repeated input";
+        const struct buffer_info *b = &source[i]->info;
+        if (b->state != COMPLETE || !b->length) return "Expected complete nonempty buffer";
+        if (b->length > LIMIT - total) return "Exceeds 128 KiB including framing";
+        total += b->length;
+    }
+    *bad = 0;
+    const char *error = can_begin(dest, total);
+    if (error) return error;
+
+    // The command loop owns these disjoint reservations until return.
+    // No allocation, transfers or fallible operations remain. Publish
+    // the length and completeness only after the last byte is in place.
+    begin(dest, total);
+    object_word(dest, 0, 0x304c444d); // MDL0
+    object_word(dest, 4, count);
+    size_t cursor = 8;
+    for (unsigned i = 0; i < count; ++i) {
+        size_t n = source[i]->info.length;
+        object_word(dest, cursor, n);
+        cursor += 4;
+        for (size_t j = 0; j < n; ++j) *at(dest, cursor++) = *at(source[i], j);
+    }
+    dest->info.length = cursor;
+    dest->info.state = COMPLETE;
+    return NULL;
+}
+
 const char *buffer_place(buffer_id id, uint8_t *page, uintptr_t origin, size_t *length) {
     size_t bytes;
     const char *error = buffer_export(id, false, &bytes);

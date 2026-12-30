@@ -43,6 +43,9 @@ const char *buffer_export(buffer_id id, bool diagnostic, size_t *length);
 const char *buffer_begin(buffer_id id, size_t required);
 // Check both destinations before starting either unknown-length stream.
 const char *buffer_begin_pair(buffer_id output, buffer_id diagnostics);
+// Frame two or three complete buffers for guest LD in an empty destination.
+// On failure bad identifies the one-based input, or zero for a group error.
+const char *buffer_objects(buffer_id output, const buffer_id *inputs, unsigned count, unsigned *bad);
 // Copy a completed source to a checked origin in one dedicated scratch
 // page. The caller supplies the real page base, never an operator pointer.
 const char *buffer_place(buffer_id id, uint8_t *page, uintptr_t origin, size_t *length);
