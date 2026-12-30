@@ -39,6 +39,11 @@ C program from source. [Repeat the rebuild on three fresh boots](test/toolchain.
 to check the corrected tools against independent answers and compare every
 product across the last two boots.
 
+To [build the new C23 compiler](https://github.com/Mega-DOS/Buildchain/blob/a87cdeaa5b301383b87073e792b1603e64d77258/compiler/README.md#reproduce-the-checks),
+start with the reviewed Stage 0 seeds. Remove CC after the build and run
+83 programs with the new compiler and the existing AS and LD. Buildchain
+owns this test and pins the Core revision it runs.
+
 [Follow the code in execution order](CONTEXT-MAP.md), from the host compiler to a command on COM1.
 The [glossary map](GLOSSARY-MAP.md) lists the terms each component owns.
 
@@ -96,6 +101,7 @@ private variables copy and disposable disk.
 | [Rebuild and replace LD](test/self-host-ld.md#run-the-proof) | `make self-host-ld BUILDCHAIN=../Buildchain` |
 | [Rebuild and replace AS and LD](test/self-host-as.md#run-the-proof) | `make self-host-as BUILDCHAIN=../Buildchain` |
 | [Rebuild and replace CC, AS and LD](test/self-host-cc.md#run-the-proof) | `make self-host-cc BUILDCHAIN=../Buildchain` |
+| [Repeat the Stage 0 rebuild on three boots](test/toolchain.md#run-the-qualification) | `make toolchain BUILDCHAIN=../Buildchain-reviewed` |
 | [Both OVMF pairs and ArmVirt](tools/qemu.md#check-both-uefi-guests) | `make regression` |
 
 For debugging, start with the [context map](CONTEXT-MAP.md) or compare

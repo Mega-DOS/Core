@@ -9,6 +9,10 @@ questions. Can the replacements build their own sources again? Do they give
 the right answers? A compiler can reproduce the same incorrect code every
 time, so this test checks both.
 
+This test uses the self-contained Stage 0 sources. To build a different
+compiler with the same seeds, follow [Buildchain’s native C23 test](https://github.com/Mega-DOS/Buildchain/blob/a87cdeaa5b301383b87073e792b1603e64d77258/compiler/README.md#reproduce-the-checks).
+That test removes CC and keeps the seed AS and LD.
+
 ## Run the qualification
 
 Start in Core. [Prepare the Q35 host](../tools/qemu.md#prepare-the-host)
