@@ -69,6 +69,7 @@ test-display:
 	.build/test-video
 	$(HOST_CC) monitor/test/test_screen.c $(MONITOR_SOURCES) -o .build/test-screen
 	.build/test-screen
+	python3 -B -m executive.test.test_bitmap
 
 test-target:
 	python3 -B tools/build/program.py .build/fixtures
