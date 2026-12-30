@@ -274,9 +274,17 @@ regression:
 test: test-host build programs
 	python3 -Bu tools/qemu/q35.py --test $(Q35_ARGS)
 
-.PHONY: matrix-check matrix
+.PHONY: test-matrix matrix-check matrix-short matrix
+test-matrix:
+	python3 -B -m unittest test.host.test_matrix test.host.test_engine
+
 matrix-check:
 	python3 -Bum test.matrix --preflight $(MATRIX_ARGS)
+
+matrix-short:
+	ARCH=x86_64 PLATFORM=q35 python3 -B tools/build/build.py
+	ARCH=aarch64 PLATFORM=virt python3 -B tools/build/build.py
+	python3 -Bum test.matrix --short $(MATRIX_ARGS)
 
 matrix: test-host build programs
 	ARCH=aarch64 PLATFORM=virt python3 -B tools/build/build.py --negative

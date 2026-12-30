@@ -65,7 +65,7 @@ python3 -Bum test.regression \
 ### Compare QEMU 10 and 11
 
 Use the [matrix runner](../../test/matrix.py) to change the emulator while
-keeping the guest configuration fixed. The four engine selections produce
+keeping the guest configuration fixed. The full comparison produces
 six reports because Q35 runs once per OVMF pair. Each pair uses the same
 two flash templates on both engines. ArmVirt uses the pinned UTM 5.0.9
 Arm code and variables. All six tests use TCG, one CPU and 128 MiB.
@@ -83,8 +83,10 @@ The following commands use the same UTM device ROMs on both engines.
 q11="$(brew --cellar qemu)/11.2.0/bin"
 roms=/Applications/UTM.app/Contents/Resources/qemu
 matrix="--q35-qemu11 $q11/qemu-system-x86_64 --virt-qemu11 $q11/qemu-system-aarch64 --resources $roms"
-make matrix-check MATRIX_ARGS="$matrix"
-make matrix MATRIX_ARGS="$matrix"
+make test-matrix                           # focused host tests during edits
+make matrix-check MATRIX_ARGS="$matrix"    # input checks only, zero boots
+make matrix-short MATRIX_ARGS="$matrix"    # four boots before a code push
+make matrix MATRIX_ARGS="$matrix"          # six suites for the full comparison
 ```
 
 For standalone engines, supply `--q35-qemu10` and `--virt-qemu10` as
@@ -92,8 +94,41 @@ well. Omission uses the [normal selection order](../../tools/qemu/engine.py).
 A mismatched engine fails its check. The firmware flags from the preceding
 example also work with the matrix. Use a common `--resources` directory.
 The runner validates the exact engine versions and records their executable
-hashes. The short check also requires every [Q35 trace event](../../test/q35/storage/check_dma.py)
-by its complete name. It does not boot a guest.
+hashes. All three matrix commands require every [Q35 trace event](../../test/q35/storage/check_dma.py)
+by its complete name. Choose the check that fits the change. The boot
+commands perform their own input checks.
+
+#### Before a code push
+
+`make matrix-short` builds the two normal EFI images once and starts
+[one guest](../../test/short_boot.py) for each machine on each engine.
+It selects reference OVMF for Q35 and the pinned ArmVirt pair for Arm.
+The full comparison uses the same launchers and primary GPT disks.
+Each boot gets its own disk overlay, flash copies, control socket and
+serial capture. Both engines must use identical EFI and disk bytes per
+machine and the same Q35 test program.
+
+- **Q35** must reach the native banner on COM1. The host uploads the
+  [exit program](../../tools/build/program.py), checks `User CS 33  exit 42`
+  and the prompt, then requires exact `help` and `buffers` replies.
+  The fresh program name in the listing rules out an earlier transcript.
+- **ArmVirt** stops at the [native PL011 checkpoint](../../hal/docs/uefi.md#armvirt-serial-checkpoint).
+  The full report must balance 32,768 pages and match RAM and UART ranges
+  from that guest's live QEMU memory map. This port has no command loop,
+  EL0 program launch or controlled user return yet.
+
+Follow the printed `.build/matrix/short-…/` path. Its `report.json` lists
+all four outcomes and seconds per attempt, plus total elapsed time after
+the builds. A failed probe or guest leaves the other attempts scheduled
+and fails the command. Inspect `<profile>/<board>/report.json` and
+`console.log` for the first failure. Compare a checked `reply.json` with
+the same boot's `com1.bin` or `serial.log`. Preserve the first run before
+retrying. A new attempt uses a fresh directory.
+
+#### Full comparison
+
+Run all six suites for milestones and changes to shared kernel, memory,
+boot or hardware contracts. Include isolation and storage changes.
 
 `make matrix` runs host tests and builds the guest images before launching
 the suites. By default they run serially. Append `--jobs 2` or `--jobs 4`
@@ -113,9 +148,8 @@ scenarios. A green matrix leaves the live no-drain refusal proved on
 QEMU 10 alone. The [host layout test](../../hal/test/board/q35/test_vtd.c)
 also withholds each drain bit independently.
 
-Run focused host tests during edits. Use `make regression` for the
-QEMU 10 control. Before changing a machine contract or qualifying a
-milestone, run both profiles and [the separate native tool proofs](../test/toolchain.md#select-the-emulator).
+Use `make regression` for the QEMU 10 control. Machine changes and
+milestone qualification also need [the separate native tool proofs](../test/toolchain.md#select-the-emulator).
 Two emulator versions still exercise the same virtual board.
 
 ### Read the results

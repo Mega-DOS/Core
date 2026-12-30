@@ -15,6 +15,10 @@ the expected bytes before BREAK.
 
 ## Choose a guest scenario
 
+Use [the four short boots](../tools/qemu.md#before-a-code-push) before
+pushing code. For milestones and shared kernel, memory, boot or hardware
+changes, run [all six suites](../tools/qemu.md#full-comparison).
+
 Run `make billy` for scratch placement and handoff, `make native` for
 user execution, BREAK and stream grants, or `make dma` for DMA isolation.
 The [suite](../../test/q35/suite.py) announces each name before launch
