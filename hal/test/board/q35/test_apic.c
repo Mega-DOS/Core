@@ -158,6 +158,54 @@ static void service_boundary(void) {
     }
 }
 
+static void input_before_polling(void) {
+    // The old loop could poll CR between an edge and CPU acceptance.
+    // Inject a delivery in progress, then a latched bit, then ISR and
+    // finally the EOI. Only the last state permits a data read.
+    uint32_t registers[1024] = {0};
+    struct apic_pending state;
+    const unsigned uart = 0x220 / 4, key = 1u << (KEYBOARD_VECTOR % 32);
+    const unsigned bit = 1u << (SERIAL_VECTOR % 32);
+    apic_pending(registers, &state);
+    assert(input_order(&state, false, true) == INPUT_BLOCKED);
+    registers[uart] = bit;
+    apic_pending(registers, &state);
+    assert(input_order(&state, true, false) == INPUT_WAIT);
+    assert(input_order(&state, false, false) == INPUT_BLOCKED);
+    registers[uart] = 0;
+    registers[0x120 / 4] = bit;
+    apic_pending(registers, &state);
+    assert(input_order(&state, true, true) == INPUT_BLOCKED);
+    assert(input_isr(&state.isr, false));
+    registers[0x120 / 4] = bit | key;
+    apic_pending(registers, &state);
+    assert(!input_isr(&state.isr, true));
+    registers[0x120 / 4] = 0;
+    apic_pending(registers, &state);
+    assert(input_order(&state, true, true) == INPUT_READY);
+    assert(!input_isr(&state.isr, true));
+
+    // Both sources belong to the ordinary receiver only while bound.
+    // Never authorize a handoff from this classification.
+    registers[uart] = bit | key;
+    for (unsigned vector = 0; vector < 256; ++vector) {
+        unsigned word = 4 * (vector / 32), mask = 1u << (vector % 32);
+        registers[0x200 / 4 + word] |= mask;
+        apic_pending(registers, &state);
+        bool known = vector == SERIAL_VECTOR || vector == KEYBOARD_VECTOR;
+        assert(input_order(&state, true, true) == (known ? INPUT_WAIT : INPUT_BLOCKED));
+        assert(input_order(&state, true, false) == INPUT_BLOCKED);
+        registers[0x200 / 4 + word] = 0;
+        registers[uart] = bit | key;
+        registers[0x100 / 4 + word] = mask;
+        apic_pending(registers, &state);
+        assert(input_isr(&state.isr, true) == known);
+        assert(input_isr(&state.isr, false) == (vector == SERIAL_VECTOR));
+        assert(input_order(&state, true, true) == INPUT_BLOCKED);
+        registers[0x100 / 4 + word] = 0;
+    }
+}
+
 static void pending_reason(void) {
     const struct apic_stop_state state = {
         .pending = {
@@ -192,6 +240,7 @@ int main(void) {
     masked_uart();
     retirement_boundary();
     service_boundary();
+    input_before_polling();
     pending_reason();
     assert(wake_entry(0xa044, false) == 0x1a044); // active-low level
     assert(wake_entry(0xa044, true) == 0xa044);

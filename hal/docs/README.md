@@ -339,8 +339,10 @@ version 0x20 I/O APIC. Both pages must fit between 2 GiB and the MSI
 window, clear of chipset registers and other decoders. Only the local
 APIC may occupy the first MSI page. It masks both legacy PICs and all inherited
 routes, clears the old countdown, then installs the selected NMI input
-and console routes. A level-triggered input stays masked from the
-interrupt acknowledgement until polling has drained both devices.
+and arms the console routes before the first prompt. The
+[input wait](#how-a-byte-wakes-the-cpu) rearms both pins and checks
+both devices again. A level-triggered input
+stays masked until the next empty poll.
 `go` refuses to proceed with a pending or in-service vector. The [timer](../board/q35/interrupt/timer.c) checks the divide-by-16
 setting and 250,000 initial count on each arm and zero on cancellation.
 
@@ -358,17 +360,39 @@ COM1 is the first serial port. Its UART chip sends and receives bytes.
 [serial.c](../board/q35/console/serial.c) can poll the chip by reading a status register,
 but constantly polling an idle keyboard would keep the CPU busy.
 
-1. When there is no input, `console_read` enables ordinary interrupts and
-   halts. The exact instruction pair matters. See the comment beside `sti`.
-2. The UART signals interrupt line 4. The I/O Advanced Programmable Interrupt
-   Controller (APIC) routes the signal to the CPU's local APIC, which
-   delivers vector `0x44`.
-   The vector number and the physical line number serve different purposes.
-3. The CPU saves its return state. [`irq_entry`](../cpu/x86_64/entry.S) saves the
-   registers a C call could overwrite and calls `console_interrupt`.
-4. The handler saves line errors, acknowledges the interrupt and returns.
-   `iretq` restores the CPU's interrupted state. The waiting code now checks
-   status again and reads the data byte.
+1. The [receiver](../include/private/q35/receiver.h) checks the saved
+   line condition, UART and optional keyboard with IF clear. If empty,
+   it arms both routes and checks again. A masked edge can vanish while
+   a byte remains in the device. Only an empty second check permits an
+   idle [STI, HLT, CLI](../include/private/cpu/x86_64/cpu.h) wait.
+2. COM1 uses pin 4 and vector `0x44`. The CPU saves its return state.
+   [`irq_entry`](../cpu/x86_64/entry.S) saves the registers a C call
+   could overwrite. The [handler](../board/q35/console/serial.c)
+   holds both routes masked, verifies the single in-service console
+   vector, preserves any UART error and sends one EOI. It leaves both
+   data ports alone. More than one handler may run before CLI.
+3. Before reading data, [`claim_input`](../board/q35/interrupt/apic.c)
+   checks delivery, then all local service and request banks with both
+   pins masked. The byte may already be ready **before** the CPU waited.
+   If only bound console vectors are latched and no handler has run,
+   the receiver can wait once for those requests. It requires the local
+   APIC enabled, zero task and processor priority and exactly the
+   expected services. It never sleeps on a delivery in flight. Any
+   outstanding work after service stops the machine.
+4. Read one event under those masks. A single slot carries the source
+   and either a byte or a condition. The keyboard consumes at most one
+   scan, so a run of releases cannot hide a UART BREAK. A frame receiver
+   discards local keys and can keep both pins masked across data bytes.
+   An editor turn checks the banks again, ends the timing check and
+   restores edge routing before returning its slot. No read-ahead
+   crosses into a command, a transfer or a replacement link.
+
+One IRQ and one byte need not correspond. A burst can keep the FIFO
+ready without another wake. The last byte can also have its own edge
+while IF is clear. Only the ordinary receiver can perform this work.
+Once the editor commits to [GO](#what-go-leaves-running), the HAL repeats
+the full check and refuses any pending request.
+See the [ordering and cost checks](../../docs/test/regression.md#check-service-before-the-editor).
 
 Why save line errors? Reading status can clear the BREAK indication. Even
 a check for transmitter space can consume it. The HAL preserves the flag
@@ -426,8 +450,8 @@ us to check the devices. It does not tell us which data is still pending.
 The CPU saves 40 bytes after aligning the stack. The stub saves the nine
 System V volatile registers, including RDI and RSI. The total is 112 bytes,
 so the stack is still aligned for the call to `console_interrupt`.
-That routine preserves any serial error, acknowledges the local APIC
-and leaves the actual bytes for `console_read`.
+That routine holds both routes, preserves any serial error, acknowledges
+the local APIC and leaves the bytes for the receiver.
 
 ### What comes out of the keyboard port?
 

@@ -102,6 +102,32 @@ static inline bool apic_quiescent(const struct apic_stop_state *state) {
            && !state->pending.isr.banks && !state->pending.irr.banks;
 }
 
+// Only during an ordinary input wait, with both routes held masked.
+// A pending vector asks for normal service before taking ANY data. At
+// GO even an owned request is busy and apic_quiescent still refuses it.
+enum input_order { INPUT_BLOCKED, INPUT_WAIT, INPUT_READY };
+static inline uint32_t input_vectors(bool keyboard) {
+    static_assert(SERIAL_VECTOR / 32 == KEYBOARD_VECTOR / 32);
+    return (1u << (SERIAL_VECTOR % 32)) | (keyboard ? 1u << (KEYBOARD_VECTOR % 32) : 0);
+}
+
+static inline bool input_isr(const struct apic_event *event, bool keyboard) {
+    // Both gates enter the same stub. Check the actual in-service
+    // vector before acknowledging anything, including a stale wake.
+    return event->banks == (1u << (SERIAL_VECTOR / 32))
+        && event->bits && !(event->bits & (event->bits - 1))
+        && (event->bits & input_vectors(keyboard));
+}
+
+static inline enum input_order input_order(const struct apic_pending *state,
+                                           bool delivered, bool keyboard) {
+    if (!delivered || state->isr.banks) return INPUT_BLOCKED;
+    if (!state->irr.banks) return INPUT_READY;
+    if (state->irr.banks != (1u << (SERIAL_VECTOR / 32))
+        || !state->irr.bits || (state->irr.bits & ~input_vectors(keyboard))) return INPUT_BLOCKED;
+    return INPUT_WAIT;
+}
+
 static inline enum apic_source apic_vector_source(unsigned vector) {
     if (vector == KEYBOARD_VECTOR) return APIC_SOURCE_KEYBOARD;
     if (vector == SERIAL_VECTOR) return APIC_SOURCE_SERIAL;
@@ -188,5 +214,8 @@ static inline bool apic_stop_reason(char *reason, size_t capacity,
 void start_interrupts(const struct madt *m, const struct console_resources *console);
 bool keyboard_routable(void);
 void enable_input(enum console_input input);
-void console_wake(bool waiting);
+void arm_input(void);
+void input_interrupt(void);
+void claim_input(bool transfer);
+void finish_input(bool transfer);
 void stop_interrupts(void);

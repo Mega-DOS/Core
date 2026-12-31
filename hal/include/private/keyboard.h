@@ -16,4 +16,5 @@ struct keys {
 enum { NO_KEY = -3, KEY_ERROR = -4 };
 int decode_key(struct keys *keys, uint8_t scan);
 bool keyboard_init(void);
+bool keyboard_ready(void);
 int keyboard_poll(void);

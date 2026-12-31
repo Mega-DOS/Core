@@ -277,7 +277,7 @@ disable and scratch jump. It gives no authority to clear a vector or retry.
 | `ISR`, `IRR` | In service and awaiting service respectively. Each reports `none` or the nonempty bank mask, first bank, full 32-bit word, first vector and source label. |
 | `timer` | LVT, initial count and current count. `00010050:00000000:00000000` means vector `0x50` masked with both counts zero. |
 | `UART`, `KEY` | Expected route, observed low word and observed destination. Bit 16 masks a route. An unused route can report three zeros. |
-| `polling` | Whether the console recorded polling mode. An edge route stays enabled while polling until shutdown masks it. |
+| `polling` | Whether the console returned control to the editor with edge routing restored. |
 
 In the [complete native-abi observation](https://github.com/Mega-DOS/Core/issues/64#issuecomment-8237304259),
 delivery and ISR were clear. IRR `04:2:00000010:44:UART` means bank 2,
@@ -518,6 +518,83 @@ before ISR and IRR, UART shutdown and the remaining device and mapping
 checks. The [APIC test](../../hal/test/board/q35/test_apic.c) injects
 another request during service and a new delivery after an idle sample.
 An earlier idle result cannot authorize transfer.
+
+### Check service before the editor
+
+For [Core #119](https://github.com/Mega-DOS/Core/issues/119) keep the
+three [integration stops](https://github.com/Mega-DOS/Core/issues/119#issuecomment-8265867817)
+separate from the five traced stops above. The first serial matrix
+lost `!` on two moved layouts. The second lost `B` in the patched
+program. All three reported pending vector `0x44`. The ordinary
+traces cannot date its arrival.
+
+Run `make test-console test-apic test-keys`. In the
+[port schedule](../../hal/test/board/q35/test_uart_io.c), deliver
+`1` and CR in one burst, across an EOI and during the first data read.
+The old ordering can publish CR with IRR bank 2 still at `0x10` on
+the split input. Check the actual [receiver](../../hal/include/private/q35/receiver.h)
+with the second edge suppressed, latched or deferred until rearm.
+Check a filtered scan, mixed Return and LF, an overrun, BREAK with NUL
+and 1,024 continuous turns. The [bank tests](../../hal/test/board/q35/test_apic.c)
+inject every interrupt position. These are host controls.
+
+On each engine and firmware pair repeat [the five traced launches](#trace-the-decision-on-q35).
+Include the two memory events, `exec_tb` and HMP `log int`.
+Compare the host command with physical COM1 data reads. Check both
+routes held through each read, all 24 delivery words before the eight
+ISR and eight IRR words, and a fresh scan after the read. Match CPU
+acceptances to the linked `irq_entry`, the actual ISR bit and EOI.
+Check the timer is stopped before rearming edges. The final CR must
+still lead to a separate full shutdown with IF clear, exact `!` within
+five seconds, the expected halted PC and the independent device and
+mapping checks. Run the standard invalid GO, takeover, RUN, BREAK,
+LOAD, SAVE and reconnect scenarios in the [full comparison](../tools/qemu.md#full-comparison).
+
+Two timing controls matter. Reopening edges before reading DATA let
+a delivery overtake 13 of 200 reads despite all 20 correct markers.
+Holding through DATA removed that observation on EFI `528e2fda`.
+But leaving the routes masked at startup let an immediate `status`
+report zero COM1 interrupts on all four Q35 profiles. Arm the routes
+before the prompt. Trace the first `status` in `billy-patch` and check
+delivery and EOI before the first data read.
+
+On EFI `913d1624` that startup check passed on all four profiles.
+The 20 GO traces showed 27 CPU acceptances and 27 EOIs. Seven of
+200 reads began with a latched request. On QEMU 10 with UTM firmware
+and `moved-3-4`, one of those reads was CR. IRR bank 2 held `0x10`
+under both masks, then the CPU took vector `0x44`. The ISR bit, EOI
+and empty banks preceded the read. No delivery remained outstanding
+at any of the 200 data reads. On four separate boots send the address,
+confirm the CPU halted with empty banks, then send only CR. All four
+showed a delivery, handler and EOI between the last digit and the CR
+read. No count establishes which byte raised a request.
+
+On that link an editor wait used at most 560 bytes and a frame wait
+784. One interrupt including alignment and hardware saves adds 311.
+The interrupt gate keeps IF clear. Successive entries reuse those
+bytes. The first handler holds both pins before EOI, allowing at most
+one additional latched request per bound pin. An excess entry stops.
+The kernel peak was 2,135 of 16,384 bytes. The tagged slot uses eight
+bytes within the stack allowance. The phase, three counters or bitmaps
+and timing flag occupy 17 bytes of static fields before alignment.
+
+The ordinary handover uses the idle [masked local countdown](../../hal/board/q35/interrupt/apic.c)
+once, from first input service through slot capture and the final scan.
+Require a decreasing, nonzero count within 16,777,216 ticks at divide
+16. The 200 traced turns consumed 75,187 to 472,562 ticks. The user timer
+retains its own countdown during RUN. This bounds accepted service
+in APIC ticks on a progressing machine. A masked timer cannot rescue
+a wedged CPU or provide a host wall-clock guarantee. Idle sleep may
+last indefinitely. For already latched work the CPU must be eligible
+to take it on the next normal wait. Keep the operator deadline and
+report missing replies even if a separate control passes.
+
+Keep the QEMU 10 reference upload timeout on `528e2fda` open. The BOOT
+upload recorded 24 acknowledgements including the header, then none
+for record 23 within five seconds. The guest state at expiry is
+unknown. In a new disposable guest, enable UART reads for that record
+only. All 1,556 bytes on the wire matched and the 95,744-byte file
+round-tripped. That control cannot explain the first missing reply.
 
 ## Change the NVMe register placement
 

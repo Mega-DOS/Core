@@ -13,11 +13,15 @@
 static struct fake_uart {
     uint8_t line_status, line_control, interrupt_enable, modem_control;
     uint8_t divisor_low, divisor_high, scratch, fifo_control, fifo_capability;
-    bool scratch_stuck, divisor_stuck, latch_stuck;
+    bool scratch_stuck, divisor_stuck, latch_stuck, receiving;
     unsigned reads, writes;
 } device;
 
+static uint8_t input_port(uint16_t port);
+static void flush_input(uint16_t port, uint8_t byte);
+
 static uint8_t in8(uint16_t port) {
+    if (device.receiving) return input_port(port);
     ++device.reads;
     switch (port) {
         case 0x3f8:
@@ -41,6 +45,10 @@ static unsigned reset_byte;
 [[noreturn]] static void cpu_halt(void) { longjmp(halted, 1); }
 
 static void out8(uint16_t port, uint8_t data) {
+    if (device.receiving) {
+        flush_input(port, data);
+        return;
+    }
     ++device.writes;
     switch (port) {
         case 0xcf9: reset_byte = data; return;
@@ -61,6 +69,7 @@ static void out8(uint16_t port, uint8_t data) {
 }
 
 #include "q35/uart_io.h"
+#include "keyboard.h"
 
 static void wait_for_transmitter(void) {
     volatile int condition = 0;
@@ -170,9 +179,171 @@ static void preserve_line_conditions(void) {
     assert(uart_condition(0, 0x64) == SERIAL_ERROR);
 }
 
+// Model only the wake and the two ports here. test_apic.c checks the
+// request banks separately. A read before service fails at the port.
+static struct receiver_test {
+    unsigned queued, taken, accepted, eois, waits, releases, scans;
+    uint8_t bytes[16], line;
+    int key;
+    bool held, armed, edge, claimed, refill, inject, continuous, during_read;
+} rx;
+
+static void append(uint8_t byte) {
+    if (rx.queued == sizeof rx.bytes) {
+        rx.line |= 2; // Overrun. Never overwrite data or admit a partial line.
+        return;
+    }
+    if (!rx.queued && !rx.held) rx.edge = true;
+    rx.bytes[rx.queued++] = byte;
+}
+
+static uint8_t receive_byte(void) {
+    assert(rx.held && rx.claimed && !rx.edge && rx.queued);
+    uint8_t byte = rx.bytes[0];
+    for (unsigned i = 1; i < rx.queued; ++i) rx.bytes[i-1] = rx.bytes[i];
+    --rx.queued;
+    ++rx.taken;
+    if (rx.during_read) append('\r');
+    rx.during_read = false;
+    return byte;
+}
+
+static uint8_t input_port(uint16_t port) {
+    if (port == COM1_PORT + LCR) return 3;
+    if (port == COM1_PORT + DATA) return receive_byte();
+    assert(port == COM1_PORT + LSR);
+    uint8_t status = 0x60 | rx.line | !!rx.queued;
+    rx.line = 0;
+    return status;
+}
+
+static void flush_input(uint16_t port, uint8_t byte) {
+    assert(port == COM1_PORT + IIR && byte == 3 && rx.claimed);
+    rx.queued = 0;
+}
+
+static void cpu_wait(void) {
+    ++rx.waits;
+    if (rx.armed && !rx.edge) {
+        // A quiet receiver must reach the wait. Only inject on demand.
+        assert(!rx.queued && !rx.key);
+        append('1');
+    }
+    assert(rx.edge);
+    rx.edge = false;
+    ++rx.accepted;
+    rx.held = true;
+    if (rx.inject) append('\r'); // Inside service, before the first EOI.
+    ++rx.eois;
+}
+
+void arm_input(void) {
+    if (rx.refill) { // Edge lost while masked. Bytes survive the rearm.
+        assert(rx.held);
+        append('\r');
+        rx.refill = false;
+    }
+    rx.held = false;
+    rx.armed = true;
+}
+
+void claim_input(bool transfer) {
+    (void)transfer;
+    rx.armed = false;
+    rx.held = true;
+    if (rx.edge) cpu_wait();
+    rx.claimed = true;
+}
+
+void finish_input(bool transfer) {
+    assert(rx.claimed && rx.held && !rx.edge && rx.accepted == rx.eois);
+    rx.claimed = false;
+    if (transfer) return;
+    ++rx.releases;
+    rx.held = false;
+    if (rx.refill || rx.continuous) append('\r');
+    rx.refill = false;
+}
+
+bool keyboard_ready(void) { return rx.key != 0; }
+
+int keyboard_poll(void) {
+    assert(rx.held && rx.claimed);
+    ++rx.scans;
+    int key = rx.key;
+    rx.key = 0;
+    return key;
+}
+
+#include "q35/receiver.h"
+
+static void receive_turns(void) {
+    const struct console_resources r = {.port = COM1_PORT};
+    struct fake_uart original = device;
+    struct input slot;
+    volatile int saved = 0;
+    device.line_control = 3;
+    device.receiving = true;
+    // Identical '1' and CR before or after EOI. A refill after the first
+    // destructive read raises a second edge while the CPU has IF clear.
+    for (unsigned split = 0; split < 2; ++split) {
+        rx = (struct receiver_test){.inject = !split};
+        if (split) {
+            append('1');
+            rx.refill = true;
+        }
+        assert(input_turn(&r, &saved, false, &slot));
+        assert(slot.source == COM1 && slot.byte == '1' && rx.taken == 1);
+        assert(rx.eois == 1 && rx.releases == 1 && rx.edge == !!split);
+        assert(input_turn(&r, &saved, false, &slot));
+        assert(slot.source == COM1 && slot.byte == '\r');
+        assert(rx.eois == 1 + split && rx.releases == 2 && !rx.edge);
+    }
+
+    // The next byte can become ready during the previous DATA read.
+    // It still belongs to the next poll, even if it raised no interrupt.
+    rx = (struct receiver_test){.during_read = true};
+    append('1');
+    assert(input_turn(&r, &saved, false, &slot) && slot.byte == '1');
+    assert(rx.queued == 1 && !rx.edge);
+    assert(input_turn(&r, &saved, false, &slot) && slot.byte == '\r' && rx.eois == 1);
+    rx = (struct receiver_test){.held = true, .refill = true};
+    assert(input_turn(&r, &saved, false, &slot) && slot.byte == '\r');
+    assert(!rx.waits && !rx.eois);
+    rx.key = '\r';
+    append('\n');
+    assert(input_turn(&r, &saved, false, &slot) && slot.source == COM1 && slot.byte == '\n');
+    assert(input_turn(&r, &saved, false, &slot) && slot.source == KEYBOARD && slot.byte == '\r');
+    rx.key = NO_KEY;
+    assert(!input_turn(&r, &saved, false, &slot) && rx.scans == 2);
+    rx.key = '\r';
+    assert(!input_turn(&r, &saved, true, &slot) && rx.scans == 3);
+    append(0);
+    append(255);
+    assert(input_turn(&r, &saved, true, &slot) && slot.byte == 0);
+    assert(input_turn(&r, &saved, true, &slot) && slot.byte == 255);
+
+    rx = (struct receiver_test){.continuous = true};
+    append('x');
+    for (unsigned i = 1; i <= 1024; ++i) {
+        assert(input_turn(&r, &saved, false, &slot));
+        assert(rx.taken == i && rx.queued == 1 && rx.eois == i);
+    }
+    rx.continuous = false;
+    for (unsigned i = 0; i < 16; ++i) append('x');
+    assert(input_turn(&r, &saved, false, &slot) && slot.byte == SERIAL_ERROR);
+    assert(!rx.queued && rx.taken == 1024);
+    append(0);
+    rx.line = 0x18;
+    assert(input_turn(&r, &saved, false, &slot) && slot.byte == SERIAL_BREAK);
+    assert(!saved && !rx.queued && rx.taken == 1024);
+    device = original;
+}
+
 int main(void) {
     preserve_line_conditions();
     failed_diagnostic_stops_once();
+    receive_turns();
     wait_for_transmitter();
     prepare_designated_uart();
 }

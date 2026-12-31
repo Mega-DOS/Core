@@ -59,20 +59,21 @@ bool keyboard_init(void) {
     return enabled;
 }
 
+bool keyboard_ready(void) {
+    return enabled && (in8(STATUS) & FULL);
+}
+
 int keyboard_poll(void) {
     if (!enabled) return NO_KEY;
-    for (;;) {
-        uint8_t status = in8(STATUS);
-        if (!(status & FULL)) return NO_KEY;
-        if (status == 0xff) {
-            enabled = false;
-            return KEY_ERROR;
-        }
-        uint8_t scan = in8(DATA);
-        if (status & AUX) continue;
-        // Drain prefixes and releases before sleeping. The controller may
-        // already have another byte queued with no new edge to wake us.
-        int key = decode_key(&keys, status & ERROR ? 0 : scan);
-        if (key != NO_KEY) return key;
+    uint8_t status = in8(STATUS);
+    if (!(status & FULL)) return NO_KEY;
+    if (status == 0xff) {
+        enabled = false;
+        return KEY_ERROR;
     }
+    // Consume one scan only. Check COM1 again even if an endless stream
+    // of prefixes, releases or auxiliary input produces no editor byte.
+    uint8_t scan = in8(DATA);
+    if (status & AUX) return NO_KEY;
+    return decode_key(&keys, status & ERROR ? 0 : scan);
 }

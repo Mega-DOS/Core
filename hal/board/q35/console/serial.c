@@ -5,14 +5,11 @@
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 
-#include "q35/uart.h"
 #include "q35/machine.h"
-#include "q35/apic.h"
 #include <md/hal/execution.h>
 #include "q35/board.h"
 #include "cpu/x86_64/cpu.h"
-#include "keyboard.h"
-#include "q35/uart_io.h"
+#include "q35/receiver.h"
 
 // Only a checked binding can supply normal input. Until then the
 // designated port and the board reset are for emergency output only.
@@ -23,9 +20,7 @@ static volatile int condition;
 static volatile uint64_t interrupts;
 
 static uint8_t status(void) {
-    uint8_t sample = uart_sample(active.port, &condition);
-    if (sample == UINT8_MAX) reset_board(&active);
-    return sample;
+    return input_status(&active, &condition);
 }
 
 void serial_init(void) {
@@ -67,6 +62,7 @@ bool serial_write_data(uint8_t byte) {
 }
 
 void console_interrupt(void) {
+    input_interrupt();
     // A pending CPU vector can outlive the UART event. Bit 0 set means
     // nothing is pending. Either way, signal End Of Interrupt to the local
     // APIC at offset B0. A keyboard IRQ uses the same entry and wakes the
@@ -75,7 +71,6 @@ void console_interrupt(void) {
         status();
         ++interrupts;
     }
-    console_wake(false);
     acknowledge_interrupt();
 }
 
@@ -83,23 +78,14 @@ uint64_t serial_interrupts(void) {
     return interrupts;
 }
 
+static struct input receive(bool transfer) {
+    struct input event;
+    while (!input_turn(&active, &condition, transfer, &event)) {}
+    return event;
+}
+
 struct input console_read(void) {
-    for (;;) {
-        uint8_t sample = status();
-        if (condition) {
-            // A real BREAK can leave a synthetic zero in the receive FIFO.
-            // Test the saved line condition before fetching a data byte.
-            int event = condition;
-            condition = 0;
-            out8(active.port + IIR, 3); // discard uncertain receiver contents
-            return (struct input){COM1, event};
-        }
-        if (sample & 1) return (struct input){COM1, in8(active.port + DATA)};
-        int key = keyboard_poll();
-        if (key != NO_KEY) return (struct input){KEYBOARD, key};
-        console_wake(true);
-        cpu_wait();
-    }
+    return receive(false);
 }
 
 bool process_break(void) {
@@ -115,7 +101,7 @@ bool process_break(void) {
         }
         condition = 0;
         if (!(sample & 1)) break;
-        in8(active.port + DATA);
+        take_serial(active.port, &condition);
     }
     return false;
 }
@@ -123,10 +109,7 @@ bool process_break(void) {
 int serial_read(void) {
     // Drain key events too. A local Return must never end a frame or
     // submit a half-typed command when the prompt comes back.
-    for (;;) {
-        struct input event = console_read();
-        if (event.source == COM1) return event.byte;
-    }
+    return receive(true).byte;
 }
 
 int serial_after_reset(void) {
