@@ -133,7 +133,11 @@ EFI_EXPORTS["efi_main"] = EFI_ENTRY
 EFI_EXPORTS["efi_entry"] = Path("hal/firmware/uefi/x86_64/efi.S")
 EFI_EXPORTS["kernel_entry"] = Path("microkernel/start.c")
 ARM_ENTRY = Path("hal/board/virt/start.c")
-USER_EXPORTS = NVME_API | {"driver_start", "nvme_main", "program_main", "start"}
+TUI_API = {"tui_init", "tui_clear", "tui_fill", "tui_border", "tui_label", "tui_cursor",
+           "tui_controls_init", "tui_open", "tui_input", "tui_menu", "tui_list", "tui_entry"}
+TUI_PRIVATE = {"field_begin", "field_write", "field_finish", "field_text",
+               "field_hex", "field_next", "field_insert", "field_edit"}
+USER_EXPORTS = NVME_API | TUI_API | TUI_PRIVATE | {"driver_start", "nvme_main", "program_main", "start"}
 
 
 def _name(data, field, strings, end, unit):
@@ -223,6 +227,17 @@ def _symbols(data, machine, unit):
         from tools.build.x86_native import check_native
         check_native(data, unit)
     return definitions, references, literals
+
+
+def check_tui(cpu, objects):
+    """Check the portable library on its own, outside any EFI image."""
+    for member, exports, imports in (("tui", TUI_API, TUI_PRIVATE), ("field", TUI_PRIVATE, set())):
+        obj = objects / (member + ".obj")
+        source = Path("tui/lib") / (member + ".c")
+        defined, used, _ = _symbols(obj.read_bytes(), cpu.machine, source)
+        if defined != exports or used - imports:
+            raise ValueError(f"{obj}: TUI export differences {sorted(defined ^ exports)}, "
+                             f"forbidden references {sorted(used - imports)}")
 
 
 def _efi_owner(source):

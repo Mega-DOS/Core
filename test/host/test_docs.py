@@ -77,7 +77,7 @@ def check_ownership(root):
 
 
 GUIDES = tuple(f"{name}/docs/README.md" for name in
-               ("hal", "microkernel", "executive", "drivers", "monitor")) + (
+               ("hal", "microkernel", "executive", "drivers", "monitor", "tui")) + (
     "docs/CONTEXT-MAP.md", "docs/GLOSSARY-MAP.md", "docs/agents/AGENTS.md",
     "docs/tools/README.md", "docs/tools/build.md", "docs/tools/qemu.md",
     "docs/test/regression.md", "docs/test/guest-programs.md", "hal/docs/uefi.md",

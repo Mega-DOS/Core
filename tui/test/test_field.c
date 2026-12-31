@@ -1,12 +1,11 @@
-// executive/test/test_field.c  |  Exercise counted text and its bitmap view on the host.
+// tui/test/test_field.c  |  Exercise counted text and its display cells on the host.
 //
 // All offsets start at zero. Use real split writes and fixed buffers.
-// See executive/docs/README.md. Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
+// See tui/docs/README.md. Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
-#include "bitmap.h"
 #include "field.h"
 
 static void position(const struct text_field *f, size_t byte, size_t point, size_t column) {
@@ -103,15 +102,7 @@ static void view(void) {
     assert(field_next(&f, 3, &u) && u.width == 4 && u.end == 4);
     assert(u.cells[0] == '\\' && u.cells[1] == 'x' && u.cells[2] == '0' && u.cells[3] == '0');
     assert(field_next(&f, 4, &u) && u.width == 1 && u.cells[0] == 0x1f642);
-    // Render the unsupported scalar. The pixels show the fallback while
-    // export must still contain the original four bytes.
-    static uint32_t pixels[640 * 400];
-    struct surface s = {pixels, 640, 400, 640, false};
-    struct bitmap_style style = {1, 0};
-    assert(bitmap_draw(&s, false, 5, 0, u.cells[0], style));
-    for (unsigned y = 0; y < 16; ++y)
-        for (unsigned x = 0; x < 8; ++x)
-            assert(pixels[y * 640 + 40 + x] == ((bitmap_font[0].rows[y] >> (7 - x)) & 1u));
+    // The host presentation test paints this scalar through the public dialog.
     expect(&f, input, sizeof input);
     for (unsigned i = 0; i < 4; ++i) assert(field_edit(&f, FIELD_LEFT));
     position(&f, 4, 2, 5);
@@ -250,5 +241,5 @@ int main(void) {
     boundaries();
     refusal();
     adjacent_spans();
-    puts("Counted UTF-8, editing, bitmap fallback, inspection and refusal passed");
+    puts("Counted UTF-8, editing, display cells, inspection and refusal passed");
 }

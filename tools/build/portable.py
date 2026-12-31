@@ -13,6 +13,7 @@ import subprocess
 
 from drivers.tools.driver_objects import check_driver, support
 from tools.build.headers import check_headers, checked_flags
+from tools.build.linkage import check_tui
 from tools.build.ports import CPUS, ROOT, check_object
 
 
@@ -37,7 +38,7 @@ def compile_unit(source, cpu, obj, *, defines=()):
 
 def check_inventory(root, portable, exceptions):
     host = {"tools", "test/host"}
-    for owner in ("drivers", "executive", "hal", "microkernel", "monitor"):
+    for owner in ("drivers", "executive", "hal", "microkernel", "monitor", "tui"):
         host.update({f"{owner}/test", f"{owner}/tools"})
     units = set()
     for folder, dirs, names in os.walk(root):
@@ -69,6 +70,7 @@ def main():
                 obj.parent.mkdir(parents=True, exist_ok=True)
                 compile_unit(Path(unit), cpu, obj)
                 print(f"{cpu} {target.machine:#06x}  {unit}")
+            check_tui(target, Path(tmp) / cpu / "tui/lib")
             native = Path(tmp) / cpu / "support.obj"
             compile_unit(support(cpu), cpu, native)
             check_driver(target, Path(tmp) / cpu / "drivers/nvme/nvme.obj", native)

@@ -48,6 +48,31 @@ class CompilerBoundary(unittest.TestCase):
                     self.caller.write_text(f'#include "{include}"\n')
                     self.check(cpu)
 
+    def test_tui_compatibility_header_is_an_isolated_interface(self):
+        base = "executive/include/public/md/executive/"
+        header = self.file(base + "tui.h", "int draw(void);\n")
+        self.file(base + "display.h", "int paint(void);\n")
+        self.file("tui/include/private/field.h", "int edit(void);\n")
+        include = "#include <md/executive/tui.h>\n"
+        for cpu in CPUS.values():
+            header.write_text("int draw(void);\n")
+            self.caller = self.file("tui/lib/tui.c", include + '#include "field.h"\n')
+            self.check(cpu)
+            self.caller = self.file("executive/test/tui_second.c", include)
+            self.check(cpu)
+            for name, text in (("tui/lib/tui.c", "#include <md/executive/display.h>\n"),
+                               ("executive/lib/display/text.c", include),
+                               ("monitor/monitor.c", include),
+                               ("hal/input/keys.c", include),
+                               ("tui/test/tui_client.c", '#include "field.h"\n'),
+                               ("executive/test/tui_second.c", '#include "field.h"\n')):
+                self.caller = self.file(name, text)
+                with self.subTest(cpu=cpu.arch, source=name), self.assertRaises(ValueError):
+                    self.check(cpu)
+            header.write_text("#include <md/executive/display.h>\n")
+            with self.assertRaisesRegex(ValueError, "forbidden header"):
+                check_headers(self.root, cpu)
+
     def test_native_model_cannot_hide_a_private_dependency(self):
         # The forced model includes stdint.h before guest C is parsed.
         self.caller.write_text('#ifdef UINTPTR_MAX\n#include "../monitor/include/private/state.h"\n#endif\n')
