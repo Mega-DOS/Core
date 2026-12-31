@@ -127,6 +127,37 @@ static void retirement_boundary(void) {
     assert(strstr(reason, "KEY 00000041:00010000:00000000 polling 1"));
 }
 
+static void service_boundary(void) {
+    // Successive *injected* bank samples. The first handler can still be
+    // running when the next UART edge arrives. Its EOI ends only that
+    // service. No guest register is written by this host test.
+    enum { UART = 1u << (SERIAL_VECTOR % 32), KEY = 1u << (KEYBOARD_VECTOR % 32) };
+    static_assert(SERIAL_VECTOR / 32 == 2 && KEYBOARD_VECTOR / 32 == 2);
+    const struct { uint32_t isr, irr; unsigned pin; bool idle; } samples[] = {
+        {UART, 0, APIC_NO_PIN, false},
+        {UART, UART, APIC_NO_PIN, false},
+        {0, UART, APIC_NO_PIN, false}, // First handler returned.
+        {UART, 0, APIC_NO_PIN, false}, // Second request accepted.
+        {0, 0, APIC_NO_PIN, true},
+        // An earlier idle reading cannot stand in for the final scan.
+        {0, 0, 4, false},
+        {KEY, UART, APIC_NO_PIN, false},
+        {0, UART, APIC_NO_PIN, false},
+    };
+    uint32_t lapic[1024] = {0};
+    struct apic_stop_state state = {0};
+    for (size_t i = 0; i < sizeof samples / sizeof samples[0]; ++i) {
+        lapic[0x120 / 4] = samples[i].isr;
+        lapic[0x220 / 4] = samples[i].irr;
+        state.delivery_pin = samples[i].pin;
+        // Reuse the snapshot to catch stale service or request bits.
+        apic_pending(lapic, &state.pending);
+        assert(state.pending.isr.bits == samples[i].isr);
+        assert(state.pending.irr.bits == samples[i].irr);
+        assert(apic_quiescent(&state) == samples[i].idle);
+    }
+}
+
 static void pending_reason(void) {
     const struct apic_stop_state state = {
         .pending = {
@@ -160,6 +191,7 @@ int main(void) {
     interrupt_quiescence();
     masked_uart();
     retirement_boundary();
+    service_boundary();
     pending_reason();
     assert(wake_entry(0xa044, false) == 0x1a044); // active-low level
     assert(wake_entry(0xa044, true) == 0xa044);

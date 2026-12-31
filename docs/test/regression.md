@@ -428,6 +428,97 @@ requests may remain latched. A duplicate or incomplete observation
 fails that check even after the expected marker. The host observation
 comes too late to authorize a guest transfer.
 
+### Can GO service one last console request?
+
+**Keep service in the ordinary input wait. Once the monitor commits to
+GO, keep ordinary interrupts disabled.** On this Q35 implementation a
+pending console vector cannot be identified as the request for the
+terminating byte. Do not open a service window, issue an extra EOI or
+retry a busy scan. Keep the [one-way stop](../../hal/docs/README.md#what-go-leaves-running)
+for delivery in progress, any ISR or IRR bit or a failed check.
+
+#### Which byte raised the request?
+
+Count pin 4 edges, message writes and vector 68 deliveries **after the
+last physical EOI**, through the read of CR. The five stopped traces
+above retained the following histories. Each ended with the same 185
+bytes and only bit 4 set in IRR bank 2.
+
+| Group | Engine and firmware | Layout | Deliveries | Bytes polled after EOI |
+| --- | --- | --- | ---: | --- |
+| First | 10 reference | `moved-3-4` | 1 | `1`, CR |
+| First | 10 UTM | `moved-3-2` | 1 | `1`, CR |
+| First | 11 UTM | `moved-1-2` | 2 | `41`, CR |
+| Second | 10 reference | `moved-3-2` | 1 | `1`, CR |
+| Second | 10 UTM | `moved-3-2` | 3 | `041`, CR |
+
+The two UTM `moved-3-2` runs had byte-identical COM1 transcripts.
+The first and third rows both had six handler entries with UART
+interrupt ID `0xc4` during the command. Neither the transcript nor
+that counter identifies the pending work.
+
+For an **injected** counterexample, drive the [input loop](../../hal/board/q35/console/serial.c)
+on the host with a simulated FIFO, CPU wake and APIC. Group the four
+bytes `0`, `4`, `1` and CR into bursts. Wake the CPU on the first burst
+only. Each refill of the empty FIFO before the next poll raises another
+edge with IF clear. Splitting at any subset of the three gaps gives
+eight schedules. All gave the same reads and one counter increment.
+One burst left no request. The other seven schedules left the same
+UART bit, including three where CR raised no edge. Even interrupt ID
+`0xc1` and line status `0x60` after CR only describe the device at
+that read. The five real stops all showed an edge before CR.
+
+#### How many handlers can one wait admit?
+
+On Core `4feeb13` the [interrupt gate](../../hal/cpu/x86_64/protection.c)
+clears IF and [IRETQ restores it](https://cdrdv2-public.intel.com/835754/253668-sdm-vol-3a.pdf#page=215).
+A second interrupt can enter before the resumed `CLI`. In one QEMU 10
+serial control the CPU took vector `0x44`, a second delivery arrived
+inside the handler, and both handlers read `0xc4` and issued an EOI
+before the single CR read. Both saved the same return PC `0x102094`
+and stack pointer `0x175e20`. QEMU 11 showed ten deliveries and nine
+CPU acceptances in its serial control. Both produced exactly `!`.
+
+To distinguish acceptance from delivery, run one fresh guest per case
+on each engine with reference OVMF, standard VGA and the image above.
+Enable HMP `log int` before the trace events above, including `exec_tb`
+and both memory events. Match `Servicing hardware INT` and the saved
+CPU frame to `irq_entry`, IIR, EOI, the return PC and the actual data
+read. Use [the existing GO checks](../../test/q35/monitor/check_billy.py).
+Compare ordinary serial submission with the same command entered using
+[`type_keys`](../../tools/console/keyboard.py) and a single Return
+key-down. Start tracing after the keyboard draft. Both keyboard controls
+took vector `0x41` at the same stub, read `0xc1` and consumed scan
+code `0x1c`. The QEMU 10 bad-UART control also read `0xc1` on a
+serial interrupt. Both bad-UART controls passed the controller scan
+and then stopped at `GO UART` on the injected line-control mismatch.
+These are timing-sensitive diagnostics. Keep the five-second marker
+deadline and every failure.
+
+#### What is bounded?
+
+On the two edge routes a normal handler reads IIR once, optionally
+reads line status and line control, and writes one EOI. The direct
+monitor wait holds 480 bytes. The [checked link](../../hal/tools/x86_stack.py)
+charges up to 263 more for one interrupt including alignment and
+hardware saves. Sequential entries reuse the stack. The conservative
+kernel peak is 2,087 of 16,384 bytes. This bounds space on that link.
+The wait has no service quota or guaranteed wake time. The user slice
+timer supplies neither at GO. The [fatal exception stacks](../../hal/docs/README.md#where-the-cpu-goes-on-a-fault)
+are separate. This calculation covers the existing Stage 0 link only.
+
+Masking first would still leave the byte identity unresolved. Before
+[#54](https://github.com/Mega-DOS/Core/issues/54) or
+[#58](https://github.com/Mega-DOS/Core/issues/58) can rely on a new
+service step, it must establish which work it owns, exclude late, mixed
+and unknown work, and bound both service and overlapping stacks. After any
+service it must start the **whole** check again with IF clear, including
+route verification, masks, timer cancellation, legacy masks, delivery
+before ISR and IRR, UART shutdown and the remaining device and mapping
+checks. The [APIC test](../../hal/test/board/q35/test_apic.c) injects
+another request during service and a new delivery after an idle sample.
+An earlier idle result cannot authorize transfer.
+
 ## Change the NVMe register placement
 
 Run `make test-windows` for synthetic [BAR masks](../../hal/test/board/q35/test_bar.c),
