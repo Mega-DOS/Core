@@ -165,6 +165,37 @@ def raw_layout(status):
     return image, pages, lo
 
 
+def go_marker(port, marker):
+    """One exact payload or a terminal failure, within Console.take's five seconds."""
+    deadline = time.monotonic() + 5
+    while len(port.buffer) < len(marker) and marker.startswith(port.buffer):
+        port._read_more(deadline)
+    actual = bytes(port.buffer[:len(marker)])
+    if actual == marker:
+        del port.buffer[:len(marker)]
+        return actual
+
+    # The verdict is final at the first mismatch. Raising immediately on
+    # CR would tear down QEMU while the UART is still printing the reason.
+    # The same Console read records each byte once, including any read-ahead.
+    at = next(i for i, byte in enumerate(actual) if byte != marker[i])
+    error = f"Wrong COM1 output {actual!r}, byte {at} {actual[at:at+1]!r}"
+    prefix = b"\r\nSTOP  "
+    limit = len(prefix) + 255 + 2  # HAL reason[256] excludes the NUL on the wire.
+    while prefix.startswith(port.buffer) or port.buffer.startswith(prefix):
+        end = port.buffer.find(b"\r\n", len(prefix), limit)
+        if end >= 0:
+            raise RuntimeError(f"{error}, stop {bytes(port.buffer[:end+2])!r}")
+        if len(port.buffer) >= limit:
+            break
+        try:
+            port._read_more(deadline)
+        except (RuntimeError, OSError) as cause:
+            # EOF, timeout or a broken pipe cannot supersede the wrong byte.
+            raise RuntimeError(f"{error}, incomplete {bytes(port.buffer[:limit])!r}") from cause
+    raise RuntimeError(f"{error}, incomplete or unexpected {bytes(port.buffer[:limit])!r}")
+
+
 def surrender(port, fixture, entry, code, marker, video_bytes=None, *, send_go=None):
     image, pages, lo = fixture
     rights = inspect(port, image, pages, lo, video_bytes)
@@ -173,8 +204,7 @@ def surrender(port, fixture, entry, code, marker, video_bytes=None, *, send_go=N
     send = send_go or port.operator
     require(send(f"go {entry:x}") is None, "Host waited for a prompt")
     # Never search for a substring or count a prompt, reset or hang as a pass.
-    actual = port.take(len(marker))
-    require(actual == marker, f"Wrong COM1 output {actual!r}")
+    actual = go_marker(port, marker)
     # COM1 can arrive just before HLT retires. Give the guest a bounded
     # chance to finish without asking the monitor to do anything else.
     deadline = time.monotonic() + 3

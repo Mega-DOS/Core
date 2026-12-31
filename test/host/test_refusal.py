@@ -7,13 +7,16 @@ Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """
 
 from contextlib import contextmanager, redirect_stdout
-from io import StringIO
+from io import BytesIO, StringIO
 import select
+import socket
 import subprocess
 import sys
 import unittest
+from unittest.mock import patch
 
 from test.q35.execution import check_process
+from test.q35.monitor import check_billy
 from test.q35.startup import check_board
 from test.q35.startup.refusal import check_refusal
 from test.q35.storage import check_dma
@@ -107,6 +110,102 @@ class Refusal(unittest.TestCase):
             check_refusal(port, REASON, timeout=3)
             with self.assertRaisesRegex(RuntimeError, "single terminal read"):
                 check_refusal(port, REASON, timeout=3)
+
+
+# The complete terminal format fits the HAL's 256-byte reason buffer.
+# Split it at the same boundary as the incomplete moved-1-2 observation.
+PENDING = (b"\r\nSTOP  GO pending interrupt delivery none ISR none IRR 04:2:00000010:44:UART"
+           b" timer 00010050:00000000:00000000 UART 00000044:00010000:00000000"
+           b" KEY 00000000:00000000:00000000 polling 1\r\n")
+
+
+class GoMarker(unittest.TestCase):
+    def test_surrender_never_retries_or_resumes_after_cr(self):
+        reader, peer = socket.socketpair()
+        with reader, peer, patch.object(check_billy, "inspect"), \
+                patch.object(check_billy, "ram", return_value=b"x"):
+            port = Console.__new__(Console)
+            port.reader, port.buffer, port.com1_log = reader, bytearray(), BytesIO()
+            sent = []
+
+            def send(line):
+                sent.append(line)
+                peer.sendall(PENDING)
+                peer.shutdown(socket.SHUT_WR)
+
+            with self.assertRaisesRegex(RuntimeError, "Wrong COM1 output.*polling 1"):
+                check_billy.surrender(port, (0, 1, 0), 65, b"x", b"!", send_go=send)
+            self.assertEqual(sent, ["go 41"])
+            self.assertEqual(port.com1_log.getvalue(), PENDING)
+
+    def replay(self, chunks, marker=b"!", failure=None):
+        # Model arbitrary pipe boundaries. The real Console records bytes
+        # once on arrival, independently of the marker verdict.
+        stream = iter(chunks)
+        port = Console.__new__(Console)
+        port.buffer, port.com1_log = bytearray(), BytesIO()
+        deadlines = []
+
+        def receive(deadline):
+            deadlines.append(deadline)
+            chunk = next(stream, None)
+            if chunk is None:
+                if failure is None:
+                    self.fail("unexpected read past supplied output")
+                raise failure
+            port._capture_com1(chunk)
+            port.buffer.extend(chunk)
+
+        port._read_more = receive
+        with self.assertRaisesRegex(RuntimeError, "Wrong COM1 output") as error:
+            check_billy.go_marker(port, marker)
+        self.assertEqual(len(set(deadlines)), 1, "each fragment must share the marker deadline")
+        return str(error.exception), port.com1_log.getvalue()
+
+    def test_complete_stop_is_still_a_failed_marker(self):
+        for marker in (b"!", b"BILLY", b"SILLY"):
+            for split in range(1, len(PENDING)):
+                with self.subTest(marker=marker, split=split):
+                    reason, raw = self.replay([PENDING[:split], PENDING[split:]], marker)
+                    self.assertIn(r"byte 0 b'\r'", reason)
+                    self.assertIn(repr(PENDING), reason)
+                    self.assertEqual(raw, PENDING)
+        reason, raw = self.replay([bytes([byte]) for byte in PENDING])
+        self.assertIn(repr(PENDING), reason)
+        self.assertEqual(raw, PENDING)
+
+    def test_closed_or_timed_out_stop_stays_partial(self):
+        partial = PENDING[:PENDING.index(b"IRR 04:2:000") + len(b"IRR 04:2:000")]
+        for failure in (RuntimeError("timed out"), OSError("closed")):
+            reason, raw = self.replay([partial], failure=failure)
+            self.assertIn(r"Wrong COM1 output b'\r'", reason)
+            self.assertIn("incomplete", reason)
+            self.assertIn(repr(partial), reason)
+            self.assertNotIn("44:UART", reason)
+            self.assertEqual(raw, partial)
+
+    def test_no_resynchronization_or_extra_deadline(self):
+        for wrong in (b"?", b"*!", b"\r\n*!", b"\r\nSTOP  short\r\n!"):
+            reason, raw = self.replay([wrong, b"!"])
+            self.assertEqual(raw, wrong)
+        reason, raw = self.replay([b"BI!", b"BILLY"], b"BILLY")
+        self.assertIn("byte 2 b'!'", reason)
+        self.assertEqual(raw, b"BI!")
+        too_long = b"\r\nSTOP  " + b"x" * 256
+        reason, raw = self.replay([too_long + b"\r\n", b"!"])
+        self.assertIn("incomplete", reason)
+        self.assertLess(len(reason), 512)
+
+    def test_original_pipe_retains_stop_and_leaves_trailing_bytes_for_checks(self):
+        with child(PENDING) as port:
+            port.com1_log = BytesIO()
+            with self.assertRaisesRegex(RuntimeError, "polling 1"):
+                check_billy.go_marker(port, b"!")
+            self.assertEqual(port.com1_log.getvalue(), PENDING)
+        for marker in (b"!", b"BILLY", b"SILLY"):
+            with child(marker + b"more") as port:
+                self.assertEqual(check_billy.go_marker(port, marker), marker)
+                self.assertEqual(port.take(4), b"more")
 
 
 if __name__ == "__main__":

@@ -242,12 +242,129 @@ During a driver stop the host [walks the context table](../../test/q35/storage/c
 and requires exactly one present requester. The default slot has no
 grant after the move. Check the `PCI` lines after BREAK, native reads and
 `go`. An extra NVMe function or a PCIe bridge must reset before the prompt.
-If `go` refuses a pending local interrupt, retain the complete `STOP` line:
-it names an in-flight I/O APIC delivery pin, the nonzero
-[ISR and IRR](../../hal/docs/GLOSSARY.md) groups,
-first bank and vector, known source, cancelled timer state and masked console
-routes. Pair that observation with `make test-apic`, whose injected snapshots
-distinguish the diagnostic path from an event seen on Q35.
+
+### Capture a raw GO refusal
+
+The [GO observer](../../test/q35/monitor/check_billy.py) requires the
+exact next bytes on COM1. The standalone and moved checks expect `!`.
+The two [hand-entered examples](../../monitor/docs/billy.md#reproduce-the-evidence)
+expect `BILLY` or `SILLY`. A wrong byte fails the attempt immediately.
+When those bytes begin a possible `\r\nSTOP  `, the observer keeps reading
+the same stream through the first final CR LF, using the remainder of
+the original five seconds. It saves at most 255 reason bytes in a complete
+diagnostic. EOF, timeout, an invalid prefix or an oversized reason leaves
+a failed attempt with the observed prefix. There is no search for a later
+marker or second command. Successful payloads still need the halted CPU,
+expected register and mapping state, quiet devices and no trailing bytes.
+
+Keep the **first** scenario's `result.json`, `com1.bin`, `launch.json`,
+`qmp.jsonl` and any trace with the enclosing report and console log.
+Record the scenario and PCI options, engine, firmware pair, EFI and disk
+hashes. A complete stop from another run cannot supply missing digits.
+The [native ABI test](../../test/q35/execution/check_abi.py) expects its
+own reply and reset and already collects the entire terminal stream.
+
+Read the [HAL decision](../../hal/board/q35/interrupt/apic.c) in order.
+The CPU masks ordinary interrupts. The board verifies the console routes,
+masks all I/O APIC pins, cancels the timer and masks the other local inputs.
+Then it checks in-flight delivery before sampling the timer, routes and
+local APIC banks. A busy snapshot takes the terminal stop before the UART
+disable and scratch jump. It gives no authority to clear a vector or retry.
+
+| Field | Interpretation |
+| --- | --- |
+| `delivery` | First pin still delivering, in hex, or `none` at the scan. A pin number is distinct from a CPU vector. |
+| `ISR`, `IRR` | In service and awaiting service respectively. Each reports `none` or the nonempty bank mask, first bank, full 32-bit word, first vector and source label. |
+| `timer` | LVT, initial count and current count. `00010050:00000000:00000000` means vector `0x50` masked with both counts zero. |
+| `UART`, `KEY` | Expected route, observed low word and observed destination. Bit 16 masks a route. An unused route can report three zeros. |
+| `polling` | Whether the console recorded polling mode. An edge route stays enabled while polling until shutdown masks it. |
+
+In the [complete native-abi observation](https://github.com/Mega-DOS/Core/issues/64#issuecomment-8237304259),
+delivery and ISR were clear. IRR `04:2:00000010:44:UART` means bank 2,
+bit 4, vector `0x44`. The UART route was masked and polling was active.
+That snapshot cannot date the edge. The separate `moved-1-2` capture
+ended at `IRR 04:2:000`. Its vector is unknown.
+
+Run `python3 -B -m unittest test.host.test_refusal.GoMarker` for split
+diagnostics, deadlines, truncation and exact markers. Run `make test-apic`
+for [injected delivery, IRR, ISR and idle states](../../hal/test/board/q35/test_apic.c).
+Neither test delivers a live interrupt.
+
+### Trace the decision on Q35
+
+Use the [pinned engines and both OVMF pairs](../tools/qemu.md#full-comparison).
+For each combination, run [`check_go`](../../test/q35/monitor/check_billy.py)
+on a fresh serial guest, then [`check_moved`](../../test/q35/storage/check_variants.py)
+on its four layouts. Keep BREAK, driver teardown and all four reads.
+Give each guest a private evidence directory. Use `-D` with a fresh file
+for standalone GO and reuse the existing trace file for a moved layout.
+Just before forwarding the single `go` line to `port.operator`, enable
+these QEMU events through the same QMP connection in the diagnostic run.
+
+```python
+for event in (
+    "ioapic_set_irq", "ioapic_mem_read", "ioapic_mem_write",
+    "ioapic_eoi_broadcast", "apic_deliver_irq", "apic_local_deliver",
+    "apic_register_read", "apic_register_write", "serial_read",
+):
+    port.execute("trace-event-set-state", name=event, enable=True)
+```
+
+Locate pin 4 assertions and deliveries of vector 68 (decimal). Compare
+them with writes to local APIC register `0x0b` (EOI), the UART data read
+of CR, the mask of I/O APIC register `0x18` and the final scans. EOI
+carries no vector number. The [input loop](../../hal/board/q35/console/serial.c)
+can poll data before the next interrupt handler runs. Masking an edge
+route cannot recall an accepted interrupt.
+
+On Core `de52aab` with this observer, two rounds passed all 40 attempts.
+All had an EOI between the last UART delivery and CR. The route was then
+masked, the timer cancelled, all 24 delivery checks clear and all ISR
+and IRR words zero. Eight runs showed two deliveries with a read of
+`o` between them and no intervening EOI. Twelve additional standalone
+runs with `exec_tb` tracing also passed. Seven showed the same sequence
+without an intervening console IRQ entry. Counting deliveries alone
+cannot establish retirement. Tracing affects timing and these controls
+cannot establish the order on a previous stop.
+
+A separate [#64](https://github.com/Mega-DOS/Core/issues/64) run added
+`memory_region_ops_read` and `memory_region_ops_write` to the nine events
+above. Ten standalone launches per engine and pair gave **39 passes and
+one terminal refusal**. In the third QEMU 11.2.0 reference OVMF launch
+the guest read the last digit of `go 38f041` after its last EOI. Pin 4
+then rose and QEMU delivered edge vector `0x44`. The guest polled CR
+from `0x3f8` without another EOI. It verified the live route (`0x44`),
+masked it (`0x10000`) and cancelled the timer.
+
+All pins had finished delivering and ISR was empty. The local APIC read
+at `0xfee00220` returned `0x10`. The first COM1 byte was CR and the full
+185-byte stop reported the pending UART vector and polling mode. There
+was no UART disable or `!`. In the other 39 launches, EOI followed the
+last delivery before CR, the banks were clear and UART disable preceded
+`!`. This identifies a final input edge outstanding at shutdown in this
+attempt. It does not date the earlier stops or establish a safe way to
+retire the vector.
+
+The first ordinary six-suite comparison failed on `moved-1-2` with
+QEMU 11.2.0 and reference OVMF and on `moved-3-4` with QEMU 10.0.12 and
+UTM OVMF. In both cases BREAK, driver teardown and the four reads had
+passed. The observer retained CR as the first mismatch and the full
+stop, including IRR vector `0x44` and a masked keyboard route
+(`00000041:00010000:00000000`). The normal device traces lack the APIC
+events needed to time those deliveries. Both failures are separate from
+the earlier truncated observation with UTM firmware.
+
+A fresh comparison passed all six suites with matching input identities.
+Keep the first comparison failed. The two comparisons took 633 and 662
+seconds respectively, excluding host preparation. The 40 layout checks,
+12 CPU traces and 40 memory traces took 252, 21 and 69 seconds of guest
+test time. All Q35 runs used the pinned firmware and machine, one Nehalem
+CPU, TCG, 128 MiB and the same EFI and starting disk for these cases.
+
+| Input | SHA-256 |
+| --- | --- |
+| Monitor EFI | `68dc14b4c2bbb57c25ef02d6812153c5214bf49ea66dbee3c558268fa325cd58` |
+| Starting disk | `fe5943a68b38baddbf254ef46d61cf670e203da30abbd8679a5260e68ee7fd8f` |
 
 ## Change the NVMe register placement
 

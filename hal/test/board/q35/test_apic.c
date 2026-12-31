@@ -55,6 +55,32 @@ static void interrupt_quiescence(void) {
     assert(!apic_quiescent(&state));
 }
 
+static void masked_uart(void) {
+    // Inject successive decision snapshots, not hardware events. With IF
+    // clear the route can already be masked while a vector awaits service.
+    uint32_t lapic[1024] = {0};
+    struct apic_stop_state state = {
+        .delivery_pin = 4, .polling = true, .timer_lvt = MASKED | TIMER_VECTOR,
+        .routes = {[UART_INPUT] = {.expected = SERIAL_VECTOR, .observed = MASKED}},
+    };
+    assert(!apic_pending(lapic, &state.pending) && !apic_quiescent(&state));
+    state.delivery_pin = APIC_NO_PIN;
+    lapic[0x220 / 4] = 1u << 4;
+    assert(apic_pending(lapic, &state.pending) && !apic_quiescent(&state));
+    char reason[256];
+    assert(apic_stop_reason(reason, sizeof reason, &state));
+    assert(!strcmp(reason,
+        "GO pending interrupt delivery none ISR none IRR 04:2:00000010:44:UART"
+        " timer 00010050:00000000:00000000 UART 00000044:00010000:00000000"
+        " KEY 00000000:00000000:00000000 polling 1"));
+    // Neither a vector in service nor an outstanding delivery is idle.
+    lapic[0x220 / 4] = 0;
+    lapic[0x120 / 4] = 1u << 4;
+    assert(apic_pending(lapic, &state.pending) && !apic_quiescent(&state));
+    lapic[0x120 / 4] = 0;
+    assert(!apic_pending(lapic, &state.pending) && apic_quiescent(&state));
+}
+
 static void pending_reason(void) {
     const struct apic_stop_state state = {
         .pending = {
@@ -86,6 +112,7 @@ static void pending_reason(void) {
 int main(void) {
     pending_interrupts();
     interrupt_quiescence();
+    masked_uart();
     pending_reason();
     assert(wake_entry(0xa044, false) == 0x1a044); // active-low level
     assert(wake_entry(0xa044, true) == 0xa044);
