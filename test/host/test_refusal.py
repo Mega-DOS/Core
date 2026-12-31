@@ -12,12 +12,13 @@ import select
 import socket
 import subprocess
 import sys
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 from test.q35.execution import check_process
 from test.q35.monitor import check_billy
-from test.q35.startup import check_board
+from test.q35.startup import check_apic, check_board
 from test.q35.startup.refusal import check_refusal
 from test.q35.storage import check_dma
 from tools.qemu.q35 import BANNER, Console, running_process
@@ -110,6 +111,152 @@ class Refusal(unittest.TestCase):
             check_refusal(port, REASON, timeout=3)
             with self.assertRaisesRegex(RuntimeError, "single terminal read"):
                 check_refusal(port, REASON, timeout=3)
+
+
+class GoInterrupts(unittest.TestCase):
+    # Q35 writes a mask-only low word to every redirection entry. The
+    # legacy PIC can still latch inputs behind its two all-masked bytes.
+    PINS = ("ioapic0: ver=0x20 id=0x00 sel=0x19\n"
+            + "".join(f"  pin {i}  0x0000000000010000 masked\n" for i in range(24))
+            + "  IRR      (none)\n  Remote IRR (none)\n"
+            "pic0: irr=13 imr=ff isr=00 hprio=0\npic1: irr=04 imr=ff isr=00 hprio=0\n")
+    LOCAL = ("".join(f"{name}\t 0x00010000 masked\n"
+                     for name in ("LVT0", "LVT1", "LVTPC", "LVTERR", "LVTTHMR"))
+             + "LVTT\t 0x00010050 masked\n"
+             "Timer\t DCR=0x3 (divide by 16) initial_count = 0 current_count = 0\n"
+             "ISR\t (none)\nIRR\t (none)\n")
+
+    def check(self, pins, local):
+        # One observation of each controller. Never poll for a later clear sample.
+        reports = {"info pic": pins, "info lapic": local}
+        with redirect_stdout(StringIO()):
+            check_apic.check_handoff(SimpleNamespace(hmp=reports.pop))
+        self.assertFalse(reports)
+
+    def test_closed_routes_and_clear_banks(self):
+        self.check(self.PINS, self.LOCAL)
+        self.check(self.PINS.replace("imr=ff isr=00", "imr=0xff isr=0x00"), self.LOCAL)
+
+    def test_complete_auxiliary_rows(self):
+        heading = "dumping local APIC state for CPU 0"
+        spiv = "SPIV 0x000001ff APIC enabled, focus=off, spurious vec 255"
+        esr = "ESR\t 0x00000000"
+        priority = "APR 0x00 TPR 0x00 DFR 0x0f LDR 0x00 PPR 0x00"
+        for icr, dest in (("ICR 0x000c4687 physical edge assert all", "ICR2 0x00000000"),
+                          ("ICR 0x00000000 physical edge de-assert no-shorthand",
+                           "ICR2 0x00000000 cpu 0 (APIC ID)")):
+            rows = (heading, spiv, icr, dest, esr, priority)
+            report = "\r\n".join((*rows, self.LOCAL))
+            self.check(self.PINS, report)
+            for row in rows:
+                for bad in (row + "ISR\t 68", row + "\n" + row, row + " extra"):
+                    with self.subTest(row=bad), self.assertRaises(RuntimeError):
+                        self.check(self.PINS, report.replace(row, bad))
+            with self.assertRaises(RuntimeError):
+                self.check(self.PINS, report.replace("CPU 0", "CPU 1"))
+
+    def test_recorded_hmp_rows(self):
+        # The two engines show byte fields differently. The stopped timer
+        # keeps the divide setting that preceded GO, including firmware's.
+        pins = self.PINS.replace("sel=0x19", "sel=0x19 (redir[4])").replace(
+            " masked", " dest=0 vec=0   active-hi edge  masked fixed  physical")
+        pins = pins.replace("hprio=0", "hprio=0 irq_base=00 rr_sel=0 elcr=00 fnm=0")
+        local = self.LOCAL.replace("0x00010000 masked",
+                                   "0x00010000 active-hi edge  masked  Fixed  (vec 0)")
+        local = local.replace("0x00010050 masked",
+                              "0x00010050 active-hi edge  masked  one-shot  Fixed  (vec 80)")
+        for prefix in ("", "0x"):
+            pic = pins
+            for field in ("irr", "imr", "isr", "irq_base", "elcr"):
+                pic = pic.replace(field + "=", field + "=" + prefix)
+            for divider in ("0xb (divide by 1)", "0x0 (divide by 2)", "0x3 (divide by 16)"):
+                lapic = local.replace("0x3 (divide by 16)", divider)
+                with self.subTest(prefix=prefix, divider=divider):
+                    self.check(pic.replace("\n", "\r\n"), lapic.replace("\n", "\r\n"))
+
+    def test_pin_and_legacy_fields_must_have_one_complete_row(self):
+        pin = "pin 4  0x0000000000010000 masked"
+        for bad in (self.PINS.replace(pin, pin.replace("  0x", "\n 0x")),
+                    self.PINS.replace(pin, pin + "  " + pin),
+                    self.PINS.replace(pin, pin + "  pin 4  0x0000000000000044"),
+                    self.PINS.replace(pin, pin + "  pin 5"),
+                    self.PINS.replace(pin, pin.replace(" masked", "")),
+                    self.PINS.replace("isr=00 hprio=0", "isr=00 hprio=0\n  isr=10", 1),
+                    self.PINS + " isr=00\n", self.PINS + " imr=ff\n",
+                    self.PINS.replace("imr=ff isr=00", "imr=ff\n isr=00", 1),
+                    self.PINS.replace("id=0x00", "id=0x01 id=0x00")):
+            with self.subTest(pic=bad), self.assertRaises(RuntimeError):
+                self.check(bad, self.LOCAL)
+
+    def test_lvt_and_timer_fields_must_have_one_complete_row(self):
+        lvt = "LVT1\t 0x00010000 masked"
+        for bad in (self.LOCAL.replace(lvt, lvt.replace("\t ", "\t\n ")),
+                    self.LOCAL.replace(lvt, lvt + " " + lvt),
+                    self.LOCAL.replace(lvt, lvt + " LVT1 0x00000041 enabled"),
+                    self.LOCAL.replace(lvt, lvt + " LVT0"),
+                    self.LOCAL.replace(lvt, lvt.replace(" masked", "")),
+                    self.LOCAL.replace("Timer\t ", "Timer\t\r\n "),
+                    self.LOCAL.replace("current_count = 0", "current_count = 0\n current_count = 1"),
+                    self.LOCAL + " current_count = 0\n", self.LOCAL + " initial_count = 0\n",
+                    self.LOCAL + " DCR=0x3\n", self.LOCAL + "SPIV 0x000001ff ISR 68\n",
+                    self.LOCAL + "IRRextra 68\n", self.LOCAL + "Timer2\n",
+                    self.LOCAL.replace(lvt, lvt + "\n  0x00000041 enabled"),
+                    self.LOCAL.replace("ISR\t (none)", "ISR\t\n (none)"),
+                    self.LOCAL.replace("divide by 16", "divide by 1")):
+            with self.subTest(lapic=bad), self.assertRaises(RuntimeError):
+                self.check(self.PINS, bad)
+
+    def test_exact_marker_does_not_override_a_late_request(self):
+        reader, peer = socket.socketpair()
+        with reader, peer, patch.object(check_billy, "inspect"), \
+                patch.object(check_billy, "ram", return_value=b"x"):
+            reports = {
+                "info registers": "HLT=1 RDI=41 RIP=42 RFL=2 RSP=1000",
+                "info pic": self.PINS,
+                "info lapic": self.LOCAL.replace("IRR\t (none)", "IRR\t 68"),
+            }
+            port = Console.__new__(Console)
+            port.reader, port.buffer, port.com1_log = reader, bytearray(), BytesIO()
+            port.hmp = reports.pop
+            port.uart_in = {1: 0, 2: 0xc1, 3: 3, 5: 0x60}.__getitem__
+
+            def send(line):
+                self.assertEqual(line, "go 41")
+                peer.sendall(b"!")
+
+            with self.assertRaisesRegex(RuntimeError, "in-service or pending"):
+                check_billy.surrender(port, (0, 1, 0), 65, b"x", b"!", send_go=send)
+            self.assertEqual(port.com1_log.getvalue(), b"!")
+            self.assertFalse(reports)
+
+    def test_missing_or_busy_pin_is_not_idle(self):
+        for bad in (self.PINS.replace("  pin 23  0x0000000000010000 masked\n", ""),
+                    self.PINS.replace("pin 4  0x0000000000010000", "pin 4  0x0000000000011000"),
+                    self.PINS.replace("pin 4  0x0000000000010000", "pin 4  0x0000000000014000"),
+                    self.PINS.replace("pin 4  0x0000000000010000", "pin 4  0x0000000000000044"),
+                    self.PINS.replace("IRR      (none)", "IRR      4"),
+                    self.PINS.replace("Remote IRR (none)", "Remote IRR 4"),
+                    self.PINS.replace("Remote IRR (none)", ""),
+                    self.PINS + "  pin 24 unknown\n",
+                    self.PINS.replace("isr=00", "isr=10 isr=00"),
+                    self.PINS.replace("isr=00", "isr=10")):
+            with self.subTest(pic=bad), self.assertRaises(RuntimeError):
+                self.check(bad, self.LOCAL)
+
+    def test_one_unambiguous_local_snapshot(self):
+        for bad in (self.LOCAL.replace("IRR\t (none)", "IRR\t 68"),
+                    self.LOCAL.replace("ISR\t (none)", "ISR\t 68"),
+                    self.LOCAL.replace("IRR\t (none)", ""),
+                    self.LOCAL + "IRR\n",
+                    self.LOCAL + "IRR\t 68 80\n", "ISR\t 65\n" + self.LOCAL,
+                    self.LOCAL.replace("current_count = 0", "current_count = 1"),
+                    self.LOCAL.replace("current_count = 0", "current_count = 0 current_count = 1"),
+                    self.LOCAL + "Timer DCR=0x3 (divide by 16) initial_count = 1 current_count = 0\n",
+                    "LVT0\t 0x00000044 enabled\n" + self.LOCAL,
+                    self.LOCAL + "  LVT1\t 0x00000041 enabled\n",
+                    self.LOCAL.replace("0x00010050", "0x00011050")):
+            with self.subTest(lapic=bad), self.assertRaises(RuntimeError):
+                self.check(self.PINS, bad)
 
 
 # The complete terminal format fits the HAL's 256-byte reason buffer.

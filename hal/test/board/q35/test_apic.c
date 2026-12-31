@@ -81,6 +81,52 @@ static void masked_uart(void) {
     assert(!apic_pending(lapic, &state.pending) && apic_quiescent(&state));
 }
 
+static void retirement_boundary(void) {
+    // A masked edge route and polling say nothing about which byte raised
+    // the request. Sample the real decision again after a late arrival.
+    uint32_t lapic[1024] = {0};
+    struct apic_stop_state state = {
+        .delivery_pin = APIC_NO_PIN, .polling = true, .timer_lvt = MASKED | TIMER_VECTOR,
+        .routes = {
+            [UART_INPUT] = {.expected = SERIAL_VECTOR, .observed = MASKED},
+            [KEY_INPUT] = {.expected = KEYBOARD_VECTOR, .observed = MASKED},
+        },
+    };
+    assert(wake_entry(SERIAL_VECTOR, false) == SERIAL_VECTOR);
+    assert(!apic_pending(lapic, &state.pending) && apic_quiescent(&state));
+    for (unsigned pin = 0; pin < 24; ++pin) {
+        state.delivery_pin = pin;
+        assert(!apic_quiescent(&state));
+    }
+    state.delivery_pin = APIC_NO_PIN;
+
+    // Repeated assertion of the same bit has no count or timestamp.
+    // A second vector may be in the same word or outside the first bank
+    // printed in the stop reason. No mixture permits a handoff.
+    const unsigned uart = 0x220 / 4;
+    lapic[uart] = 1u << 4;
+    for (unsigned vector = 0; vector < 256; ++vector) {
+        unsigned bank = vector / 32;
+        uint32_t bit = 1u << (vector % 32);
+        unsigned irr = (0x200 + 16 * bank) / 4, isr = (0x100 + 16 * bank) / 4;
+        lapic[irr] |= bit;
+        assert(apic_pending(lapic, &state.pending) && !apic_quiescent(&state));
+        assert(state.pending.irr.banks == ((1u << 2) | (1u << bank)));
+        if (bank == 2) assert(state.pending.irr.bits == ((1u << 4) | bit));
+        lapic[irr] = 0;
+        lapic[uart] = 1u << 4;
+        lapic[isr] = bit;
+        assert(apic_pending(lapic, &state.pending) && !apic_quiescent(&state));
+        assert(state.pending.isr.vector == vector && state.pending.irr.vector == SERIAL_VECTOR);
+        lapic[isr] = 0;
+    }
+    assert(apic_pending(lapic, &state.pending) && !apic_quiescent(&state));
+    char reason[256];
+    assert(apic_stop_reason(reason, sizeof reason, &state));
+    assert(strstr(reason, "delivery none ISR none IRR 04:2:00000010:44:UART"));
+    assert(strstr(reason, "KEY 00000041:00010000:00000000 polling 1"));
+}
+
 static void pending_reason(void) {
     const struct apic_stop_state state = {
         .pending = {
@@ -113,6 +159,7 @@ int main(void) {
     pending_interrupts();
     interrupt_quiescence();
     masked_uart();
+    retirement_boundary();
     pending_reason();
     assert(wake_entry(0xa044, false) == 0x1a044); // active-low level
     assert(wake_entry(0xa044, true) == 0xa044);

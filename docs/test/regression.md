@@ -366,6 +366,68 @@ CPU, TCG, 128 MiB and the same EFI and starting disk for these cases.
 | Monitor EFI | `68dc14b4c2bbb57c25ef02d6812153c5214bf49ea66dbee3c558268fa325cd58` |
 | Starting disk | `fe5943a68b38baddbf254ef46d61cf670e203da30abbd8679a5260e68ee7fd8f` |
 
+### When the final input can retire
+
+The normal [console handler](../../hal/board/q35/console/serial.c) can
+acknowledge an interrupt the CPU has accepted during the input wait.
+**There is no established way to retire a still-pending vector at GO.**
+The [Intel SDM, Vol. 3A, §§12.8.4–5](https://cdrdv2-public.intel.com/835754/253668-sdm-vol-3a.pdf#page=423)
+describes the transition from IRR to ISR. An EOI completes in-service
+work. It cannot acknowledge an IRR bit.
+The [idle wait](../../hal/include/private/cpu/x86_64/cpu.h) enables
+interrupts and halts. It neither selects a source nor bounds the wait
+after shutdown masks the sources and cancels the timer.
+
+The [stop record](../../hal/include/private/q35/apic.h) has no byte
+identity, edge count or arrival time. Received data and line status
+share the UART route. A final CR and another UART event can leave the
+same bit set. Even polling mode, an empty ISR and a masked route cannot
+distinguish those histories. Never infer a safe handoff from the vector
+label. A future change would need to prove the origin and exclude late
+and mixed requests, bound service and stack use, then repeat the whole
+quiescence check with interrupts masked. The present decision stays
+terminal whenever delivery, ISR or IRR is busy.
+
+After masking, [`refuse_pending`](../../hal/board/q35/interrupt/apic.c)
+checks at most 24 delivery words on this machine, three timer registers,
+two words per bound console route and eight banks each of ISR and IRR.
+All 60 traces below showed one such scan, 45 reads for serial alone or
+47 with keyboard. Only the clear path disabled the UART, read back zero
+and cleared the receive FIFO before the [bounded transmitter wait](../../hal/include/private/q35/uart_io.h).
+These counts bound operations on the pinned model. Device latency can vary.
+
+On Core `a323499`, repeat standalone GO and the four moved layouts with
+both memory events and `exec_tb` enabled together. Use the same EFI and
+disk digests above.
+Locate `irq_entry` in that link's map (`0x106cf5` here). It serves both
+console inputs. Compare the last digit, pin 4 rise, message write
+(`0x44` to `0xfee00000`), delivery, handler entry, UART interrupt ID,
+EOI at `0xfee000b0`, CR and route mask in trace order.
+
+| Group | Guest test time | Passes | Terminal stops |
+| --- | ---: | ---: | --- |
+| Two rounds | 255 s | 37 | QEMU 10 reference `moved-3-4`, QEMU 10 UTM `moved-3-2`, QEMU 11 UTM `moved-1-2` |
+| One fresh round | 129 s | 18 | QEMU 10 `moved-3-2` on both pairs |
+
+All five stops followed BREAK, teardown and the four reads. Between
+the last digit and CR each showed the edge and no handler or EOI.
+All five retained the full 185-byte refusal, including IRR bank 2
+word `0x10`. Of 55 successes, 54 showed one handler entry after the
+last delivery and one EOI before CR. One showed two handler entries
+around the final delivery. Its exact pairing remains unknown. Tracing
+affects timing. Each stop remains failed even if another launch passes.
+
+Run `make test-apic` and `python3 -B -m unittest test.host.test_refusal`.
+The [host samples](../../hal/test/board/q35/test_apic.c) combine the UART
+request with every ISR and IRR position, including reserved positions as
+malformed input. After GO the [QMP check](../../test/q35/startup/check_apic.py)
+requires all 24 mask-only pin entries, empty I/O and remote request
+rows, masked legacy PICs with no service in progress, all six local
+masks, a stopped timer and empty local ISR and IRR. Masked legacy
+requests may remain latched. A duplicate or incomplete observation
+fails that check even after the expected marker. The host observation
+comes too late to authorize a guest transfer.
+
 ## Change the NVMe register placement
 
 Run `make test-windows` for synthetic [BAR masks](../../hal/test/board/q35/test_bar.c),

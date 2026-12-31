@@ -152,8 +152,68 @@ def _firmware_routes(table, lapic, ioapic, keyboard, pins):
     return io_id, expected, lint, (4 << 8) | _signal(flags)
 
 
-def _pic(port):
+def _handoff_rows(report, expected, *, optional=None):
+    # Match each physical row before consuming its key. A prefix can hide
+    # a second value, and \s in a multiline match can borrow the next row.
+    remaining = {**(optional or {}), **expected}
+    for line in report.splitlines():
+        row = " ".join(line.split())
+        if not row:
+            continue
+        key, _, value = row.partition(" ")
+        if key in ("pin", "Remote"):
+            part, _, value = value.partition(" ")
+            key += " " + part
+        require(key in remaining and re.fullmatch(remaining[key], value),
+                f"Unexpected, duplicate or busy interrupt row after GO: {line!r}")
+        del remaining[key]
+    missing = remaining.keys() & expected.keys()
+    require(not missing, f"Missing interrupt rows after GO: {sorted(missing)}")
+
+
+def _handoff_pic(report):
+    # The pinned Q35 has 24 inputs and destination zero. Mask alone would
+    # allow delivery status or remote IRR to remain set in a route.
+    pin = r"0x0000000000010000 (?:masked|dest=0 vec=0 active-hi edge masked fixed physical)"
+    # Masked legacy requests can latch. Check the two masks and service
+    # bytes even when QEMU 11 prints each byte with a hexadecimal prefix.
+    legacy = (r"irr=(?:0x)?[0-9a-f]{2} imr=(?:0x)?ff isr=(?:0x)?00 hprio=[0-7]"
+              r"(?: irq_base=(?:0x)?[0-9a-f]{2} rr_sel=[01] elcr=(?:0x)?[0-9a-f]{2} fnm=[01])?")
+    _handoff_rows(report, {
+        "ioapic0:": r"ver=0x20 id=0x[0-9a-f]{2} sel=0x[0-9a-f]{2}(?: \(redir\[[0-9]+\]\))?",
+        **{f"pin {i}": pin for i in range(24)},
+        "IRR": r"\(none\)", "Remote IRR": r"\(none\)",
+        "pic0:": legacy, "pic1:": legacy,
+    })
+
+
+def _handoff_lapic(report):
+    # The stopped timer retains vector 0x50. Its divider can come from
+    # firmware or the scheduler. Both counts must be zero in this sample.
+    masked = r"0x00010000 (?:masked|active-hi edge masked Fixed \(vec 0\))"
+    _handoff_rows(report, {
+        **{name: masked for name in ("LVT0", "LVT1", "LVTPC", "LVTERR", "LVTTHMR")},
+        "LVTT": r"0x00010050 (?:masked|active-hi edge masked one-shot Fixed \(vec 80\))",
+        "Timer": (r"DCR=(?:0xb \(divide by 1\)|0x0 \(divide by 2\)|0x3 \(divide by 16\))"
+                  r" initial_count = 0 current_count = 0"),
+        "ISR": r"\(none\)", "IRR": r"\(none\)",
+    }, optional={
+        # Accept each extra row at most once, in full. A dropped separator
+        # can otherwise hide a second ISR value inside a register dump.
+        "dumping": r"local APIC state for CPU 0",
+        "SPIV": r"0x000001ff APIC enabled, focus=off, spurious vec 255",
+        "ICR": (r"(?:0x000c4687 physical edge assert all|"
+                r"0x00000000 physical edge de-assert no-shorthand)"),
+        "ICR2": r"0x00000000(?: cpu 0 \(APIC ID\))?",
+        "ESR": r"0x00000000",
+        "APR": r"0x00 TPR 0x00 DFR 0x0f LDR 0x00 PPR 0x00",
+    })
+
+
+def _pic(port, *, handoff=False):
     report = port.hmp("info pic")
+    if handoff:
+        _handoff_pic(report)
     io_ids = re.findall(r"^ioapic\d+: .*\bid=0x([0-9a-f]+)\b", report, re.M)
     rows = re.findall(r"^\s+pin\s+(\d+)\s+0x([0-9a-f]+)\s", report, re.M)
     pins = {int(pin): int(value, 16) for pin, value in rows}
@@ -165,27 +225,27 @@ def _pic(port):
     return int(io_ids[0], 16), pins
 
 
-def _lapic(port):
+def _lapic(port, *, handoff=False):
     report = port.hmp("info lapic")
     lvt = {name: int(value, 16) for name, value in
            re.findall(r"^(LVT\w+)\s+0x([0-9a-f]+)\b", report, re.M)}
+    end = r"\r?$" if handoff else r"\b"
     counts = re.search(r"^Timer\s+DCR=0x[0-9a-f]+ \(divide by (\d+)\)"
-                       r" initial_count = (\d+) current_count = (\d+)\b", report, re.M)
+                       r" initial_count = (\d+) current_count = (\d+)" + end, report, re.M)
     require({"LVTT", "LVT0", "LVT1", "LVTPC", "LVTERR", "LVTTHMR"} <= lvt.keys() and counts,
             "Incomplete QEMU local APIC state")
     return report, lvt, tuple(map(int, counts.groups()))
 
 
 def check_timer_idle(port, *, handoff=False):
-    report, lvt, (_, initial, current) = _lapic(port)
+    report, lvt, (_, initial, current) = _lapic(port, handoff=handoff)
     require(lvt["LVTT"] & MASKED and initial == current == 0,
             f"APIC timer still running: {report}")
     require(re.search(r"^ISR\s+\(none\)\r?$", report, re.M)
             and re.search(r"^IRR\s+\(none\)\r?$", report, re.M),
             f"Local APIC has an in-service or pending vector: {report}")
     if handoff:
-        require(all(value & MASKED for value in lvt.values()),
-                f"Local APIC route still enabled after GO: {report}")
+        _handoff_lapic(report)
     return report, lvt
 
 
@@ -224,7 +284,6 @@ def check_routes(port, *, keyboard, memory_map=None, keyboard_present=True):
 
 
 def check_handoff(port):
-    _, pins = _pic(port)
-    require(all(value & MASKED for value in pins.values()), "I/O APIC pin still enabled after GO")
+    _pic(port, handoff=True)
     check_timer_idle(port, handoff=True)
     print("QMP    GO left I/O and local APIC routes masked and timer stopped")
