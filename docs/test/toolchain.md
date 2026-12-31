@@ -12,6 +12,9 @@ time, so this test checks both.
 This test uses the self-contained Stage 0 sources. To build a different
 compiler with the same seeds, follow [Buildchain’s native C23 test](https://github.com/Mega-DOS/Buildchain/blob/a87cdeaa5b301383b87073e792b1603e64d77258/compiler/README.md#reproduce-the-checks).
 That test removes CC and keeps the seed AS and LD.
+For a separate production build that also replaces AS and LD, see
+[Link two C sources on Q35](two-source.md). It compares both engines
+after a helper edit, refusals and retry.
 
 ## Run the qualification
 

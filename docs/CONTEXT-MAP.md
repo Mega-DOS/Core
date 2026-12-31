@@ -175,6 +175,10 @@ and [host checks](../test/host/test_kernel_image.py). The example never boots.
   Follow the [private buffer operation](../monitor/buffers/buffers.c) through
   the [serial check](../test/q35/execution/check_objects.py) and compare
   [independent bytes](../test/q35/execution/object_output.py) after execution.
+- [Link two C sources on Q35](test/two-source.md). Follow the
+  [production compiler inputs](../test/two_source.py) through the
+  [guest build](../test/q35/execution/check_two_source.py) and the
+  [cross-object call](../test/q35/execution/two_source_output.py).
 - `run copy source dest log` starts with [image validation](../monitor/docs/program.md).
   [Process](../microkernel/docs/README.md#follow-a-process-result) owns grants and
   execution. The [HAL](../hal/docs/user.md) installs mappings and enters
