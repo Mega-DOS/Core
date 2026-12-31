@@ -8,6 +8,7 @@ Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 from hashlib import sha256
 import os
 from pathlib import Path
+import re
 import shlex
 import shutil
 from struct import unpack_from
@@ -68,6 +69,12 @@ def foreign_archive(work):
     return archive(work, target)
 
 
+def names_archive(line, path):
+    # Linkers quote the archive or follow its name with a member or colon.
+    name = re.escape(str(path))
+    return re.search(rf"""(?:^|[\s:'"]){name}(?=$|[\s:'"(])""", line) is not None
+
+
 class PublicClients(unittest.TestCase):
     installed_by_make = False
 
@@ -123,6 +130,13 @@ class PublicClients(unittest.TestCase):
     def test_second_client(self):
         subprocess.run([OUT / "tui_second"], check=True)
 
+    def test_archive_identity(self):
+        path = Path(".build/tui/damaged.a")
+        for spelling in (f"'{path}'", f"ld:{path}: error", f"{path}(tui.o)"):
+            self.assertTrue(names_archive(spelling, path))
+        for spelling in (f"'{path}.old'", f"other/{path}: error", f"'{path}x'"):
+            self.assertFalse(names_archive(spelling, path))
+
     def test_refused_archives(self):
         saved = OUT / "tui_second"
         before = saved.read_bytes()
@@ -147,7 +161,7 @@ class PublicClients(unittest.TestCase):
                     if libs:
                         # Require the cause on a line naming this exact archive.
                         diagnostic = "\n".join(line for line in diagnostic.splitlines()
-                                               if str(libs[0]) in line)
+                                               if names_archive(line, libs[0]))
                     else:
                         self.assertIn("tui_init", diagnostic)
                         self.assertNotRegex(diagnostic.lower(), wrong_cpu)

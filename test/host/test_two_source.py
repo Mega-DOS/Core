@@ -1,6 +1,7 @@
 """test/host/test_two_source.py | Reject misleading two-source C evidence.
 
-No external tools or emulator needed. See docs/test/two-source.md.
+The checkout refusal test needs Git and a Core worktree. No emulator is
+needed. See docs/test/two-source.md.
 Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """
 
