@@ -242,6 +242,7 @@ endif
 	python3 -B test/host/test_self_host_cc.py
 	python3 -B test/host/test_toolchain.py
 	python3 -B test/host/test_objects.py
+	python3 -B test/host/test_four_objects.py
 	python3 -B test/host/test_two_source.py
 	python3 -B hal/test/cpu/aarch64/test_arm_stack.py
 	python3 -B test/host/test_virt.py
@@ -299,6 +300,11 @@ toolchain: build
 native-objects: build
 	python3 -Bu -m test.native_objects $(if $(BUILDCHAIN),--buildchain "$(BUILDCHAIN)") \
 		$(OBJECTS_ARGS)
+
+.PHONY: native-four
+native-four: build
+	python3 -Bu -m test.native_four $(if $(BUILDCHAIN),--buildchain "$(BUILDCHAIN)") \
+		$(FOUR_ARGS)
 
 .PHONY: two-source
 two-source: build

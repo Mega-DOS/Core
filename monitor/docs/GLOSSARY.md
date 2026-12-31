@@ -46,7 +46,7 @@ Terminate a suspended **run** test while retaining the **monitor buffers**.
 
 **objects**
 
-Collect two or three complete **monitor buffers** in caller order into
+Collect two to four complete **monitor buffers** in caller order into
 one empty reservation for the [experimental linker](operator.md#collect-guest-objects-for-ld).
 The original buffers remain available.
 

@@ -38,7 +38,7 @@ An overlong line or an invalid byte invalidates the entire command.
 | `map` | Print the GPT disk GUID in disk byte order, device and file paths, and the final EFI region map. |
 | `create name size` | Reserve an empty buffer. Use decimal bytes, `K` or `k` for KiB, `M` or `m` for MiB. |
 | `buffers` | List names, readable lengths, capacities and states, then show free space in the pool. |
-| `objects dest a b [c]` | [Collect two or three complete objects](#collect-guest-objects-for-ld) in an empty buffer for the experimental linker. |
+| `objects dest a b [c [d]]` | [Collect two to four complete objects](#collect-guest-objects-for-ld) in an empty buffer for the experimental linker. |
 | `put name bytes` | Finish an empty buffer with compact or space-separated hex pairs. Use `-` for a complete zero-byte result. |
 | `load name [frames]` | Receive a [binary artifact](serial-protocol.md#binary-frame) from COM1 in an empty buffer. |
 | `save name [frames]` | Export exactly the produced bytes of a complete buffer. |
@@ -151,7 +151,9 @@ exact capacity and charges the rounded reservation to free space.
 
 The private `objects` command gives guest LD one counted input. The
 Monitor reads the existing AS buffers in command order. You need no
-directory, new stream role or intermediate file transfer.
+directory, new stream role or intermediate file transfer. With four
+inputs and single spaces, the destination and four source names can
+use 67 characters in total within the 79-character line.
 
 Start with the matching AS and LD below. Load the [caller and helper
 assembly](../../test/guest/probes/objects.py) in separate buffers named
@@ -183,8 +185,8 @@ before writing any byte.
 
 - Reserve a distinct empty destination. Each source must be distinct,
   complete, nonempty and available. A suspended program's pins still apply.
-- Allow 16 bytes for two objects or 20 for three, plus the exact produced
-  lengths. The [MDL0 stream](https://github.com/Mega-DOS/Buildchain/blob/998bb9013b422e667546a3711dc32c5b04d800c2/experiments/ld/README.md#counted-input-for-the-core-experiment)
+- Allow 16 bytes for two objects, 20 for three or 24 for four, plus the
+  exact produced lengths. The [MDL0 stream](https://github.com/Mega-DOS/Buildchain/blob/ba70dc12cae6e768bca58ce7ad8830a08ce5cf11/experiments/ld/README.md#counted-input-for-the-core-experiment)
   starts with the four ASCII bytes `MDL0` and a little-endian 32-bit count.
   Each member has a little-endian 32-bit byte length followed immediately
   by its bytes. The total must fit the destination and 128 KiB.
@@ -199,12 +201,44 @@ objects. On a failed link, keep the originals and GOOD, read the diagnostic
 and discard the incomplete image before retrying with fresh destinations.
 The command neither certifies a producer nor grants a privileged role.
 
+#### Link four objects
+
+Use [the four-member tools](../../docs/test/toolchain.md#collect-four-guest-objects)
+for this separate session. Assemble the [four sources](../../test/guest/probes/four_objects.py)
+as above, one at a time. Use `A` for MAIN, `H` for HELPER, `D` for DRAW
+and `G` for GLYPH. Drop each source buffer after AS returns. The objects
+occupy 380, 197, 255 and 162 bytes. Both orders fit in 1,018 bytes each
+including framing.
+
+```text
+create PACK 1018
+objects PACK A H D G
+create GOOD 2560
+create LDLOG 512
+run LD PACK GOOD LDLOG
+run GOOD
+create REV 1018
+objects REV G D H A
+create BACK 2560
+create REVLOG 512
+run LD REV BACK REVLOG
+run BACK
+```
+
+The caller invokes the helper, the helper calls draw and draw calls glyph.
+Expect 37 + 2 + 3 = 42 in both orders. Keep GOOD and the four objects.
+Drop the other results, both collections and all logs. Change 37 to 38
+in GLYPH, assemble it as `E`, then repeat the first link using
+`objects PACK A H D E` and a fresh image name. Expect 43 from the new
+program and 42 from GOOD.
+
 #### Repeat the guest handoff
 
 From Core, use the [Q35 prerequisites](../../docs/test/toolchain.md#run-the-qualification)
 with the clean [Buildchain revision](https://github.com/Mega-DOS/Buildchain/tree/998bb9013b422e667546a3711dc32c5b04d800c2)
 in `../Buildchain` and Core writer `ac82d547e7a8ab3bd1ab0c38ef29e6761cb0c3ab`
-in `../Core-cc65`. The [driver](../../test/native_objects.py) checks the
+in `../Core-cc65`. This earlier linker handles up to three members.
+The [driver](../../test/native_objects.py) checks the
 Apple tool identities. The separate three-generation control still uses
 its own reviewed seeds.
 

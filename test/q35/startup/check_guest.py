@@ -20,7 +20,7 @@ HELP = ("help  test fail  test user  test fault  test timer  status  regs  map\r
         "test conventional  test frames  test release  (physical RAM pressure)\r\n"
         "test nvme  test driverfault  read block  (decimal, 512 bytes)\r\n"
         "run name [input [output [log]]]  (- omits a stream)  regs  cont  abort  BREAK suspends\r\n"
-        "load / save / dump name [frames]  (binary COM1)  objects dest a b [c]\r\n*")
+        "load / save / dump name [frames]  (binary COM1)  objects dest a b [c [d]]\r\n*")
 
 
 def require(ok, message):

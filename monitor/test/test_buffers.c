@@ -219,8 +219,9 @@ static void objects(void) {
     size_t free = buffer_free_bytes(), length;
     unsigned bad;
     assert(!put_hex(a, "00 ff") && !put_hex(b, "42"));
+    assert(buffer_objects(out, ids, 0, &bad) && !bad);
     assert(buffer_objects(out, ids, 1, &bad) && !bad);
-    assert(buffer_objects(out, ids, 4, &bad) && !bad);
+    assert(buffer_objects(out, ids, 5, &bad) && !bad);
     assert(buffer_objects(out, ids, 3, &bad) && bad == 3);
     assert(!buffer_begin(c, 3) && buffer_append(c, 3));
     assert(buffer_objects(out, ids, 3, &bad) && bad == 3);
@@ -250,15 +251,25 @@ static void objects(void) {
     assert(!buffer_drop(out) && !buffer_drop(a) && !buffer_drop(b) && !buffer_drop(ids[2]));
 }
 
-static void object_limit(void) {
+static void object_limit(unsigned count) {
     // Split the destination across a live page. The second member's length
     // crosses the first page boundary. Fill the pool before collecting.
     assert(!buffer_create("hole", "1") && !buffer_create("A", "4082"));
     assert(!buffer_drop(buffer_find("hole")) && !buffer_create("OUT", "128K"));
-    assert(!buffer_create("B", "126974") && !buffer_create("C", "126975"));
+    // A fourth input adds eight length bytes and two one-byte payloads
+    // compared with the pair. Keep both framed totals exactly 128 KiB.
+    assert(!buffer_create("B", count == 4 ? "126964" : "126974"));
+    assert(!buffer_create("C", count == 4 ? "126965" : "126975"));
     buffer_id a = buffer_find("A"), b = buffer_find("B"), c = buffer_find("C");
-    buffer_id out = buffer_find("OUT"), ids[] = {a, b, c};
-    for (unsigned i = 0; i < 3; ++i) {
+    buffer_id out = buffer_find("OUT"), ids[] = {a, b, 0, 0, 0};
+    if (count == 4) {
+        assert(!buffer_create("D", "1") && !buffer_create("E", "1"));
+        ids[1] = buffer_find("D");
+        ids[2] = buffer_find("E");
+        ids[3] = b;
+    }
+    ids[count] = c;
+    for (unsigned i = 0; i <= count; ++i) {
         assert(!buffer_begin(ids[i], 0));
         for (size_t j = 0; j < buffer_capacity(ids[i]); ++j)
             assert(buffer_append(ids[i], (uint8_t)(i + j)));
@@ -266,18 +277,31 @@ static void object_limit(void) {
     }
     unsigned bad;
     assert(!buffer_create("SHORT", "131071"));
-    assert(buffer_objects(buffer_find("SHORT"), ids, 2, &bad) && !bad);
+    assert(buffer_objects(buffer_find("SHORT"), ids, count, &bad) && !bad);
     assert(!put_hex(buffer_find("SHORT"), "-"));
     assert(buffer_objects(out, (buffer_id[]){a, buffer_find("SHORT")}, 2, &bad) && bad == 2);
-    assert(buffer_objects(out, (buffer_id[]){a, c}, 2, &bad) && bad == 2);
+    ids[count-1] = c;
+    assert(buffer_objects(out, ids, count, &bad) && bad == count);
+    ids[count-1] = a;
+    assert(buffer_objects(out, ids, count, &bad) && bad == count);
+    ids[count-1] = out;
+    assert(buffer_objects(out, ids, count, &bad) && bad == count);
+    ids[count-1] = b;
+    assert(buffer_pin(b, true) && buffer_objects(out, ids, count, &bad) && bad == count);
+    assert(buffer_pin(b, false));
     char remaining[32];
     snprintf(remaining, sizeof remaining, "%zu", buffer_free_bytes());
     assert(!buffer_create("FILL", remaining) && !buffer_free_bytes());
-    assert(!buffer_objects(out, ids, 2, &bad));
+    assert(!buffer_objects(out, ids, count, &bad));
     size_t length;
     assert(!buffer_export(out, false, &length) && length == 128*1024);
+    const uint8_t header[] = {'M','D','L','0', (uint8_t)count, 0,0,0};
+    for (size_t i = 0; i < sizeof header; ++i) {
+        uint8_t byte;
+        assert(buffer_read(out, i, &byte) && byte == header[i]);
+    }
     size_t cursor = 8;
-    for (unsigned i = 0; i < 2; ++i) {
+    for (unsigned i = 0; i < count; ++i) {
         uint8_t byte, original;
         size_t n = buffer_capacity(ids[i]);
         for (unsigned shift = 0; shift < 32; shift += 8)
@@ -288,14 +312,15 @@ static void object_limit(void) {
         }
     }
     assert(cursor == length && !buffer_free_bytes());
-    for (unsigned i = 0; i < 3; ++i) assert(!buffer_drop(ids[i]));
+    for (unsigned i = 0; i <= count; ++i) assert(!buffer_drop(ids[i]));
     assert(!buffer_drop(out) && !buffer_drop(buffer_find("SHORT")) && !buffer_drop(buffer_find("FILL")));
     assert(buffer_free_bytes() == POOL_BYTES);
 }
 
 int main(void) {
     objects();
-    object_limit();
+    object_limit(2);
+    object_limit(4);
     process_reservation();
     placement();
     hand_entry();

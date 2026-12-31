@@ -15,6 +15,8 @@ That test removes CC and keeps the seed AS and LD.
 For a separate production build that also replaces AS and LD, see
 [Link two C sources on Q35](two-source.md). It compares both engines
 after a helper edit, refusals and retry.
+To collect four guest AS products with a newer linker, see
+[Collect four guest objects](#collect-four-guest-objects).
 
 ## Run the qualification
 
@@ -220,3 +222,54 @@ replace the stock qualification. Generated assembly still competes with
 the source for the same arena. A short function can use more space than
 all the extra blanks. Use Buildchain's `make test-bootstrap-capacity` for
 the dense case and both reserve checks. Raw logs stay in private storage.
+
+## Collect four guest objects
+
+For [Core #118](https://github.com/Mega-DOS/Core/issues/118), prepare the
+same Q35 engines, firmware and Core-cc65 writer as above. Give the
+[four-member linker](https://github.com/Mega-DOS/Buildchain/tree/ba70dc12cae6e768bca58ce7ad8830a08ce5cf11)
+its own clean checkout. Keep the earlier tools for the
+[one-, two- and three-object controls](../../monitor/docs/operator.md#repeat-the-guest-handoff).
+
+```sh
+git clone --no-checkout https://github.com/Mega-DOS/Buildchain.git ../Buildchain-four
+git -C ../Buildchain-four switch --detach ba70dc12cae6e768bca58ce7ad8830a08ce5cf11
+make -C ../Buildchain-four assembler linker MD_CORE=../Core-cc65
+make test-buffers
+python3 -B -m unittest test.host.test_four_objects
+make native-four BUILDCHAIN=../Buildchain-four
+q11="$(brew --cellar qemu)/11.2.0/bin/qemu-system-x86_64"
+roms=/Applications/UTM.app/Contents/Resources/qemu
+make native-four BUILDCHAIN=../Buildchain-four \
+  FOUR_ARGS="--engine-profile qemu11 --qemu $q11 --resources $roms"
+```
+
+Each [run](../../test/native_four.py) starts a fresh guest. Compare
+`inputs.tx` with the [operator sequence](../../monitor/docs/operator.md#link-four-objects).
+The [observer](../../test/q35/execution/check_four_objects.py) records the
+actual host writes. Only the pinned AS and LD executables and nine assembly
+sources enter as payloads. Both links and exits precede the first export.
+Check the returned bytes in `com1.bin` and the replies in `report.json`.
+The [byte checks](../../test/q35/execution/four_object_output.py) follow
+the four calls from the entry stub, compare both data pointers and the
+read-only pointer, and check the complete PE against the predicted bytes.
+Compare `GOOD.exe`, `BACK.exe` and `retry.exe` across orders and engines.
+Only the glyph immediate changes in `edit.exe`.
+
+The padded caller makes `exact.mdl` 131,072 bytes including framing.
+One more byte fails collection on input 4. LD sees the complete
+collections for the legacy ABI, missing glyph, duplicate glyph and short
+output trials. Check their separate diagnostics and incomplete prefixes.
+GOOD must keep returning 42 and the retained buffers must match their
+original bytes. This session uses ordinary direct objects. The end-to-end
+CHARMAP build remains separate.
+
+For each launch, `simultaneous_bytes` adds the live monitor reservations
+to that launch's peak physical frames times 4,096. The monitor pool
+already occupies space in the image. This sum measures concurrent use,
+excluding unused pool space. The largest assembly uses 188,416 buffer
+bytes and 248 frames together. The exact-fit link keeps the assembler
+log until execution and uses 454,656 buffer bytes and 140 frames.
+The separate pressure control holds the entire
+2 MiB pool and runs GOOD with ten frames. Require the empty inventory
+and the initial free frame count at the end of the boot.

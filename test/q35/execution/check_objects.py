@@ -123,7 +123,7 @@ def exercise(boot):
     command(port, "put BAD 6486")
     for line, reason in (
             ("objects PACK A", "Unknown command or arguments. Try help"),
-            ("objects PACK A B C D", "Too many arguments"),
+            ("objects PACK A B C D E", "Too many arguments"),
             ("objects PACK A MISSING", "OBJECTS refused input 2 No such buffer"),
             ("objects PACK A A", "OBJECTS refused input 2 Repeated input"),
             ("objects PACK A B A", "OBJECTS refused input 3 Repeated input"),

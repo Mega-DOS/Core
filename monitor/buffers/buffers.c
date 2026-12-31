@@ -220,8 +220,8 @@ static void object_word(struct slot *s, size_t offset, uint32_t value) {
 const char *buffer_objects(buffer_id output, const buffer_id *inputs, unsigned count, unsigned *bad) {
     enum { LIMIT = 128 * 1024 };
     *bad = 0;
-    if (count != 2 && count != 3) return "Expected two or three objects";
-    struct slot *dest = resolve(output), *source[3];
+    if (count < 2 || count > OBJECT_INPUTS) return "Expected two to four objects";
+    struct slot *dest = resolve(output), *source[OBJECT_INPUTS];
     if (!dest) return "No such destination";
 
     // Charge all framing first. LD owns object format and ABI checks.

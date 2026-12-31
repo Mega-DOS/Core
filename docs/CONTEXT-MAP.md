@@ -176,6 +176,11 @@ and [host checks](../test/host/test_kernel_image.py). The example never boots.
   Follow the [private buffer operation](../monitor/buffers/buffers.c) through
   the [serial check](../test/q35/execution/check_objects.py) and compare
   [independent bytes](../test/q35/execution/object_output.py) after execution.
+  For [four objects](test/toolchain.md#collect-four-guest-objects), follow
+  the [pinned tools](../test/native_four.py) and [sources](../test/guest/probes/four_objects.py)
+  through the [guest session](../test/q35/execution/check_four_objects.py),
+  [wire and image checks](../test/q35/execution/four_object_output.py)
+  and [host controls](../test/host/test_four_objects.py).
 - [Link two C sources on Q35](test/two-source.md). Follow the
   [production compiler inputs](../test/two_source.py) through the
   [guest build](../test/q35/execution/check_two_source.py) and the
