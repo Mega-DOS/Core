@@ -1,7 +1,7 @@
-// executive/lib/display/tui.c  |  Compose text cells and route one client's keys.
+// tui/lib/tui.c  |  Compose text cells and route one client's keys.
 //
 // The screen is ordinary client memory. Presentation and delivery of
-// events belong to the caller. See executive/docs/README.md.
+// events belong to the caller. See tui/docs/README.md.
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 
 #include <md/executive/tui.h>

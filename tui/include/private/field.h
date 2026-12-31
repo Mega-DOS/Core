@@ -1,7 +1,7 @@
-// executive/include/private/display/field.h  |  Counted UTF-8 in a caller-owned field.
+// tui/include/private/field.h  |  Counted UTF-8 in a caller-owned field.
 //
 // Use field_begin before access. Keep storage private to the field and
-// supply separate input spans. See executive/docs/README.md.
+// supply separate input spans. See tui/docs/README.md.
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 
 #pragma once

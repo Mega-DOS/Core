@@ -14,6 +14,11 @@ import subprocess
 from tools.build.ports import ROOT
 from tools.build.x86_native import MODEL
 
+# Buildchain installs this one standalone header and compiles this client
+# from their original paths. Neither belongs to the privileged Executive.
+TUI_HEADER = Path("executive/include/public/md/executive/tui.h")
+TUI_SECOND = Path("executive/test/tui_second.c")
+
 # A public header must compile with only these other public interfaces.
 PUBLIC = {
     "drivers": (),
@@ -32,8 +37,13 @@ IMPLEMENTATION = {
 
 def access(source, arch, root, public=False):
     """Return public search paths and owner-local quote paths."""
-    part = source.relative_to(root).parts
+    relative = source.relative_to(root)
+    part = relative.parts
     owner = part[0]
+    if owner == "tui" or relative in (TUI_HEADER, TUI_SECOND):
+        internal = part[:2] == ("tui", "lib") or relative == Path("tui/test/test_field.c")
+        private = [root / "tui/include/private"] if internal and not public else []
+        return [root / "executive/include/public"], private
     if owner == "test" and part[1] == "guest":
         return [], [root / "test/guest/x86_64"]
     if owner == "test" and part[1] == "host":
@@ -109,6 +119,8 @@ def checked_flags(source, arch, command, root=ROOT, *, public=False, generated=N
     # Only the native guest build may force the checked model. Continue
     # checking every header reached through it against the source owner.
     model = arch == "x86_64" and not public and str(MODEL) in command
+    relative = source.relative_to(root)
+    tui = relative.parts[0] == "tui" or relative in (TUI_HEADER, TUI_SECOND)
     for name in deps[2:]:
         header = Path(name)
         real = header.resolve()
@@ -118,6 +130,10 @@ def checked_flags(source, arch, command, root=ROOT, *, public=False, generated=N
                  or any(real.is_relative_to(q) for q in quotes if not generated or q != generated.parent)
                  or real == generated or (model and real == MODEL))
         private = root / "hal/include/private"
+        # The compatibility path shares a search directory, not access
+        # to the rest of that directory. Enforce this in both directions.
+        if real.is_relative_to(root / "executive/include/public") and relative.parts[:2] != ("test", "host"):
+            valid = valid and (real == root / TUI_HEADER) == tui
         if valid and real.is_relative_to(private):
             valid = hal_private(source.relative_to(root).parts, real.relative_to(private).parts, arch)
         if not valid or str(real) != name:

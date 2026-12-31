@@ -1,7 +1,7 @@
-// executive/test/tui_client.c  |  Drive a station list through a modal edit.
+// tui/test/tui_client.c  |  Drive a station list through a modal edit.
 //
 // An ordinary C23 application. Its test output is a stream of native
-// cells for a separate host presenter. See executive/docs/README.md.
+// cells for a separate host presenter. See tui/docs/README.md.
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 
 #include <md/executive/tui.h>
@@ -81,6 +81,7 @@ static void draw(struct tui_screen *s, const struct tui_controls *c, struct tui_
 static void capture(struct tui_screen *s, const struct tui_controls *c, struct tui_text note) {
     draw(s, c, note);
     // Only the test records use this native format. Never export a pointer.
+    static_assert(sizeof(struct tui_cell) == 3 * sizeof(uint32_t));
     int32_t info[] = {s->columns, s->rows, s->cursor_visible, s->cursor_x, s->cursor_y};
     assert(fwrite(info, sizeof info, 1, stdout) == 1);
     size_t count = (size_t)s->columns * s->rows;
@@ -95,20 +96,29 @@ static void run(int w, int h) {
     static struct tui_cell cells[100 * 37];
     struct tui_screen s;
     struct tui_controls c;
-    char scratch[64], committed[64];
+    char scratch[64] = {0}, committed[64] = {0};
     struct tui_text note = {committed, 0};
     assert(tui_init(&s, w, h, cells, sizeof cells / sizeof *cells));
     // At either size a clipped label must stop at the right edge,
     // even when the backing array has room for another screen row.
     tui_clear(&s, body);
+    static struct tui_cell saved[100 * 37];
+    memcpy(saved, cells, sizeof cells);
     struct tui_rect edge = {w - 1, h - 2, 3, 1};
     assert(tui_label(&s, edge, TEXT("éAB"), hint));
     size_t last = (size_t)(h - 1) * w;
-    assert(cells[last - 1].scalar == 0xe9 && cells[last].scalar == ' ');
+    saved[last - 1] = (struct tui_cell){0xe9, hint};
+    assert(!memcmp(cells, saved, sizeof cells));
     tui_border(&s, (struct tui_rect){w - 2, h - 1, 4, 3}, bright);
-    assert(cells[last + w - 2].scalar == 0x250c && cells[last + w - 1].scalar == 0x2500);
+    saved[last + w - 2] = (struct tui_cell){0x250c, bright};
+    saved[last + w - 1] = (struct tui_cell){0x2500, bright};
+    assert(!memcmp(cells, saved, sizeof cells));
     tui_cursor(&s, w - 1, h - 1);
+    // Compare all storage, including any unused tail, after each refusal.
     assert(!tui_init(&s, w, h, cells, (size_t)w * h - 1));
+    assert(s.columns == w && s.rows == h && !memcmp(cells, saved, sizeof cells));
+    assert(!tui_label(&s, edge, TEXT("X\xff"), body));
+    assert(!memcmp(cells, saved, sizeof cells));
     assert(s.cursor_visible && s.cursor_x == w - 1 && s.cursor_y == h - 1);
     assert(s.cells == cells && cells[last + w - 1].scalar == 0x2500);
     assert(tui_controls_init(&c, ITEMS(menu), ITEMS(sites), h - 9));
@@ -128,7 +138,17 @@ static void run(int w, int h) {
     assert(cells[w + 11].style.paper == title.paper);
     assert(press(&c, TUI_ENTER) == TUI_COMMAND);
     assert(tui_open(&c, scratch, sizeof scratch, TEXT("temporary")));
+    assert(tui_input(&c, (struct tui_event){TUI_TEXT, TEXT("🙂")}) == TUI_CHANGED);
+    char prior[sizeof scratch];
+    memcpy(prior, scratch, sizeof prior);
+    assert(tui_input(&c, (struct tui_event){TUI_TEXT, TEXT("A\xff")}) == TUI_REFUSED);
+    assert(c.focus == TUI_FIELD && c.length == 13 && c.cursor == 13);
+    assert(!memcmp(prior, scratch, sizeof scratch));
+    capture(&s, &c, note);
+    assert(!memcmp(c.draft, "temporary🙂", c.length));
     assert(press(&c, TUI_ESCAPE) == TUI_CANCEL && c.focus == TUI_MENU && c.choice == 1);
+    assert(c.selected == index && c.first == 1 && note.length == 0);
+    capture(&s, &c, note);
     assert(press(&c, TUI_TAB) == TUI_CHANGED && c.focus == TUI_LIST);
     assert(press(&c, TUI_F2) == TUI_COMMAND);
     assert(tui_open(&c, scratch, sizeof scratch, TEXT("Café ")));

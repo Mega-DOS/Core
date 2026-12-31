@@ -307,6 +307,16 @@ directly. Both use their own public headers and build for both targets
 outside the live images. A live caller
 requires an explicit link edge and startup stack evidence.
 
+The [TUI library](../../tui/docs/README.md) owns its two objects and
+private field header. Buildchain copies `<md/executive/tui.h>` as one
+file, so its source stays in the Executive public tree. The compiler
+checks that single header separately. TUI sources cannot include the
+rest of Executive. Executive, HAL and monitor code cannot use the TUI
+header. The [second client](../../executive/test/tui_second.c) at its
+compatibility path has only client access. On each CPU the symbol check
+allows the controls to call the private field and gives the field no
+imports. Neither object nor its definitions belong in a privileged image.
+
 `make portable` compiles each public header by itself for both supported
 targets with its advertised public dependencies. The compiler reports
 the full dependency graph, including transitive and relative includes.

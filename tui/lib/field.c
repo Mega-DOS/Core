@@ -1,7 +1,7 @@
-// executive/lib/display/field.c  |  Load, inspect and edit a small UTF-8 field.
+// tui/lib/field.c  |  Load, inspect and edit a small UTF-8 field.
 //
 // Store original bytes once. Only complete scalars have display cells.
-// See executive/docs/README.md. Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
+// See tui/docs/README.md. Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 
 #include "field.h"
 

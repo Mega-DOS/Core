@@ -64,14 +64,13 @@ MONITOR_SOURCES = executive/lib/display/text.c executive/lib/display/font.c \
 
 .PHONY: tui test-tui test-field test-grid test-grid-live
 tui:
-	python3 -B -m executive.test.test_tui --library
+	python3 -B -m tui.tools.build
 
-test-tui:
-	python3 -B -m executive.test.test_tui
+test-tui: tui
+	python3 -B -m test.host.test_tui --installed
 
 test-field:
-	$(HOST_CC) executive/test/test_field.c executive/lib/display/field.c \
-		executive/lib/display/bitmap.c executive/lib/display/workstation.c -o .build/test-field
+	$(HOST_CC) tui/test/test_field.c tui/lib/field.c -o .build/test-field
 	.build/test-field
 
 test-grid:

@@ -12,7 +12,8 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 
-from tools.build.linkage import check_link, extract_member
+from tools.build.linkage import TUI_API, TUI_PRIVATE, check_link, check_tui, extract_member
+from tools.build.ports import CPUS
 
 
 class LinkageTests(unittest.TestCase):
@@ -25,7 +26,6 @@ class LinkageTests(unittest.TestCase):
         obj = self.work / (name + ".obj")
         obj.parent.mkdir(exist_ok=True)
         if arch == "x86_64" and "#pragma comment" not in code:
-            from tools.build.ports import CPUS
             from tools.build.x86_native import assemble, coff_source
             cpu = CPUS[arch]
             if language == "c":
@@ -51,6 +51,31 @@ class LinkageTests(unittest.TestCase):
         return [(Path("drivers/nvme/cpu/x86_64/driver_start.S"), start),
                 (Path("drivers/nvme/nvme.c"), protocol),
                 (Path("drivers/nvme/cpu/x86_64/support.c"), support)]
+
+    def test_tui_rejects_privileged_calls_without_headers(self):
+        for cpu in CPUS.values():
+            for caller in ("tui", "field"):
+                with self.subTest(cpu=cpu.arch, caller=caller):
+                    for name, exports in (("tui", TUI_API), ("field", TUI_PRIVATE)):
+                        body = "console_read();" if name == caller else ""
+                        code = "extern void console_read(void);\n"
+                        code += "".join(f"void {sym}(void) {{ {body} }}\n" for sym in sorted(exports))
+                        self.object(name, code, arch=cpu.arch)
+                    with self.assertRaisesRegex(ValueError, "forbidden references.*console_read"):
+                        check_tui(cpu, self.work)
+
+    def test_efi_excludes_the_tui_and_its_field(self):
+        loader = Path("hal/firmware/uefi/loader.c")
+        for cpu, board in (("x86_64", "q35"), ("aarch64", "virt")):
+            for unit, name in (("tui", "tui_init"), ("field", "field_begin")):
+                with self.subTest(cpu=cpu, unit=unit):
+                    src = Path("tui/lib") / (unit + ".c")
+                    with self.assertRaisesRegex(ValueError, "invalid privileged source"):
+                        check_link(self.port([loader, src], cpu, board), "efi", [])
+                    code = "void efi_main(void) {} void " + name + "(void) {}"
+                    obj = self.object("loader", code, arch=cpu)
+                    with self.assertRaisesRegex(ValueError, "forbidden provider for " + name):
+                        check_link(self.port([loader], cpu, board), "efi", [(loader, obj)])
 
     def efi(self, call):
         loader = self.object("loader", "void efi_main(void) {}")
