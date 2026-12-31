@@ -13,7 +13,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 from hal.tools.x86_stack import ASM, SERVICES, check_kernel_stack
-from tools.build import build
+from tools.build import _locate_protocol, build
 from tools.build.ports import BUILD, CPUS, Port, check_efi, pe_header
 
 
@@ -56,7 +56,8 @@ def check_linked_bytes(image, driver, link_map):
     pe = pe_header(image, CPUS["x86_64"], "EFI")
     base, = unpack_from("<Q", image, pe + 48)
     entry, = unpack_from("<I", image, pe + 40)
-    required = {"efi_entry", "efi_main", "enter", "kernel_start", "kernel_entry", "driver_code", *SERVICES}
+    required = {"efi_entry", "efi_main", "enter", "kernel_start", "kernel_entry", "driver_code",
+                "boot_services", *SERVICES}
     symbols = {}
     for line in link_map.splitlines():
         row = line.split()
@@ -77,8 +78,21 @@ def check_linked_bytes(image, driver, link_map):
                 return image[offset + delta:offset + delta + length]
         raise ValueError("unverified linked extent for " + symbol)
 
-    for name in sorted(required - {"driver_code", "kernel_start"}):
+    for name in sorted(required - {"driver_code", "kernel_start", "boot_services"}):
         span(name, ".text", 0x60000020, 1)
+    # Bind the selected firmware probe to the actual bridge. Reserve 40
+    # bytes, move SysV arguments into EFI registers, load the table pointer
+    # from zero-initialized storage and call +320. The displacement is
+    # relative to the instruction after MOV. Only boot can fill that cell.
+    bridge = symbols["firmware_locate_protocol"]
+    code = span("firmware_locate_protocol", ".text", 0x60000020, 34)
+    cell = bridge + 23 + unpack_from("<i", code, 19)[0]
+    if (code[:19] != bytes.fromhex("4883ec28 4989c9 4989d0 4889f2 4889f9 488b05")
+            or code[23:] != bytes.fromhex("ff9040010000 4883c428 c3")
+            or cell != symbols["boot_services"]
+            or not any(name == ".data" and flags == 0xc0000040 and raw <= cell-rva <= size-8
+                       for name, size, rva, raw, _, flags in link_sections(image))):
+        raise ValueError("unverified linked LocateProtocol bridge")
     stub = span("kernel_start", ".text", 0x60000020, 7)
     target = symbols["kernel_start"] + 5 + unpack_from("<i", stub, 1)[0]
     if stub[0] != 0xe8 or stub[5:] != b"\x0f\x0b" or target != symbols["kernel_entry"]:
@@ -170,9 +184,11 @@ def describe(work, result):
         print("driver", obj.name, *identity(obj.read_bytes()))
     for caller in sorted(graph):
         print("Frame", caller, frames[caller], "calls", *sorted(graph[caller]))
-    for name, (used, path) in firmware_prefixes(graph, frames).items():
+    prefixes = firmware_prefixes(graph, frames)
+    for name, (used, path) in prefixes.items():
         print("EFI boundary", name, "local bytes", used, "through", SERVICES[name][1],
               "path", " -> ".join(path))
+    _locate_protocol.describe(prefixes["firmware_locate_protocol"][0])
     print((work / "control.map").read_text())
 
 

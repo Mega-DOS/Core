@@ -4,7 +4,9 @@ Use the published #49 identities, not a golden file made by this writer.
 See docs/tools/build.md. Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """
 
+from contextlib import redirect_stdout
 from hashlib import sha256
+from io import StringIO
 import json
 import os
 from pathlib import Path
@@ -17,6 +19,8 @@ import unittest
 from unittest.mock import patch
 from zipfile import ZipFile
 
+from hal.tools.x86_stack import check_budget
+from tools.build import _locate_protocol as probe
 from tools.build import kernel_evidence as evidence
 from tools.build import kernel_image as writer
 from tools.build.inspect_kernel import inspect
@@ -27,6 +31,93 @@ from tools.build.program import executable, EXIT
 
 def change(data, offset, replacement):
     return data[:offset] + replacement + data[offset + len(replacement):]
+
+
+class LocateProtocol(unittest.TestCase):
+    def fit(self, closed, entry, expected):
+        required, path = closed[entry]
+        self.assertEqual(required, expected)
+        sizes = {entry: (required, " -> ".join(map(hex, path)))}
+        # Reuse the host comparison, without choosing a service budget.
+        with redirect_stdout(StringIO()):
+            check_budget(sizes, entry, 0, expected)
+            with self.assertRaisesRegex(ValueError, "budget exceeded"):
+                check_budget(sizes, entry, 0, expected - 1)
+
+    def test_transfer_coverage(self):
+        # Independent of installed firmware or LLVM. Exercise both arms,
+        # two sequential calls to one leaf and a tail JMP with no new slot.
+        code = {0: (1, "pushq", "%rbx"), 1: (2, "je", "0x3"),
+                2: (3, "callq", "0x8"), 3: (4, "callq", "0x8"),
+                4: (5, "popq", "%rbx"), 5: (6, "retq", ""),
+                8: (9, "jmp", "0xa"), 10: (11, "subq", "$0x28, %rsp"),
+                11: (12, "addq", "$0x28, %rsp"), 12: (13, "retq", "")}
+        frames = probe.trace(code, 0)
+        self.assertEqual(frames, {0: (8, {2: (8, 16), 3: (8, 16)}), 8: (40, {})})
+        self.fit(probe.closed_paths(frames), 0, 56)
+        self.assertFalse(probe.closed_paths({0: frames[0]}))
+        for op, arg in (("callq", "*%rax"), ("jmpq", "*%rax"), ("callq", "0")):
+            with self.subTest(op=op, arg=arg):
+                altered = probe.trace({**code, 2: (3, op, arg)}, 0)
+                self.assertNotIn(0, probe.closed_paths(altered))
+        for pc, instruction in ((1, ("je", "0x7")), (1, ("je", "0x5")),
+                                (3, ("callq", "0xff")), (10, ("movq", "%rax, %rsp")),
+                                (11, ("retq", "")), (12, ("unknown", "")),
+                                (2, ("rep", "retq")), (2, ("jother", "0x5"))):
+            with self.subTest(pc=pc, instruction=instruction), self.assertRaises(ValueError):
+                probe.trace({**code, pc: (pc+1, *instruction)}, 0)
+
+    def test_missing_and_wrong_input(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            with self.assertRaises(FileNotFoundError):
+                probe.selected_core("q35", root)
+            (root / "edk2-x86_64-code.fd").write_bytes(b"BOOTSERV")
+            with self.assertRaisesRegex(ValueError, "q35 code mismatch"):
+                probe.selected_core("q35", root)
+
+    def test_installed_pairs(self):
+        # These are fixed independent readbacks. Without local pins the
+        # command must still refuse and explain the unavailable evidence.
+        for pair, table, entry, restore, count, helper, cost, event, indirect, reloc in (
+                ("q35", 0x26ec0, 0x40fc, 0xd952, 100, 0x121a1, 32, 0xdb74, 2168, 0x32300),
+                ("q35-utm", 0x15500, 0xbe01, 0x80a4, 72, 0xb192, 176, 0x8183, 2184, 0x18b74)):
+            with self.subTest(pair=pair):
+                folder = probe.FOLDERS[pair]
+                code = folder / "edk2-x86_64-code.fd"
+                if not code.exists() or not (folder / "edk2-i386-vars.fd").exists():
+                    self.skipTest(f"{pair} firmware pair absent")
+                with tempfile.TemporaryDirectory() as tmp:
+                    staged = Path(tmp)
+                    shutil.copyfile(code, staged / code.name)
+                    (staged / "edk2-i386-vars.fd").write_bytes(b"wrong template")
+                    with self.assertRaisesRegex(ValueError, "vars mismatch"):
+                        probe.selected_core(pair, staged)
+                core = probe.selected_core(pair, folder)
+                system = 0x27500 if pair == "q35" else 0x16100
+                self.assertEqual(probe.initial_slots(core), (system, table, entry, restore))
+                with self.assertRaisesRegex(ValueError, "boot table"):
+                    probe.initial_slots(change(core, system+96, pack("<Q", table+8)))
+                with self.assertRaisesRegex(ValueError, "slot relocation"):
+                    probe.initial_slots(change(core, reloc, b"\0\0"))
+                if not (shutil.which("llvm-objdump") or shutil.which("xcrun")):
+                    self.skipTest("host LLVM disassembler absent")
+                decoded = probe.disassemble(core)
+                frames = probe.trace(decoded, entry)
+                self.assertEqual(len(frames), count)
+                self.assertEqual(frames[restore][1][event], (None, indirect - 1896 - 160))
+                closed = probe.closed_paths(frames)
+                self.fit(closed, helper, cost)
+                self.assertNotIn(entry, closed)
+                self.assertNotIn(restore, closed)
+                with patch.object(probe, "disassemble", return_value=decoded), redirect_stdout(StringIO()) as out:
+                    probe.report(pair, folder, 1896)
+                self.assertIn(f"-> {hex(restore)} (2232 live bytes)", out.getvalue())
+                self.assertIn(f"-> ? ({indirect} live bytes)", out.getvalue())
+                self.assertIn("LocateProtocol HOLD", out.getvalue())
+                del decoded[event]
+                with self.assertRaisesRegex(ValueError, "missing DXE instruction"):
+                    probe.trace(decoded, entry)
 
 
 class KernelImage(unittest.TestCase):
@@ -62,11 +153,19 @@ class KernelImage(unittest.TestCase):
             driver = (work / "driver/driver.exe").read_bytes()
             self.reject(driver)
             symbols = (work / "control.map").read_text()
-            for symbol in ("kernel_start", "driver_code", "efi_entry", "efi_main", "enter", *evidence.SERVICES):
+            for symbol in ("kernel_start", "driver_code", "efi_entry", "efi_main", "enter",
+                           "boot_services", *evidence.SERVICES):
                 with self.subTest(symbol=symbol), self.assertRaises(ValueError):
                     evidence.check_linked_bytes(image, driver, symbols.replace(symbol, "missing"))
             # Another valid executable RVA is not the firmware entry.
             rvas = evidence.check_linked_bytes(image, driver, symbols)
+            _, _, text, _, offset, _ = next(section for section in evidence.link_sections(image)
+                                            if section[0] == ".text")
+            bridge = offset + rvas["firmware_locate_protocol"] - text
+            for at in (3, 19, 25, 32):
+                with self.subTest(offset=at), self.assertRaisesRegex(ValueError, "LocateProtocol bridge"):
+                    wrong = change(image, bridge + at, bytes([image[bridge + at] ^ 1]))
+                    evidence.check_linked_bytes(wrong, driver, symbols)
             wrong = change(image, pe + 40, pack("<I", rvas["kernel_start"]))
             with self.assertRaisesRegex(ValueError, "EFI entry"):
                 evidence.check_linked_bytes(wrong, driver, symbols)
@@ -146,6 +245,8 @@ class KernelImage(unittest.TestCase):
             for service in evidence.SERVICES:
                 self.assertIn("EFI boundary " + service + " ", run.stdout)
             self.assertIn("synchronous re-entry unknown", run.stderr)
+            self.assertIn("q35 LocateProtocol HOLD, missing evidence", run.stdout)
+            self.assertIn("q35-utm LocateProtocol HOLD", run.stdout)
             self.assertEqual(efi.read_bytes(), image)
             self.assertEqual(archive.read_bytes(), prior)
             self.assertEqual({p for p in build.rglob("*") if p.is_file()}, {efi, archive})

@@ -258,6 +258,64 @@ charge both live stacks, saves and nesting. The firmware hashes and
 successful boots cannot supply those missing bounds. Keep the critical
 build refused even when the local paths fit.
 
+### LocateProtocol on the pinned Q35 inputs
+
+Run `make build`, `make test-kernel-image` and then `make kernel-image`.
+The last command must refuse. The [host probe](../../tools/build/_locate_protocol.py)
+reads the local Q35 pair in `.build/firmware` and the Q35-UTM pair in
+`Contents/Resources/qemu` inside the installed UTM app. It needs LLVM's
+`llvm-objdump` on PATH or via `xcrun`. Missing evidence leaves a
+`LocateProtocol HOLD` line for that pair. The probe runs no firmware.
+
+The loader copies `system->boot` from offset 96. For graphics discovery
+it passes a graphics protocol identifier, null registration and the
+address of an interface pointer. The linked bridge moves these from
+RDI, RSI and RDX to RCX, RDX and R8. It reserves 40 bytes, loads the
+table from `boot_services` and calls through offset 320. The 1,896
+bytes on the longer failure path already include this return address.
+
+After matching both input digests, the probe expands the pinned LZMA
+section and checks the DXE Core executable's digest. Both images have
+zero preferred base and matching file offsets and RVAs. Follow the
+initial system table to Boot Services, then offsets 320 and 32 to
+`LocateProtocol` and `RestoreTPL`. All three pointers have DIR64 fixups.
+The addresses below are RVAs before relocation.
+
+| Pair | System | Boot | LocateProtocol | RestoreTPL | Direct entries | Unresolved sites |
+| --- | --- | --- | --- | --- | ---: | ---: |
+| Q35 | `0x27500` | `0x26ec0` | `0x40fc` | `0xd952` | 100 | 12 |
+| Q35-UTM | `0x16100` | `0x15500` | `0xbe01` | `0x80a4` | 72 | 11 |
+
+The walk follows both sides of conditional branches, including error
+and debug paths. Missing instructions or unsupported operations stop
+the check for that pair. A direct jump keeps the current activation. At each
+CALL add the live RSP displacement and eight return bytes. Sequential
+calls share space. An unknown transfer, including Q35's TDCALL, or a
+call cycle keeps that entry and its callers open. These are possible
+paths in the binaries. The walk cannot determine which events ran.
+
+Read each `entry@call +bytes` in the report from left to right.
+On Q35, the lookup, lock release and priority restoration hold
+88, 56 and 104 bytes before their respective calls. On Q35-UTM
+they hold 104, 40 and 120. A pending notification can call through
+`0xdb74` or `0x8183` with 2,168 or 2,184 bytes live at callback entry.
+Releasing the event lock can instead nest another `RestoreTPL` with
+2,232 bytes live on either image. Even a path without dispatch has
+an indirect protocol call at `0xb607` or `0x1881`. These counts stop
+before the target's own work. They establish no service ceiling.
+
+The [tests](../../test/host/test_kernel_image.py) compare exact fits
+and one-byte overruns on closed synchronous subgraphs at `0x121a1`
+(32 bytes) and `0xb192` (176 bytes). This checks stack arithmetic
+only. Live table selection remains the first gap. The initializers
+cannot establish which table and targets reach the loader or stay
+installed through the error path. Even fixing those targets would
+leave the restoration cycle, callback destinations, possible re-entry
+into Mega-DOS, platform work and interrupt overlap unresolved. Require
+verified exclusions or complete target and stack evidence, including
+the pre-optimization cycle check. A larger allocation cannot resolve
+these questions.
+
 ## Boot the Arm checkpoint
 
 Use `make arm` for two fresh boots and a rejected handoff. The
