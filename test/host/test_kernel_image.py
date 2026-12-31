@@ -53,7 +53,7 @@ class KernelImage(unittest.TestCase):
         evidence.BUILD.mkdir(exist_ok=True)
         with tempfile.TemporaryDirectory(dir=evidence.BUILD) as folder:
             work = Path(folder)
-            image, _, _, _ = evidence.control(work)
+            image, _, graph, frames = evidence.control(work)
             selected = evidence.identity(image)
             evidence.check_producer(image, selected)
             pe, = unpack_from("<I", image, 60)
@@ -62,9 +62,14 @@ class KernelImage(unittest.TestCase):
             driver = (work / "driver/driver.exe").read_bytes()
             self.reject(driver)
             symbols = (work / "control.map").read_text()
-            for symbol in ("kernel_start", "driver_code"):
+            for symbol in ("kernel_start", "driver_code", "efi_entry", "efi_main", "enter", *evidence.SERVICES):
                 with self.subTest(symbol=symbol), self.assertRaises(ValueError):
                     evidence.check_linked_bytes(image, driver, symbols.replace(symbol, "missing"))
+            # Another valid executable RVA is not the firmware entry.
+            rvas = evidence.check_linked_bytes(image, driver, symbols)
+            wrong = change(image, pe + 40, pack("<I", rvas["kernel_start"]))
+            with self.assertRaisesRegex(ValueError, "EFI entry"):
+                evidence.check_linked_bytes(wrong, driver, symbols)
             with self.assertRaises(ValueError):
                 evidence.check_linked_bytes(image, change(driver, 512, b"\0"), symbols)
             for stale in ((len(image) - 1, selected[1]), (len(image), "0" * 64)):
@@ -73,7 +78,48 @@ class KernelImage(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "C6/N3"):
                 evidence.refuse_critical()
 
+            self.check_loader_paths(graph, frames)
             self.check_command_refusal(image)
+
+    def check_loader_paths(self, graph, frames):
+        prefixes = evidence.firmware_prefixes(graph, frames)
+        self.assertEqual(set(prefixes), set(evidence.SERVICES))
+        for service in evidence.SERVICES:
+            with self.subTest(bridge=service):
+                lost = {name: calls - {service} for name, calls in graph.items()}
+                with self.assertRaisesRegex(ValueError, service):
+                    evidence.firmware_prefixes(lost, frames)
+                with self.assertRaisesRegex(ValueError, service):
+                    evidence.firmware_prefixes(graph, {**frames, service: frames[service] - 8})
+                with self.assertRaisesRegex(ValueError, service):
+                    evidence.firmware_prefixes({**graph, service: {"efi_main"}}, frames)
+        for root in ("kernel_entry", "irq_entry", "spurious_entry", "fault_entry", "raw_handoff"):
+            with self.subTest(root=root), self.assertRaisesRegex(ValueError, "resident path"):
+                evidence.firmware_prefixes({**graph, root: graph[root] | {"efi_main"}}, frames)
+        with self.assertRaisesRegex(ValueError, "across stack switch"):
+            calls = graph["efi_main"] | {"kernel_entry"}
+            evidence.firmware_prefixes({**graph, "efi_main": calls}, frames)
+
+    def test_shared_firmware_lookup(self):
+        # Model two paths to the same service independently of Clang inlining.
+        graph = {n: calls for n, (_, calls) in evidence.ASM.items()}
+        graph.update(efi_main={"enter", "display", "failure", *evidence.SERVICES},
+                     display={"lookup"}, failure={"lookup"}, lookup={"firmware_locate_protocol"},
+                     kernel_entry=set(), raw_handoff=set(), console_interrupt=set(), stop=set())
+        frames = {n: evidence.ASM[n][0] if n in evidence.ASM else 0 for n in graph}
+        frames.update(efi_main=88, lookup=24)
+        for bigger, other in (("failure", "display"), ("display", "failure")):
+            with self.subTest(biggest=bigger):
+                frames[bigger], frames[other] = 128, 64
+                used, path = evidence.firmware_prefixes(graph, frames)["firmware_locate_protocol"]
+                self.assertEqual(path, ("efi_entry", "efi_main", bigger, "lookup", "firmware_locate_protocol"))
+                # Incoming home + return, entry save, four local CALLs,
+                # bridge reservation + outbound return, each exactly once.
+                self.assertEqual(used, 40 + 184 + 4 * 8 + 88 + 128 + 24 + 40 + 8)
+        with self.assertRaisesRegex(ValueError, "lookup"):
+            evidence.firmware_prefixes(graph, {**frames, "lookup": -1})
+        with self.assertRaisesRegex(ValueError, "fault_entry"):
+            evidence.firmware_prefixes({k: v for k, v in graph.items() if k != "fault_entry"}, frames)
 
     def check_command_refusal(self, image):
         # Exercise the actual module entry point against the successful control
@@ -97,8 +143,12 @@ class KernelImage(unittest.TestCase):
             self.assertNotEqual(run.returncode, 0)
             self.assertIn("Independent kernel refused: C6/N3 proof missing", run.stderr)
             self.assertIn(sha256(image).hexdigest(), run.stdout)
+            for service in evidence.SERVICES:
+                self.assertIn("EFI boundary " + service + " ", run.stdout)
+            self.assertIn("synchronous re-entry unknown", run.stderr)
             self.assertEqual(efi.read_bytes(), image)
             self.assertEqual(archive.read_bytes(), prior)
+            self.assertEqual({p for p in build.rglob("*") if p.is_file()}, {efi, archive})
 
     def test_published_bytes(self):
         self.assertEqual(len(self.image), 2560)

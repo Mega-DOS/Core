@@ -171,28 +171,31 @@ Host arrays and test bookkeeping run outside the guest.
 `make kernel-image` runs a [control link](../../tools/build/kernel_evidence.py)
 in fresh private storage. Keep its output private. Compare the existing
 EFI length and SHA-256 with the new link. Inspect the input identities,
-map, section rights, emitted call edges and frame sizes. The tool checks
-the actual first CALL and trap against the linked symbols and compares
-the separately linked NVMe text with its read-only, non-executable
-embedded bytes. It has no critical output destination.
+map, section rights, emitted call edges and frame sizes. The tool matches
+the PE entry to `efi_entry`, checks distinct executable locations for the
+bridges and native entry, and checks the first kernel CALL and trap against
+the linked symbols. It compares the separately linked NVMe text with its
+read-only, non-executable embedded bytes. It has no critical output destination.
 
-At Core `613fd60` with Apple Clang 21.0.0, Zig 0.14.1 and LLD 19.1.7
-the combined AMD64 EFI was 92,672 bytes, subsystem 10, entry RVA
-`0x9B30`, SHA-256 `5bade0210810f5afc20067a0a98447d04a13d9039eb3b58f790c72bade0f9b40`.
+At Core `f9755de` with Apple Clang 21.0.0, Zig 0.14.1 and LLD 19.1.7
+the combined AMD64 EFI was 93,696 bytes, subsystem 10, entry RVA
+`0x9B30`, SHA-256 `68dc14b4c2bbb57c25ef02d6812153c5214bf49ea66dbee3c558268fa325cd58`.
 The intermediate driver was 2,560 bytes, subsystem 1, entry RVA
 `0x1000`, SHA-256 `99a9136268103ee928cc7fc0c456f7c89cd32a6e11abe970272e9b5268c7e973`.
 Its 2,048 code bytes at EFI RVA `0x11C70` carry no independent
 kernel or driver admission proof. The [existing stub](../../microkernel/cpu/x86_64/kernel_start.S)
 at EFI RVA `0x9E08` takes the QMD0 arguments and charges an eight-byte
 return slot for the call to `kernel_entry` at RVA `0xBFC0`.
-It still shares the EFI link with firmware code.
+It still shares the EFI link with firmware code. The loader calls
+[`enter`](../../hal/cpu/x86_64/takeover.S) with 328 bytes charged on
+the old stack. That stub takes the new RSP from RDX and jumps to
+`kernel_start`. The new 16 KiB stack starts aligned and empty. Only
+the kernel's CALL pushes a return address there. This control supplies
+QMD0 from the combined image. An independent kernel needs its own
+entry, identity and bootstrap allocation with a validated A4 directory.
 
-The [Stage 0 checks](#stage-0-critical-programs) reject cycles before
-optimization and bound direct calls from the selected assembly and static
-frame reports. The first open bound is firmware stack use and possible
-re-entry across the eight [EFIAPI bridges](../../hal/tools/x86_stack.py).
-The [C6 requirements](https://github.com/Mega-DOS/Design/blob/5c707db8f5242d1e4b5ae5d75a663e163f38ac2b/docs/specs/06-base-languages.md#first-independent-kernel-build)
-and [N3 bounds](https://github.com/Mega-DOS/Design/blob/5c707db8f5242d1e4b5ae5d75a663e163f38ac2b/docs/specs/09-native-tools.md#required-stack-bounds)
+The [C6 requirements](https://github.com/Mega-DOS/Design/blob/586812b5bb9148ea66b0e3b9b8179a0b76b02b5a/docs/specs/06-base-languages.md#first-independent-kernel-build)
+and [N3 bounds](https://github.com/Mega-DOS/Design/blob/586812b5bb9148ea66b0e3b9b8179a0b76b02b5a/docs/specs/09-native-tools.md#required-stack-bounds)
 remain open for all three outputs.
 
 - The loader still needs separate file selection, validation, placement,
@@ -210,6 +213,50 @@ remain open for all three outputs.
 The expected diagnostic is `Independent kernel refused: C6/N3 proof missing`.
 A different diagnostic needs investigation. The fixture and a successful
 ordinary boot cannot certify an independent kernel.
+
+### Where the firmware proof stops
+
+Read each `EFI boundary` line in the private report. It follows the
+longest local stack path to one [indirect CALL](../../hal/firmware/uefi/x86_64/efi.S).
+The slot is a byte offset in a table or protocol supplied at boot.
+The first unproved step is the code reached through that slot.
+
+| Operation | Table or interface and slot | Bridge bytes | Local bytes through CALL |
+| --- | --- | ---: | ---: |
+| HandleProtocol | Boot services +152 | 48 | 376 |
+| LocateDevicePath | Boot services +184 | 48 | 376 |
+| ReadBlocks | Block I/O +24 | 48 | 376 |
+| GetVariable | Runtime services +72 | 48 | 376 |
+| LocateProtocol | Boot services +320 | 48 | 1,896 |
+| Blt | Graphics output +16 | 96 | 1,912 |
+| GetMemoryMap | Boot services +56 | 48 | 376 |
+| ExitBootServices | Boot services +232 | 48 | 376 |
+
+For Blt, count 40 bytes of incoming home space and return address,
+184 in `efi_entry`, 88 in `efi_main`, 1,480 in `show_failure` and
+three eight-byte local return addresses. Add the bridge's 88-byte
+reservation and eight-byte firmware return address once. The error
+path also drives LocateProtocol above the ordinary display path's
+424 bytes. Sequential calls and the [three exit attempts](../../hal/include/private/uefi/exit.h)
+reuse space. No resident entry reaches a bridge in this call graph.
+
+The [UEFI x64 environment](https://uefi.org/specs/UEFI/2.11/02_Overview.html#x64-platforms)
+specifies at least 128 KiB available on entry and at least 4 KiB when
+an OS calls runtime services. Both are capacity requirements. Neither
+bounds a particular implementation. Our separate 4 KiB comparison
+covers local work only. The [loader](../../hal/firmware/uefi/loader.c)
+registers no callbacks, but firmware can run other work during a call.
+For example, [ExitBootServices](https://uefi.org/specs/UEFI/2.11/07_Services_Boot_Services.html#efi-boot-services-exitbootservices)
+signals exit notifications. That fact alone establishes no call back
+into Mega-DOS.
+
+For each [pinned firmware pair](../../tools/qemu/ovmf.json), identify
+the actual selected targets, their frames, callees, error paths and
+overlapping handlers. Prove which synchronous callbacks can enter the
+image or prove exclusion. For a stack switch, verify its location and
+charge both live stacks, saves and nesting. The firmware hashes and
+successful boots cannot supply those missing bounds. Keep the critical
+build refused even when the local paths fit.
 
 ## Boot the Arm checkpoint
 
@@ -430,8 +477,8 @@ take turns. Count A plus the larger child and the return address.
 unresolved destinations. See the [first run](../../hal/docs/uefi.md)
 for the first measured inputs. Count call alignment, return addresses,
 the switch to the kernel stack and one non-nesting interrupt. The 4 KiB
-EFI budget covers our adapter. We assume firmware manages its own stack
-and makes no callback into the image. This check depends on the current
+EFI budget covers our adapter. See [where the firmware proof stops](#where-the-firmware-proof-stops)
+for the missing external costs and re-entry evidence. This check depends on the current
 Clang output and stubs. A general linker proof is still open under
 [Spec 06 C6](https://github.com/Mega-DOS/Design/blob/main/docs/specs/06-base-languages.md#c6--recursion-and-assembly).
 

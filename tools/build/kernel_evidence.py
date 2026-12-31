@@ -5,6 +5,7 @@ separate kernel's C6/N3 obligations. See docs/tools/build.md.
 Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """
 
+from graphlib import TopologicalSorter
 from hashlib import sha256
 from pathlib import Path
 from struct import unpack_from
@@ -19,7 +20,7 @@ from tools.build.ports import BUILD, CPUS, Port, check_efi, pe_header
 # Keep all affected roots visible. No option or self-attested manifest turns
 # these omissions into evidence. See Design 06, First independent kernel build.
 MISSING = (
-    "EFI platform frames and re-entry at " + ", ".join(sorted(SERVICES)),
+    "EFI target frames, overlap and synchronous re-entry unknown at " + ", ".join(sorted(SERVICES)),
     "separate loader file I/O, verification, placement, exit and switch paths",
     "A3 kernel_start and first C call with A4, bootstrap guard and image move",
     "resident HAL, monitor BREAK, panic and replacement paths after loader retirement",
@@ -51,18 +52,22 @@ def link_sections(data):
 
 
 def check_linked_bytes(image, driver, link_map):
-    """Locate the Stage 0 stub, first call and embedded driver in the actual EFI."""
+    """Keep the firmware entry, service bridges and native stub distinct."""
     pe = pe_header(image, CPUS["x86_64"], "EFI")
     base, = unpack_from("<Q", image, pe + 48)
+    entry, = unpack_from("<I", image, pe + 40)
+    required = {"efi_entry", "efi_main", "enter", "kernel_start", "kernel_entry", "driver_code", *SERVICES}
     symbols = {}
     for line in link_map.splitlines():
         row = line.split()
-        if len(row) >= 3 and row[1] in ("kernel_start", "kernel_entry", "driver_code"):
+        if len(row) >= 3 and row[1] in required:
             if row[1] in symbols:
                 raise ValueError("duplicate link symbol")
             symbols[row[1]] = int(row[2], 16) - base
-    if len(symbols) != 3:
-        raise ValueError("missing Stage 0 entry or driver")
+    if missing := required - symbols.keys():
+        raise ValueError(f"missing Stage 0 symbols: {sorted(missing)}")
+    if entry != symbols["efi_entry"] or len(set(symbols.values())) != len(symbols):
+        raise ValueError("wrong EFI entry or aliased Stage 0 symbols")
 
     def span(symbol, section, rights, length):
         for name, size, rva, raw, offset, flags in link_sections(image):
@@ -72,8 +77,9 @@ def check_linked_bytes(image, driver, link_map):
                 return image[offset + delta:offset + delta + length]
         raise ValueError("unverified linked extent for " + symbol)
 
+    for name in sorted(required - {"driver_code", "kernel_start"}):
+        span(name, ".text", 0x60000020, 1)
     stub = span("kernel_start", ".text", 0x60000020, 7)
-    span("kernel_entry", ".text", 0x60000020, 1)
     target = symbols["kernel_start"] + 5 + unpack_from("<i", stub, 1)[0]
     if stub[0] != 0xe8 or stub[5:] != b"\x0f\x0b" or target != symbols["kernel_entry"]:
         raise ValueError("unverified first kernel call")
@@ -83,6 +89,48 @@ def check_linked_bytes(image, driver, link_map):
             or span("driver_code", ".rdata", 0x40000040, size) != driver[offset:offset+size]):
         raise ValueError("embedded driver bytes differ")
     return symbols
+
+
+def firmware_prefixes(graph, frames):
+    """Charge the longest local path to each indirect CALL, including its return slot.
+
+    The exact assembly checks cover the transition instructions. The graph
+    ends at the bridge because the platform supplies the target at boot.
+    A missing target cost must never turn into a zero-byte firmware frame.
+    """
+    for name in ("efi_entry", "enter", "kernel_start", *SERVICES):
+        if (frames.get(name), graph.get(name)) != ASM[name]:
+            raise ValueError(f"unverified Stage 0 boundary: {name}")
+    roots = {"kernel_start", "raw_handoff", "irq_entry", "spurious_entry", "fault_entry"}
+    if missing := roots - graph.keys():
+        raise ValueError(f"missing resident entries: {sorted(missing)}")
+    for name, calls in graph.items():
+        if name not in frames or frames[name] < 0 or not calls <= graph.keys():
+            raise ValueError(f"incomplete frame or call records at {name}")
+
+    # Edges point to callees. Visit callers first, merging shared paths by
+    # maximum, never by summing sequential calls or counting retry attempts.
+    # Firmware enters with four home slots and one return address already live.
+    paths = {"efi_entry": (40 + frames["efi_entry"], ("efi_entry",))}
+    resident = roots.copy()
+    for caller in reversed(tuple(TopologicalSorter(graph).static_order())):
+        if caller in resident:
+            resident.update(graph[caller])
+        if caller in paths:
+            size, path = paths[caller]
+            for target in graph[caller]:
+                candidate = size + 8 + frames[target], path + (target,)
+                if target not in paths or candidate > paths[target]:
+                    paths[target] = candidate
+    if overlap := resident & {"efi_entry", "efi_main", "enter", *SERVICES}:
+        raise ValueError(f"resident path into firmware adapter: {sorted(overlap)}")
+    # Only the JMP after enter changes stacks. A normal CALL to the
+    # kernel in this graph would keep the loader's stack live underneath.
+    if overlap := paths.keys() & (roots | {"kernel_entry"}):
+        raise ValueError(f"EFI call across stack switch: {sorted(overlap)}")
+    if missing := {"enter", *SERVICES} - paths.keys():
+        raise ValueError(f"unreachable EFI boundary: {sorted(missing)}")
+    return {name: paths[name] for name in sorted(SERVICES)}
 
 
 def control(work):
@@ -122,6 +170,9 @@ def describe(work, result):
         print("driver", obj.name, *identity(obj.read_bytes()))
     for caller in sorted(graph):
         print("Frame", caller, frames[caller], "calls", *sorted(graph[caller]))
+    for name, (used, path) in firmware_prefixes(graph, frames).items():
+        print("EFI boundary", name, "local bytes", used, "through", SERVICES[name][1],
+              "path", " -> ".join(path))
     print((work / "control.map").read_text())
 
 
