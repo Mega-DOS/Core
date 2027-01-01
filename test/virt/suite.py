@@ -23,6 +23,10 @@ def verify_attempts(output, folder, record):
     attempts = record.get("attempts")
     require(isinstance(attempts, list) and len(attempts) == 3 and record.get("scenarios") == list(SCENARIOS),
             "Missing Arm attempt evidence")
+    disk = disk_image((output / "checkpoint.efi").read_bytes(), "aarch64")
+    require(sha256(disk).hexdigest() == record["disk_sha256"], "mismatched Arm startup disk")
+    sector = disk[512:1024]
+    del disk
     for index, (name, attempt) in enumerate(zip(SCENARIOS, attempts)):
         negative = name == "invalid-handoff"
         path = folder / name
@@ -39,7 +43,7 @@ def verify_attempts(output, folder, record):
                 and attempt["serial_sha256"] == sha256(serial).hexdigest()
                 and attempt["pcs"] == points, "mismatched attempt")
         watch = BootTrace(path, points, attempt["timeout_seconds"],
-                          snapshot=None if negative else Snapshot(path, image))
+                          snapshot=None if negative else Snapshot(path, image, sector))
         watch.cpu = trace
         watch.record.update(stages(serial, trace, points))
         watch.require_complete()
@@ -78,7 +82,7 @@ def run(port, args, boot):
             folder = args.evidence_dir.resolve() / name
             folder.mkdir()
             hashes = dict(efi_sha256=sha256(data).hexdigest(), disk_sha256=sha256(disk).hexdigest())
-            snapshot = None if negative else Snapshot(folder, data)
+            snapshot = None if negative else Snapshot(folder, data, disk[512:1024])
             watch = BootTrace(folder, points, args.timeout, snapshot=snapshot, scenario=name, **hashes)
             attempts.append(watch.record)
             try:

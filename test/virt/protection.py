@@ -45,7 +45,7 @@ def walk(memory, base, root, data):
     return tables, leaves
 
 
-def inventory(memory, offset, ram, sq, cq, first):
+def inventory(memory, offset, ram, sq, cq, first, old_sp):
     # Recompute physical coverage from QMD0, including the exact descriptor
     # stride. This single-bank profile admits no missing or reserved gaps.
     require(0 <= offset <= len(memory) - 33512, "record outside image")
@@ -74,9 +74,27 @@ def inventory(memory, offset, ram, sq, cq, first):
     require(image == set(range(0x41000000, 0x41000000 + len(memory), PAGE)), "loader coverage")
     require(conventional and first == min(conventional) and sq != cq and {sq, cq} <= boot,
             "queue or conventional candidate mismatch")
+    # The SP sampled immediately before the stack switch covers just
+    # one observed page. Do not infer the full firmware stack extent.
+    stack = old_sp & -PAGE
+    require(old_sp % 16 == 0 and stack in boot and stack not in (sq, cq)
+            and owners[stack][0] == 4, "unexpected firmware stack backing")
     require(owners[first] == (7, 8), "candidate lacks exact write-back capability")
     return dict(conventional=len(conventional), image=len(image), retained=RAM_PAGES - len(conventional) - len(image),
                 boot=len(boot), conventional_attributes=sorted({owners[a][1] for a in conventional}))
+
+
+def check_loader_read(memory, base, data, record, owned, sector):
+    # Compare the full LBA 1 from the disposable boot disk and QMD0's
+    # 92-byte disk_header. Only an aligned, separate data page can be
+    # the loader's retained buffer. Matching bytes cannot reveal any
+    # intermediate firmware buffers or the device's DMA addresses.
+    header = record - base + 616
+    require(len(sector) == 512 and sector[:8] == b"EFI PART" and memory[header:header+92] == sector[:92],
+            "boot sector and handoff disagree")
+    pages = [base + pos for pos in range(0, len(memory), PAGE) if memory[pos:pos+512] == sector]
+    require(len(pages) == 1 and pages[0] >= data and pages[0] not in owned
+            and (pages[0] + PAGE <= record or record + 33512 <= pages[0]), "unexpected loader sector page")
 
 
 def check_devices(mtree, devices):
@@ -89,8 +107,18 @@ def check_devices(mtree, devices):
             and not any(re.match(r"  [0-9a-f]{16}-", s) for s in masters[0]), "NVMe bus master still connected")
     pci, nvme = devices["pci"], devices["nvme"]
     require(len(pci) == 36 and pci[0] == 0x00101b36 and pci[1] & 0xffff == 0x402
-            and pci[2] >> 8 == 0x010802 and pci[4:6] == [4, 128]
-            and not (pci[16] >> 31 or pci[34] & (1 << 21)), "PCI control")
+            and pci[2] >> 8 == 0x010802 and pci[4:6] == [4, 128], "PCI control")
+    # Follow the pinned capability offsets independently. Clear bits at
+    # unrelated offsets would say nothing about MSI-X or pending work.
+    msix = pci[0x34 // 4] & 0xff
+    require(pci[1] & (1 << 20) and msix == 0x40
+            and pci[msix // 4] & 0xff == 0x11 and not pci[msix // 4] >> 31,
+            "MSI-X capability or enable")
+    pcie = (pci[msix // 4] >> 8) & 0xff
+    require(pcie == 0x80 and pci[pcie // 4] & 0xff == 0x10
+            and not pci[(pcie + 8) // 4] & (1 << 21), "PCIe capability or transactions pending")
+    power = (pci[pcie // 4] >> 8) & 0xff
+    require(power == 0x60 and pci[power // 4] & 0xffff == 1, "power capability or end of list")
     require(len(nvme) == 14 and nvme[0] and not (nvme[5] & 1 or nvme[7] & 3 or any(nvme[9:])),
             "live controller or inherited queues")
 
@@ -102,7 +130,7 @@ def sample_cpu(trace, pc):
     raise ValueError("Missing Arm CPU sample")
 
 
-def inspect(image, memory, state, trace, points, serial, mtree):
+def inspect(image, memory, state, trace, points, serial, mtree, sector):
     ram, uart = machine_ranges(mtree)
     require(ram == (0x40000000, RAM_PAGES * PAGE) and uart == (0x9000000, PAGE), "board ranges")
     check_devices(mtree, state)
@@ -124,7 +152,7 @@ def inspect(image, memory, state, trace, points, serial, mtree):
             and len(memory) % PAGE == 0 and memory[:512] == image[:512], "live PE identity")
     require(native["X01"] == 33512, "handoff length")
     counts = inventory(memory, native["X00"] - base, ram, int(fields[8], 16), int(fields[9], 16),
-                       int(fields[11], 16))
+                       int(fields[11], 16), sample_cpu(trace, points["enter"])["SP"])
     require([counts[k] for k in ("conventional", "image", "retained", "boot")]
             == [int(fields[i]) for i in (5, 6, 7, 10)], "serial page counts")
 
@@ -154,6 +182,7 @@ def inspect(image, memory, state, trace, points, serial, mtree):
     require(len(owned) == 13 and min(owned) >= data and max(owned) < base + end
             and not any(a < native["X00"] + native["X01"] and native["X00"] < a + PAGE for a in owned),
             "overlapping stack, guard, record or tables")
+    check_loader_read(memory, base, data, native["X00"], owned, sector)
     require(unpack_from("<QQ", memory, exception - base - 16) == (0x56000093, points["resumed"]),
             "saved exception syndrome or PC")
     # EL1-only. AF set. All leaves UXN. RAM uses WB slot 1 and inner
@@ -170,9 +199,10 @@ def inspect(image, memory, state, trace, points, serial, mtree):
 
 
 class Snapshot:
-    def __init__(self, folder, image):
+    def __init__(self, folder, image, sector):
         self.folder = folder
         self.image = image
+        self.sector = sector
 
     def capture(self, execute, work, deadline):
         opt = unpack_from("<I", self.image, 60)[0] + 24
@@ -202,4 +232,4 @@ class Snapshot:
     def verify(self, watch, serial, mtree):
         return inspect(self.image, (self.folder / "physical.bin").read_bytes(),
                        json.loads((self.folder / "machine.json").read_text()),
-                       watch.cpu, watch.points, serial, mtree)
+                       watch.cpu, watch.points, serial, mtree, self.sector)

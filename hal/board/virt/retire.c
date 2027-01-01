@@ -49,11 +49,9 @@ bool virt_retire(const struct virt_resources *board, const struct handoff *boot,
     // Type zero header, 64-bit BAR0, single disabled MSI-X capability
     // followed by PCIe. The checked route is 00:01.0, namespace one.
     uintptr_t bar = ((uint64_t)pci[5] << 32) | (pci[4] & ~15U);
-    if (pci[2] >> 8 != 0x010802 || pci[3] >> 16 & 0xff || *command != 7
+    if (pci[2] >> 8 != 0x010802 || pci[3] >> 16 & 0xff
         || (pci[4] & 15) != 4 || bar != board->high_mmio.base
-        || (pci[13] & 255) != 0x40 || (pci[16] & 0x8000ffff) != 0x8011
-        || (pci[32] & 0xffff) != 0x6010 || (pci[24] & 0xffff) != 1
-        || !cpu_device_page(bar)) return false;
+        || !virt_pci_controls(pci, 7) || !cpu_device_page(bar)) return false;
     volatile uint32_t *nvme = (volatile uint32_t *)bar;
     enum { CC = 5, CSTS = 7, AQA = 9, ASQ = 10, ACQ = 12 };
     // The two-entry admin queues each occupy at most one aligned
@@ -79,8 +77,7 @@ bool virt_retire(const struct virt_resources *board, const struct handoff *boot,
         || (pci[34] & (1u << 21))) return false;  // Transactions Pending
     for (unsigned i = AQA; i <= ACQ + 1; ++i) nvme[i] = 0;
     arm_order();
-    for (unsigned i = AQA; i <= ACQ + 1; ++i) if (nvme[i]) return false;
-    if (*command != 0x402 || (nvme[CC] & 1) || (nvme[CSTS] & 3)) return false;
+    if (!virt_stop_readback(pci, nvme)) return false;
     c.stopped = true;
     __builtin_memcpy_inline(claims, &c, sizeof c);
     return true;

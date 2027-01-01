@@ -36,14 +36,44 @@ only the host and 00:01.0. Check the NVMe class, BAR, interrupt
 capabilities and the two inherited admin queue references. Both must
 name distinct boot services pages.
 
-Mask INTx and require MSI-X disabled. Clear controller enable, wait a
-bounded number of polls for ready to clear, then withdraw bus mastering.
-Check the PCIe pending flag and clear and read back the admin queue
-registers. Never ring a doorbell. Only PL011 survives the root switch.
-The host checks both register state and the absence of a rendered QEMU
-bus-master view. Neither a disabled controller nor a CPU barrier proves
-a general DMA drain. This probe makes no native transfer and awards no
-SMMU isolation credit.
+## What does a successful firmware exit establish?
+
+Firmware loads `BOOTAA64.EFI` from NVMe namespace one. The
+[loader](../firmware/uefi/loader.c) then opens the whole disk and
+calls [ReadBlocks](../firmware/uefi/aarch64/efi.S) on LBA 1. X3
+requests 512 bytes and X4 points to a page-aligned buffer in the
+image. The loader saves the 92-byte GPT header in QMD0.
+
+Check the actual return status of `ExitBootServices()`. On a stale map
+key, obtain and validate a fresh map before each retry. Use the final
+map from the successful attempt.
+
+**Mega-DOS assumes that a successful exit ends firmware boot activity,
+including prior firmware boot I/O.** This is our platform assumption.
+We claim no UEFI or hardware guarantee. A failed exit or a warm entry
+provides no such assurance.
+
+Check Mega-DOS's own requests, live reservations and inherited device
+state independently. A successful exit says nothing about completion
+of native work. Refuse takeover on evidence of pending work or any
+other contradiction. The separate stack and image placement checks
+still apply.
+
+Mask INTx and require MSI-X disabled. Clear controller enable, bound
+the wait for ready to clear and withdraw bus mastering. Check PCIe
+Transactions Pending before clearing the admin queue registers.
+After the final `DSB SY`, [read back](../include/private/virt/retire.h)
+the queue sizes, both 64-bit addresses, enable, ready and fatal status.
+Require PCI command `0x402` and follow the same MSI-X, PCIe and power
+management capability chain. Recheck interrupt masking and pending
+work before recording the stop. A late change refuses takeover and
+leaves the output claims untouched. The device may already have
+changed. Retry from a fresh boot. Never ring a doorbell.
+
+Only PL011 survives the root switch. The host also checks for absence
+of a rendered QEMU NVMe bus-master view. A live view contradicts the
+reported stop and fails the checkpoint. The presence of an SMMU in
+the machine profile alone establishes no isolation.
 
 ## Who owns the page tables and stacks?
 
@@ -110,12 +140,31 @@ vetoes that page. Run `make test-virt` to check both bank ends, move
 such a reference, change the map and retry. A refused query preserves
 the last index and all input records.
 
-Before lending a frame, establish the board's complete outstanding
-device and CPU reference set, including any previously issued transfers,
-and verify retirement or effective confinement. Establish supported
-cache attributes, ownership for a nonzero bank and a checked clearing
-path before creating a user mapping. EL0 entry, interrupt delivery and
-independent disk reads are outside this checkpoint.
+## How can we test clearing while every frame is held?
+
+`make test-virt` gives the [preparation check](../include/private/virt/prepare.h)
+one dirty 4 KiB copy owned by the host test. Its physical address
+label is only an input to the comparison with the current page query.
+The check never follows that address. The fixture supplies retained
+pages and live transfer ranges. A missing list, a stale alias, an
+invalid range or even a one-byte overlap vetoes the copy before any
+store. Move the last reference outside the page and retry. The test
+compares every byte, the label and the adjacent storage.
+
+Use a whole-bank veto only for an explicit unresolved live conflict
+that could reach the entire bank. For example, withhold every page
+if a known outstanding Mega-DOS transfer could write anywhere in RAM.
+After a successful exit, prior firmware boot I/O adds no such hold.
+
+The guest still clears no frames. The next native test is to reserve
+and charge one eligible frame exclusively. Recheck the final map,
+live references and cache attributes before the first store. Give the
+frame a single writable, non-executable EL1 mapping. Verify that no
+other CPU mapping or device can reach it. Maintain that isolation
+while clearing and checking all 4,096 bytes. Remove the temporary
+mapping, invalidate its translation and independently verify its
+absence. Keep the frame charged and inaccessible to EL0 throughout
+the test.
 
 ## Recheck the evidence
 
@@ -132,5 +181,11 @@ and X1 to find QMD0, reconciles all 32,768 frames and walks the live
 root across every slot. The permitted leaves come from the PE and the
 observed stack and UART ranges. Any extra alias, wrong permission,
 missing guard, live queue or conflicting count fails the boot.
+The SP just before the stack switch must name a boot services data
+page separate from both queues. Those three pages must be absent
+from the new root. This identifies one former stack page only.
+Compare the disk's full LBA 1 with a single aligned, read-only data
+page outside QMD0, stacks, guards and tables. Also compare its header
+with QMD0. These bytes locate a retained copy inside the charged image.
 See [the report guide](../../docs/tools/qemu.md#locate-an-incomplete-arm-boot)
 for filenames. Short boots check PL011 and the machine ranges only.

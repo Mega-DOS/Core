@@ -10,6 +10,7 @@
 #include <string.h>
 #include "virt/firmware.h"
 #include "virt/pl011.h"
+#include "virt/prepare.h"
 #include "virt/retire.h"
 #include "cpu/aarch64/pages.h"
 #include "cpu/aarch64/translation.h"
@@ -30,6 +31,32 @@ bool virt_tree(const uint8_t *tree, size_t available, struct virt_resources *out
 static void describe(unsigned i, uint32_t type, uint64_t base, uint64_t pages) {
     struct region r = {.type = type, .base = base, .pages = pages};
     memcpy(boot.map + i * boot.stride, &r, sizeof r);
+}
+
+static void test_stop_readback(void) {
+    // Last samples after clearing the admin registers. A previous
+    // observation of PCIe Device Status cannot stand in for this one.
+    uint32_t pci[36] = {[1] = 0x100402, [13] = 0x40, [16] = 0x408011,
+                        [24] = 0x30001, [32] = 0x926010};
+    uint32_t nvme[14] = {};
+    assert(virt_stop_readback(pci, nvme));
+    const struct { unsigned word, mask; } changes[] = {
+        {1, 4}, {1, 0x400}, {13, 4}, {16, 1}, {16, 1u << 31},
+        {32, 1}, {34, 1u << 21}, {1, 1u << 20}, {24, 0x100},
+    };
+    for (unsigned i = 0; i < sizeof changes / sizeof *changes; ++i) {
+        pci[changes[i].word] ^= changes[i].mask;
+        assert(!virt_stop_readback(pci, nvme));
+        pci[changes[i].word] ^= changes[i].mask;
+        assert(virt_stop_readback(pci, nvme));
+    }
+    for (unsigned i = 5; i <= 13; ++i) {
+        if (i == 6 || i == 8) continue;
+        nvme[i] = i == 7 ? 2 : 1;
+        assert(!virt_stop_readback(pci, nvme));
+        nvme[i] = 0;
+    }
+    assert(virt_stop_readback(pci, nvme));
 }
 
 static void test_queue_hold(void) {
@@ -67,6 +94,74 @@ static bool candidate(struct frame_test *t, uintptr_t page, const struct span *h
     }
     assert(!memcmp(&before, t, sizeof before) && !memcmp(&old, &boot, sizeof old));
     return ok;
+}
+
+static bool prepare(const struct frame_test *t, uintptr_t page, const struct virt_references *refs,
+                    struct virt_page_copy *copy) {
+    return virt_prepare_copy(&boot, t->record, &t->profile, &t->claims, page, refs, copy);
+}
+
+static void test_prepare_copy(struct frame_test *t) {
+    // Own the entire object. The physical label is never a host address.
+    uintptr_t page = t->claims.candidate + PAGE;
+    alignas(PAGE) static struct {
+        uint8_t before[PAGE];
+        struct virt_page_copy copy;
+        uint8_t after[PAGE];
+    } storage, expected;
+    memset(&storage, 0xa5, sizeof storage);
+    storage.copy.page = page;
+    memcpy(&expected, &storage, sizeof storage);
+
+    // Keep the image plus a stale CPU alias. Moving the alias leaves
+    // the last byte of an older device write touching the target.
+    struct span holds[] = {t->claims.image, {page, PAGE}};
+    struct span transfer[] = {{page + PAGE, 512}, {page - 511, 512}};
+    struct virt_references refs = {.holds = holds, .count = 2};
+    assert(!prepare(t, page, &refs, &storage.copy));
+    assert(!memcmp(&storage, &expected, sizeof storage));
+    holds[1].base += PAGE;
+    assert(!prepare(t, page, NULL, &storage.copy));
+    refs.pending = 2;
+    assert(!prepare(t, page, &refs, &storage.copy));
+    refs.transfers = transfer;
+    assert(!prepare(t, page, &refs, &storage.copy));
+    assert(!memcmp(&storage, &expected, sizeof storage));
+
+    // Only a complete, bounded list can exclude a write to either edge.
+    const struct span bad[] = {
+        {page + PAGE - 1, 512}, {page, 1}, {page - PAGE, PAGE + 1}, t->profile.banks[0],
+        {page + PAGE, 0}, {0x3fffffff, 1}, {0x47ffffff, 2}, {UINT64_MAX, 2}, {page, UINT64_MAX}
+    };
+    for (unsigned i = 0; i < sizeof bad / sizeof *bad; ++i) {
+        transfer[1] = bad[i];
+        assert(!prepare(t, page, &refs, &storage.copy));
+        assert(!memcmp(&storage, &expected, sizeof storage));
+    }
+    transfer[1] = (struct span){page - 512, 512};
+    refs.pending = 32769;
+    assert(!prepare(t, page, &refs, &storage.copy));
+    refs.pending = 2;
+    assert(!prepare(t, page, &refs, NULL));
+    assert(!prepare(t, page + 2 * PAGE, &refs, &storage.copy));
+    t->claims.stopped = false;
+    assert(!prepare(t, page, &refs, &storage.copy));
+    t->claims.stopped = true;
+    assert(!memcmp(&storage, &expected, sizeof storage));
+
+    // The neighboring transfers now end and start exactly at the two
+    // edges. Only the dirty bytes of this copy may change on retry.
+    assert(prepare(t, page, &refs, &storage.copy));
+    memset(expected.copy.bytes, 0, PAGE);
+    assert(!memcmp(&storage, &expected, sizeof storage));
+    storage.copy.bytes[PAGE - 1] = expected.copy.bytes[PAGE - 1] = 0xff;
+    holds[1].base = page;
+    assert(!prepare(t, page, &refs, &storage.copy));
+    assert(!memcmp(&storage, &expected, sizeof storage));
+    holds[1].base += PAGE;
+    assert(prepare(t, page, &refs, &storage.copy));
+    expected.copy.bytes[PAGE - 1] = 0;
+    assert(!memcmp(&storage, &expected, sizeof storage));
 }
 
 static void test_page_index(void) {
@@ -153,6 +248,7 @@ static void test_page_index(void) {
     assert(!candidate(&t, LOW, NULL, 0));
     boot.image_bytes += PAGE;
     assert(candidate(&t, LOW, NULL, 0) && t.index == 0);
+    test_prepare_copy(&t);
 }
 
 static void put32(uint8_t *p, uint32_t value) {
@@ -266,6 +362,7 @@ static void test_pages(void) {
 
 int main(void) {
     test_handoff();
+    test_stop_readback();
     test_queue_hold();
     test_page_index();
     test_pages();
