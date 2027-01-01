@@ -12,6 +12,7 @@
 #include "virt/firmware.h"
 #include "virt/pl011.h"
 #include "cpu/aarch64/protection.h"
+#include "virt/prepare.h"
 #include "virt/retire.h"
 
 static volatile uint32_t *console;
@@ -74,6 +75,33 @@ static bool matches_boot_source(const struct handoff *boot) {
         && same(hd + 40, "\x02\x02\x7f\xff\x04\0", 6);
 }
 
+static bool prepare_frame(const struct virt_inventory *source, volatile struct span *slot) {
+    // No native requests exist. The retired queues remain boot pages,
+    // and the complete image, both guards included, remains reserved.
+    struct span holds[2] = {source->claims->image};
+    struct virt_references refs = {.holds = holds, .count = 1};
+    if (!virt_charge(source, &refs, slot)) return false;
+    volatile uint8_t *bytes = arm_open(slot->base);
+    if (!bytes) return false;
+
+    // Give a reader a retained reference to a known dirty page. Refuse
+    // the clear while it still needs the original data. Compare all the
+    // bytes again, drop only that reference, then retry on the same page.
+    for (size_t i = 0; i < PAGE; ++i) bytes[i] = 0xa5;
+    holds[1] = (struct span){slot->base, PAGE};
+    refs.count = 2;
+    bool preserved = !arm_difference(&slot->base, 0xa5)
+        && !virt_clear(source, &refs, slot, bytes)
+        && !arm_difference(&slot->base, 0xa5);
+    refs.count = 1;
+    bool cleared = preserved && virt_clear(source, &refs, slot, bytes)
+        && !arm_difference(&slot->base, 0);
+    // Withdraw even on comparison or retry failure. Keep the slot live
+    // on the caller's stack and require it to veto another reservation.
+    return arm_close() && cleared && slot->base == source->claims->candidate
+        && slot->bytes == PAGE && !virt_charge(source, &refs, slot);
+}
+
 [[noreturn]] void kernel_entry(const struct handoff *boot, size_t bytes) {
     // The native stub switched stacks and masked interrupts. Sample this
     // C frame before taking ownership. There are no further UEFI calls.
@@ -102,16 +130,14 @@ static bool matches_boot_source(const struct handoff *boot) {
         line("\r\nMD-CORE ARM TAKEOVER REFUSED\r\n");
         cpu_halt();
     }
-    if (!arm_protect(boot, board->uart.base, board->memory.banks[0].base)) cpu_halt();
-    // Probe the same physical candidate again under the protected root.
-    // The image (including guards) and both old queues remain charged.
-    // No new mapping or memory access to the candidate follows this test.
-    uint32_t index;
+    if (!arm_protect(boot, board->uart.base, board->memory.banks[0].base, claims.candidate))
+        cpu_halt();
+    struct virt_inventory source = {boot, (uintptr_t)boot, &board->memory, &claims};
+    volatile struct span native = {};
     if (arm_probe() != 0x93 || cpu_level() != 1
         || !virt_queue_hold(&claims, claims.submission)
         || !virt_queue_hold(&claims, claims.completion)
-        || !virt_page_index(boot, (uintptr_t)boot, &board->memory, &claims,
-                            claims.candidate, &claims.image, 1, &index)) cpu_halt();
+        || !prepare_frame(&source, &native)) cpu_halt();
 
     line("\r\nUEFI revision "); decimal(boot->uefi_revision);
     line(" firmware "); decimal(boot->firmware_revision);
@@ -128,8 +154,10 @@ static bool matches_boot_source(const struct handoff *boot) {
     line("\r\nEL1 SVC 93 returned  NVMe stopped  queues held ");
     number(claims.submission, 16); put(' '); number(claims.completion, 16);
     line("\r\nBoot pages held "); decimal(claims.boot);
-    line("  candidate "); number(board->memory.banks[0].base + index * PAGE, 16);
+    line("  candidate "); number(native.base, 16);
     line(" unmapped  lendable 0");
+    line("\r\nEL1 conflict preserved  retry cleared 4096  native 1  remaining ");
+    decimal(sum.free - 1);
     line("\r\nMD-CORE ARM POST-UEFI OK\r\n");
     cpu_halt();
 }

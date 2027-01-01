@@ -26,7 +26,8 @@ CHECKPOINT = re.compile(
     rb"image ([0-9]{1,5}) retained ([0-9]{1,5})\r\n"
     rb"EL1 SVC 93 returned  NVMe stopped  queues held " + HEX_ADDRESS + b" " + HEX_ADDRESS +
     rb"\r\nBoot pages held ([1-9][0-9]{0,4})  candidate " + HEX_ADDRESS +
-    rb" unmapped  lendable 0\r\n" + SUCCESS)
+    rb" unmapped  lendable 0\r\n"
+    rb"EL1 conflict preserved  retry cleared 4096  native 1  remaining ([0-9]{1,5})\r\n" + SUCCESS)
 
 
 def machine_ranges(mtree):
@@ -74,12 +75,13 @@ def report(serial, negative=False, *, mtree=None):
             return native
         if not negative and (match := CHECKPOINT.fullmatch(native)):
             used, uart_base, uart_size, ram_base, pages, *counts = match.groups()[:8]
-            sq, cq, held, first = match.groups()[8:]
+            sq, cq, held, first, remaining = match.groups()[8:]
             addresses = {int(x, 16) for x in (sq, cq, first)}
             used, pages = int(used), int(pages)
             counts = tuple(map(int, counts))
             if (0 < used <= CPUS["aarch64"].stack and used % 16 == 0
-                    and min(counts) > 0 and sum(counts) == pages == RAM_PAGES):
+                    and min(counts) > 0 and int(remaining) + 1 == counts[0]
+                    and sum(counts) == pages == RAM_PAGES):
                 ram, uart = machine_ranges(mtree)
                 if (int(ram_base, 16), pages * PAGE_BYTES) != ram:
                     raise ValueError("Arm checkpoint RAM does not match QEMU memory map")

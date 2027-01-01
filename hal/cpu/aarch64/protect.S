@@ -123,3 +123,60 @@ sync:
 arm_order:
     dsb sy
     ret
+
+// X0 selects an immutable TTBR0. All valid translations in common
+// are identical, including this code, both stacks and the full image.
+// Drain stores, switch, then evict even global entries from the old
+// root on this sole CPU before allowing a reference under the new one.
+.globl arm_switch
+arm_switch:
+    dsb sy
+    msr TTBR0_EL1, x0
+    isb
+    tlbi vmalle1
+    dsb sy
+    isb
+    ret
+
+// X0 is the identity address. Return the actual root and save four
+// PAR results to X1. AT asks about EL0 without entering it. Branch
+// to a separate trace point with all five observations still live.
+.globl arm_access
+arm_access:
+    mrs x9, TTBR0_EL1
+    at s1e1r, x0
+    isb
+    mrs x10, PAR_EL1
+    at s1e1w, x0
+    isb
+    mrs x11, PAR_EL1
+    at s1e0r, x0
+    isb
+    mrs x12, PAR_EL1
+    at s1e0w, x0
+    isb
+    mrs x13, PAR_EL1
+    b sampled
+sampled:
+    stp x10, x11, [x1]
+    stp x12, x13, [x1, #16]
+    mov x0, x9
+    ret
+
+// X0 points to the persistent charge's base. The checked window is
+// active. Compare every byte to X1 without stopping at a mismatch.
+// The loop exit exposes the address, count and accumulated difference.
+.globl arm_difference
+arm_difference:
+    ldr x9, [x0]
+    mov x10, #0
+    mov x11, #0
+check_byte:
+    ldrb w12, [x9, x10]
+    eor x12, x12, x1
+    orr x11, x11, x12
+    add x10, x10, #1
+    cmp x10, #4096
+    b.lo check_byte
+    mov x0, x11
+    ret

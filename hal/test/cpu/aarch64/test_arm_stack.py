@@ -75,7 +75,11 @@ class ArmStack(unittest.TestCase):
         folder.mkdir()
         self.protect = folder / "protect.S"
         for before, after in (("#-32", "#-48"), ("#0x3c4", "#0x3c5"), ("eret", "ret"),
-                              ("tlbi vmalle1", "nop"), ("b fatal", "b sync")):
+                              ("tlbi vmalle1", "nop"), ("b fatal", "b sync"),
+                              ("msr TTBR0_EL1, x0\n    isb\n    tlbi vmalle1",
+                               "msr TTBR0_EL1, x0\n    isb\n    nop"),
+                              ("at s1e0w, x0", "at s1e1w, x0"),
+                              ("cmp x10, #4096", "cmp x10, #4095")):
             self.protect.write_text(original.replace(before, after))
             with self.subTest(after=after), self.assertRaisesRegex(ValueError, "stub"):
                 self.build()

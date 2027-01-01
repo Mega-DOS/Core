@@ -1,4 +1,4 @@
-# Follow one ArmVirt exception through protected EL1
+# Follow one ArmVirt exception and one page clear through protected EL1
 
 *Co-authored by Mega-DOS contributors and OpenAI Codex.*
 
@@ -78,11 +78,13 @@ the machine profile alone establishes no isolation.
 ## Who owns the page tables and stacks?
 
 The [CPU](../cpu/aarch64/protection.c) checks the linked PE extent and
-the active RAM translations, then builds [six 4 KiB tables](../include/private/cpu/aarch64/pages.h)
-inside the retained image. Only the low root can walk. One L1 table
-selects two branches. Each has an L2 and an L3 table. This layout
-requires the image to fit in one 2 MiB window. No block or writable
-executable mapping is needed.
+the active RAM translations, then builds [ten 4 KiB tables](../include/private/cpu/aarch64/pages.h)
+inside the retained image. TTBR0_EL1 selects one root at a time. The
+ordinary root uses six tables. One L1 table selects two branches, each
+with an L2 and an L3. The temporary root shares the image L3 and the
+two PL011 tables. Its own L0, L1 and RAM L2 lead to one extra L3.
+The image must fit in one 2 MiB window. The frame must occupy a
+different window in the same 1 GiB range. Reject any other layout.
 
 | Pages | EL1 rights | Backing |
 | --- | --- | --- |
@@ -91,7 +93,8 @@ executable mapping is needed.
 | Ordinary stack and exception stack | Read, write | Four pages and one page in the image |
 | Low guard for each stack | None | Two charged image pages |
 | PL011 | Read, write as Device-nGnRnE | One external MMIO page |
-| Other devices and all RAM outside the image | None | No CPU mapping |
+| Charged frame during clearing only | Read, write, never execute | One conventional page |
+| Other devices and remaining RAM outside the image | None | No CPU mapping |
 
 Every leaf denies EL0 access and execution. The [assembly bridge](../cpu/aarch64/protect.S)
 sets VBAR_EL1 and keeps asynchronous exceptions masked. It drains the
@@ -130,8 +133,10 @@ this Arm candidate. Additional restrictions or capabilities fail the
 check. The [shared release classification](../firmware/uefi/map.c)
 still requires `0xF`. The Arm query returns only the page's index in
 the bank. Page `0x40000000` has index 0 and page `0x47fff000` has index
-32,767. PL011 prints the address reconstructed from that index. The
-page stays unmapped. Arm starts no [frame pool](../../microkernel/docs/frames.md).
+32,767. The board verifies the address reconstructed from the index
+and charges the page to a single native slot on the ordinary stack.
+PL011 reports the immutable conventional total and the number left
+after that charge. Arm starts no [frame pool](../../microkernel/docs/frames.md).
 
 Keep the image including both guards, all boot services memory and
 other reservations charged. The queues are already part of those
@@ -140,7 +145,32 @@ vetoes that page. Run `make test-virt` to check both bank ends, move
 such a reference, change the map and retry. A refused query preserves
 the last index and all input records.
 
-## How can we test clearing while every frame is held?
+## How can EL1 clear one page while every frame is held?
+
+1. After SVC returns, the [board](../board/virt/start.c) checks the
+   final inventory and [live references](../include/private/virt/prepare.h).
+   It starts no native I/O. The CPU compares **every** descriptor,
+   including empty slots, before admitting the frame. The active root
+   must still give L2 translation faults for reads and writes at both
+   privilege levels.
+2. Switch TTBR0_EL1 to the temporary root. Both roots agree on every
+   common mapping. Drain stores before the switch, synchronize, invalidate
+   all EL1 translations on this CPU with `TLBI VMALLE1`, then complete
+   the invalidation with `DSB SY` and `ISB`. The tables themselves
+   stay read-only. Only one identity leaf now reaches the frame. Check
+   EL1 read and write translations for the same write-back page and
+   require EL0 permission faults. Execute-never applies at both levels.
+3. Fill 4,096 bytes with `0xA5`. Hold a reader's reference to the
+   page and compare every byte. The clear must refuse and a second
+   comparison must find every byte intact. Drop only the reader's
+   reference. Retry the same map and ownership checks, store zeros
+   and compare all 4,096 bytes again. The assembly loop accumulates
+   differences across the full page.
+4. Restore the ordinary root and repeat the invalidation, including
+   on a failed comparison. Check the root, four translation faults
+   and the complete table contents. The inactive descriptors remain
+   in the image. No active walk reaches the frame. Its charge remains
+   until halt and refuses a second reservation.
 
 `make test-virt` gives the [preparation check](../include/private/virt/prepare.h)
 one dirty 4 KiB copy owned by the host test. Its physical address
@@ -156,30 +186,30 @@ that could reach the entire bank. For example, withhold every page
 if a known outstanding Mega-DOS transfer could write anywhere in RAM.
 After a successful exit, prior firmware boot I/O adds no such hold.
 
-The guest still clears no frames. The next native test is to reserve
-and charge one eligible frame exclusively. Recheck the final map,
-live references and cache attributes before the first store. Give the
-frame a single writable, non-executable EL1 mapping. Verify that no
-other CPU mapping or device can reach it. Maintain that isolation
-while clearing and checking all 4,096 bytes. Remove the temporary
-mapping, invalidate its translation and independently verify its
-absence. Keep the frame charged and inaccessible to EL0 throughout
-the test.
+This cold, single-CPU exercise releases nothing. A program still needs
+separate backing and permissions, checked entry and return, a contained
+fault and cleanup before any charge can be recovered.
 
 ## Recheck the evidence
 
 The [entry trace](../../test/virt/entry.py) follows the linked PCs from
-EFI through the stack switch, SVC, vector and continuation. After the
-marker, QMP stops that guest. A [private register reader](../../test/virt/registers.py)
+EFI through the stack switch, SVC, vector and continuation. It samples
+TTBR0_EL1 and all four translation results before, during and after the
+window. At each byte-loop exit check the address, expected value,
+4,096 iterations and zero accumulated difference. After the marker,
+QMP stops that guest. A [private register reader](../../test/virt/registers.py)
 asks QEMU for the system register numbers. It reads the actual roots,
 control registers, vector base and banked exception stack. No guest
 write, breakpoint or software single step is involved.
 
 The [independent reader](../../test/virt/protection.py) compares the
 physical image with the linked code and constants. It uses the traced X0
-and X1 to find QMD0, reconciles all 32,768 frames and walks the live
-root across every slot. The permitted leaves come from the PE and the
-observed stack and UART ranges. Any extra alias, wrong permission,
+and X1 to find QMD0, reconciles all 32,768 frames and walks both
+observed roots in the retained image. The permitted leaves come from
+the PE, observed stack and UART ranges and the lowest conventional
+page in the raw map. Only the temporary walk may add that page.
+Compare the charge in stack memory with its traced address. A separate
+physical read must return 4,096 zeros. Any extra alias, wrong permission,
 missing guard, live queue or conflicting count fails the boot.
 The SP just before the stack switch must name a boot services data
 page separate from both queues. Those three pages must be absent

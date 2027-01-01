@@ -34,6 +34,7 @@ REPORT = (b"UEFI revision 131142 firmware 42\r\n"
           b"RAM base 48000000 pages 32768 conventional 23000 image 8 retained 9760\r\n"
           b"EL1 SVC 93 returned  NVMe stopped  queues held 4F000000 4F001000\r\n"
           b"Boot pages held 6500  candidate 48000000 unmapped  lendable 0\r\n"
+          b"EL1 conflict preserved  retry cleared 4096  native 1  remaining 22999\r\n"
           + SUCCESS)
 MACHINE_MAP = ("FlatView #0\r\n"
                ' AS "memory", root: system\r\n'
@@ -62,7 +63,7 @@ EFI = frame("efi")
 EXITED = EFI + frame("exit_return", x0=0)
 ENTER = EXITED + frame("enter")
 NATIVE = ENTER + frame("native", sp=0x4000)
-PROTECTED = dict(POINTS, probe=0x1200, vector=0x1800, resumed=0x1208)
+PROTECTED = dict(POINTS, probe=0x1200, vector=0x1800, resumed=0x1208, access=0x2000, compared=0x2100)
 
 
 def trap(name, x0, sp):
@@ -77,13 +78,34 @@ PROBE = trap("probe", 11, 0x3f80)
 VECTOR = trap("vector", 0, 0x9000)
 RESUME = trap("resumed", 0x93, 0x3f80)
 RETURNED = NATIVE + PROBE + VECTOR + RESUME
+WINDOW = (trap("access", 1, 0x3f00), trap("access", 2, 0x3f00),
+          trap("compared", 3, 0x3f80), trap("compared", 4, 0x3f80),
+          trap("compared", 5, 0x3f80), trap("access", 1, 0x3f00))
 
 
 class BootEvidence(unittest.TestCase):
+    def test_revisited_probes_cannot_skip_the_cpu_dump(self):
+        with TemporaryDirectory() as folder:
+            options = BootTrace(Path(folder), PROTECTED, 30).options()
+            self.assertEqual(options[options.index("-d") + 1], "cpu,nochain")
+            self.assertEqual(options[options.index("-dfilter") + 1],
+                             ",".join(f"{pc:#x}+1" for pc in PROTECTED.values()))
+
+    def test_clear_requires_one_persistent_charge_and_checked_retry(self):
+        self.assertEqual(report(REPORT, mtree=MACHINE_MAP), REPORT)
+        for old, new in ((b"preserved", b"ignored"), (b"4096  native", b"4095  native"),
+                         (b"native 1", b"native 0"), (b"22999", b"23000"), (b"22999", b"22998")):
+            with self.subTest(new=new), self.assertRaises(ValueError):
+                report(REPORT.replace(old, new), mtree=MACHINE_MAP)
+
     def test_vector_requires_its_own_stack_and_checked_return(self):
-        good = stages(STARTING, RETURNED, PROTECTED)
+        good = stages(STARTING, RETURNED + b"".join(WINDOW), PROTECTED)
         self.assertIsNone(good["problem"])
         self.assertFalse(good["missing"])
+        self.assertEqual(good["last_confirmed"], "frame-closed")
+        for i in range(len(WINDOW)):
+            partial = stages(STARTING, RETURNED + b"".join(WINDOW[:i] + WINDOW[i+1:]), PROTECTED)
+            self.assertTrue(partial["problem"] or partial["missing"])
         for late in (PROBE + RESUME, PROBE + trap("vector", 0, 0x3f80) + RESUME,
                      PROBE + VECTOR + trap("resumed", 0x92, 0x3f80),
                      PROBE + VECTOR + RESUME.replace(b"EL1t", b"EL1h"),
@@ -236,7 +258,7 @@ class BootEvidence(unittest.TestCase):
                 # second VM only has a fresh partial CPU trace.
                 serial = STARTING + REPORT
                 (evidence_dir / "serial.log").write_bytes(serial)
-                watch.trace.write_bytes(RETURNED if evidence_dir.name == "checkpoint-1" else EFI)
+                watch.trace.write_bytes(RETURNED + b"".join(WINDOW) if evidence_dir.name == "checkpoint-1" else EFI)
                 watch.sample(serial)
                 return serial, MACHINE_MAP
 

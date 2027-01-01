@@ -10,6 +10,12 @@
 // Read-only. Must precede the first handoff load and any VBAR change.
 bool arm_check_handoff(const struct handoff *boot, size_t bytes);
 bool arm_prepare(void);
-bool arm_protect(const struct handoff *boot, uintptr_t uart, uintptr_t bank);
+bool arm_protect(const struct handoff *boot, uintptr_t uart, uintptr_t bank, uintptr_t frame);
 uint64_t arm_probe(void);
 void arm_order(void);
+
+// One charged frame on the sole CPU. Close after every successful open,
+// including a failed byte comparison. No owner change on either path.
+volatile uint8_t *arm_open(uintptr_t frame);
+uint64_t arm_difference(const volatile uint64_t *base, uint64_t expected);
+bool arm_close(void);

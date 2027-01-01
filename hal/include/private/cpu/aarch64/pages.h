@@ -1,7 +1,7 @@
 // hal/include/private/cpu/aarch64/pages.h  |  Identity map for the A53 checkpoint.
 //
-// One 2 MiB image window and one PL011 page in distinct 1 GiB windows
-// below 512 GiB. No block descriptors or second root. See hal/docs/arm.md.
+// Two immutable TTBR0 choices share the image and PL011 mappings.
+// Only the temporary root reaches the charged page. See hal/docs/arm.md.
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 
 #pragma once
@@ -12,12 +12,14 @@ struct arm_tables {
     alignas(PAGE) uint64_t root[ARM_ENTRIES], low[ARM_ENTRIES];
     uint64_t ram[ARM_ENTRIES], image[ARM_ENTRIES];
     uint64_t io[ARM_ENTRIES], uart[ARM_ENTRIES];
+    uint64_t window_root[ARM_ENTRIES], window_low[ARM_ENTRIES];
+    uint64_t window_ram[ARM_ENTRIES], window[ARM_ENTRIES];
 };
-static_assert(sizeof(struct arm_tables) == 6 * PAGE);
+static_assert(sizeof(struct arm_tables) == 10 * PAGE);
 
 struct arm_layout {
     uintptr_t base, text, ro, data, data_end, end;
-    uintptr_t main_guard, trap_guard, tables, uart;
+    uintptr_t main_guard, trap_guard, tables, uart, frame;
 };
 
 // Decode the linked image's first page without trusting a handoff
@@ -86,11 +88,22 @@ static inline bool arm_handoff(const uint8_t *pe, struct arm_layout *l,
         && boot->image == l->base && boot->image_bytes == l->end - l->base;
 }
 
-static inline bool arm_pages(struct arm_tables *t, const struct arm_layout *l) {
+static inline bool arm_entry(volatile uint64_t *slot, uint64_t value, bool build) {
+    if (build) *slot = value;
+    return *slot == value;
+}
+
+// Write and read back each entry before takeover. Afterwards compare
+// in place, including all unused slots, without following any pointer
+// from a descriptor. Only the three shared tables can occur in both walks.
+static inline bool arm_describe(struct arm_tables *t, const struct arm_layout *l, bool build) {
     enum { MAIN = PAGE + STACK_BYTES, TRAP = 2 * PAGE };
     uintptr_t base = l->base, io = l->uart, main = l->main_guard;
     uintptr_t trap = l->trap_guard, root = l->tables;
-    if (!base || !io || (base | io | main | trap | root | l->text | l->ro | l->data | l->end) % PAGE
+    uintptr_t frame = l->frame;
+    if (!base || !io || !frame || frame % PAGE || (frame >> 30) != (base >> 30)
+        || (frame >> 21) == (base >> 21)
+        || (base | io | main | trap | root | l->text | l->ro | l->data | l->end) % PAGE
         || base >= l->text || l->text >= l->ro || l->ro >= l->data || l->data >= l->end
         || (base >> 21) != ((l->end - 1) >> 21) || base >> 39 || io >> 39
         || (base >> 30) == (io >> 30)
@@ -101,26 +114,44 @@ static inline bool arm_pages(struct arm_tables *t, const struct arm_layout *l) {
         || !arm_separate(main, MAIN, root, sizeof *t)
         || !arm_separate(trap, TRAP, root, sizeof *t)) return false;
 
-    // Clear even unused entries. 11 means next table above level 3
-    // and a page at level 3. Only the two stacks permit RAM writes.
-    for (unsigned i = 0; i < sizeof *t; ++i) ((volatile uint8_t *)t)[i] = 0;
-    t->root[0] = (root + PAGE) | 3;
-    t->low[base >> 30] = (root + 2 * PAGE) | 3;
-    t->ram[(base >> 21) & 511] = (root + 3 * PAGE) | 3;
-    t->low[io >> 30] = (root + 4 * PAGE) | 3;
-    t->io[(io >> 21) & 511] = (root + 5 * PAGE) | 3;
-    // AF, UXN and EL1-only throughout. MAIR slot 0 is Device-nGnRnE.
+    // 11 selects a table above L3 and a page at L3. AF, UXN and
+    // EL1-only throughout. Slot 0 is Device, slot 1 inner-shareable WB.
     const uint64_t page = 3 | (1 << 10) | (1ULL << 54);
     const uint64_t pxn = 1ULL << 53;
-    t->uart[(io >> 12) & 511] = io | page | pxn | (2 << 8);
-    for (uintptr_t a = base; a < l->end; a += PAGE) {
-        if (a == main || a == trap) continue;
-        // Slot 1 is Normal WB, inner shareable. AP[2] marks read-only.
-        uint64_t pte = a | page | (3 << 8) | (1 << 2);
-        if (a < l->text || a >= l->ro) pte |= pxn;
-        if (!arm_inside(a, PAGE, main + PAGE, main + MAIN) && a != trap + PAGE)
-            pte |= 1 << 7;
-        t->image[(a >> 12) & 511] = pte;
+    const uint64_t normal = page | (3 << 8) | (1 << 2);
+    const uintptr_t table = root | 3;
+    for (unsigned i = 0; i < ARM_ENTRIES; ++i) {
+        uintptr_t a = (base & ~(512ULL * PAGE - 1)) + i * PAGE;
+        uint64_t pte = 0;
+        if (base <= a && a < l->end && a != main && a != trap) {
+            pte = a | normal;
+            if (a < l->text || a >= l->ro) pte |= pxn;
+            if (!arm_inside(a, PAGE, main + PAGE, main + MAIN) && a != trap + PAGE)
+                pte |= 1 << 7;  // AP[2] makes every non-stack image page read-only.
+        }
+        uint64_t device = i == (io >> 30) ? table + 4 * PAGE : 0;
+        uint64_t image = i == ((base >> 21) & 511) ? table + 3 * PAGE : 0;
+        bool ram = i == (base >> 30), extra = i == ((frame >> 21) & 511);
+        uint64_t uart = i == ((io >> 12) & 511) ? io | page | pxn | (2 << 8) : 0;
+        uint64_t leaf = i == ((frame >> 12) & 511) ? frame | normal | pxn : 0;
+        if (!arm_entry(&t->root[i], i ? 0 : table + PAGE, build)
+            || !arm_entry(&t->low[i], ram ? table + 2 * PAGE : device, build)
+            || !arm_entry(&t->ram[i], image, build)
+            || !arm_entry(&t->image[i], pte, build)
+            || !arm_entry(&t->io[i], i == ((io >> 21) & 511) ? table + 5 * PAGE : 0, build)
+            || !arm_entry(&t->uart[i], uart, build)
+            || !arm_entry(&t->window_root[i], i ? 0 : table + 7 * PAGE, build)
+            || !arm_entry(&t->window_low[i], ram ? table + 8 * PAGE : device, build)
+            || !arm_entry(&t->window_ram[i], extra ? table + 9 * PAGE : image, build)
+            || !arm_entry(&t->window[i], leaf, build)) return false;
     }
     return true;
+}
+
+static inline bool arm_pages(struct arm_tables *t, const struct arm_layout *l) {
+    return arm_describe(t, l, true);
+}
+
+static inline bool arm_tables_match(struct arm_tables *t, const struct arm_layout *l) {
+    return arm_describe(t, l, false);
 }

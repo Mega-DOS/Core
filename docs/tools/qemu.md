@@ -445,10 +445,25 @@ the final logs contain more data after QEMU stops.
 | `probe-el1t` | The CPU is still at EL1, now using the guarded ordinary stack as SP_EL0. |
 | `vector-el1h` | The SVC reached the current-level SP0 vector with a different stack. |
 | `returned-el1t` | The first instruction after SVC has the original stack and the checked result in X0. |
+| `frame-before` and `frame-open` | The CPU reached the translation probe before opening the window and again after the switch. |
+| `frame-dirty`, `frame-preserved` and `frame-cleared` | The CPU reached the comparison loop exit before refusal, after refusal and on retry. |
+| `frame-closed` | The CPU reached the final translation probe. |
+
+For the frame stages, `last_confirmed` names the latest probe reached
+in order. Even `frame-closed` can appear in a failed attempt. Look for
+`outcome` set to `passed` and the [`protection` record](../../test/virt/protection.py)
+in that boot's `progress.json`. The check verifies the temporary EL1
+mapping, EL0 denial, two full-page matches against `0xA5` and one
+against zero. It also verifies the restored root, final translation
+faults and a charge slot inside the active stack at every frame sample
+and at the final stop.
 
 TCG logs four PCs decoded from the linked PE on the refusal boot
-and seven on each good boot. The [full protection check](../../hal/docs/arm.md)
-requires `machine.json` and `physical.bin` from the same stop.
+and nine on each good boot. The positive trace uses `cpu,nochain` so
+direct block chaining cannot skip later visits to the two frame probes.
+The [full protection check](../../hal/docs/arm.md) compares both roots
+and the persistent charge with `machine.json` and `physical.bin` from
+the same stop. The separate `frame.bin` must contain exactly 4,096 zeros.
 Both engines have logged consecutive identical EFI entry snapshots.
 The observer lists adjacent byte-identical repeats of a confirmed stage
 in `repeated_frames` and preserves every byte in the trace. Repeats

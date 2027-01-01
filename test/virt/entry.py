@@ -64,11 +64,23 @@ def entry_points(image, protected=False):
     if protected and code.count(probe) == 1 and code.index(probe) % 4 == 0:
         pc = base + rva + code.index(probe)
         points.update(probe=pc, vector=(pc + 12 + 2047) & -2048, resumed=pc + 8)
+    if protected:
+        # Observe all four AT results before the first STP. Also follow
+        # the byte loop to its exit, before MOV replaces the slot pointer.
+        for name, pattern in (
+                ("access", "0d7438d5 01000014 2a2c00a9 2c3401a9"),
+                ("compared", "5f0540f1 63ffff54 e0030baa c0035fd6")):
+            signature = bytes.fromhex(pattern)
+            if code.count(signature) == 1 and code.index(signature) % 4 == 0:
+                points[name] = base + rva + code.index(signature) + 8
     return points
 
 
 STAGES = ("disk-loading", "disk-starting", "efi-entry", "firmware-exit", "switch-entry", "native-el1")
 PROTECTED = ("probe-el1t", "vector-el1h", "returned-el1t")
+WINDOW = (("access", "frame-before"), ("access", "frame-open"),
+          ("compared", "frame-dirty"), ("compared", "frame-preserved"),
+          ("compared", "frame-cleared"), ("access", "frame-closed"))
 DISK = re.compile(rb'BdsDxe: (loading|starting) (Boot[0-9A-F]{4}) "UEFI QEMU NVMe Ctrl MD0001 1" '
                   rb'from PciRoot\(0x0\)/Pci\(0x1,0x0\)/NVMe\(0x1,00-00-00-00-00-00-00-00\)\r\n')
 REGISTERS = [b"PC", *(f"X{i:02}".encode() for i in range(31)), b"SP"]
@@ -100,7 +112,10 @@ def stages(serial, trace, points):
     # The traces are separate streams. A complete CPU frame can confirm
     # entry even when the UART lost a line. Keep the gap in missing[].
     expected = "efi"
-    required = STAGES + PROTECTED if "probe" in points else STAGES
+    required = STAGES
+    if "probe" in points:
+        required += PROTECTED + tuple(name for _, name in WINDOW)
+    step = 0
     previous = None
     repeated = []
     for block in frames(trace):
@@ -121,12 +136,12 @@ def stages(serial, trace, points):
         if frame[b"PC"] != points.get(expected):
             problem = "Unexpected CPU trace order"
             break
-        sp0 = expected in ("probe", "resumed")
+        sp0 = expected in ("probe", "resumed", "access", "compared")
         state = int(words[-3].split(b"=")[1], 16)
         if words[-1] != (b"EL1t" if sp0 else b"EL1h") or state & 15 != (4 if sp0 else 5):
             problem = "Expected EL1t CPU state" if sp0 else "Expected EL1h CPU state"
             break
-        if expected in ("probe", "vector", "resumed") and state & 0x3c0 != 0x3c0:
+        if (sp0 or expected == "vector") and state & 0x3c0 != 0x3c0:
             problem = "Unmasked exception at protected checkpoint"
             break
         if expected == "efi":
@@ -167,12 +182,16 @@ def stages(serial, trace, points):
                 break
             seen.append("vector-el1h")
             expected = "resumed"
-        else:
+        elif expected == "resumed":
             if frame[b"X00"] != 0x93 or any(frame[k] != probe[k] for k in REGISTERS[2:]):
                 problem = "Invalid SVC return"
                 break
             seen.append("returned-el1t")
-            expected = None
+            expected = WINDOW[0][0]
+        else:
+            seen.append(WINDOW[step][1])
+            step += 1
+            expected = WINDOW[step][0] if step < len(WINDOW) else None
         previous = block
     return dict(last_confirmed=seen[-1] if seen else None, observed=seen,
                 missing=[name for name in required if name not in seen],
@@ -200,7 +219,10 @@ class BootTrace:
 
     def options(self):
         filters = ",".join(f"{pc:#x}+1" for pc in self.points.values())
-        return ["-d", "cpu", "-dfilter", filters, "-D", str(self.trace)]
+        # Direct block chaining can skip the second and third visits to
+        # a probe. Keep the same PC filter, including on the refusal boot.
+        logging = "cpu,nochain" if "access" in self.points else "cpu"
+        return ["-d", logging, "-dfilter", filters, "-D", str(self.trace)]
 
     def save(self):
         # A supervisor timeout can kill the observer too. Leave the last
@@ -234,7 +256,7 @@ class BootTrace:
         self.save()
 
     def require_complete(self):
-        required = 7 if self.snapshot is not None else 4
+        required = 9 if self.snapshot is not None else 4
         if self.record["problem"] or self.record["missing"] or len(set(self.points.values())) != required:
             raise ValueError(f"Incomplete Arm boot trace: {self.record['problem']}, missing {self.record['missing']}")
 

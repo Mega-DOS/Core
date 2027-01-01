@@ -11,7 +11,7 @@ import re
 from struct import unpack_from
 
 from test.virt.checkpoint import CHECKPOINT, PAGE_BYTES as PAGE, RAM_PAGES, machine_ranges
-from test.virt.entry import frames
+from test.virt.entry import entry_points, frames
 from test.virt.registers import registers
 
 
@@ -20,14 +20,14 @@ def require(condition, description):
         raise ValueError("Arm protection: " + description)
 
 
-def walk(memory, base, root, data):
+def walk(memory, base, root, data, count=6):
     """Decode every reachable descriptor. Forbid blocks and table aliases."""
     pending = [(root, 0, 0)]
     tables, leaves = set(), {}
     while pending:
         address, level, prefix = pending.pop()
         require(address % PAGE == 0 and data <= address <= base + len(memory) - PAGE
-                and address not in tables and len(tables) < 6, "invalid translation table")
+                and address not in tables and len(tables) < count, "invalid translation table")
         tables.add(address)
         for index, entry in enumerate(unpack_from("<512Q", memory, address - base)):
             if not entry:
@@ -41,8 +41,15 @@ def walk(memory, base, root, data):
             else:
                 require(entry & 0x0000fffffffff000 == va, "nonidentity mapping")
                 leaves[va] = entry ^ va
-    require(len(tables) == 6, "unexpected table count")
+    require(len(tables) == count, "unexpected table count")
     return tables, leaves
+
+
+def check_window(memory, base, root, data, tables, leaves, page):
+    other, active = walk(memory, base, root, data, count=7)
+    require(len(other & tables) == 3 and page not in leaves
+            and active == {**leaves, page: 0x60000000000707}, "unexpected temporary alias or rights")
+    return other
 
 
 def inventory(memory, offset, ram, sq, cq, first, old_sp):
@@ -123,14 +130,57 @@ def check_devices(mtree, devices):
             "live controller or inherited queues")
 
 
-def sample_cpu(trace, pc):
+def samples(trace, pc):
+    previous = None
     for block in frames(trace):
+        if block == previous:
+            continue
+        previous = block
         if block.split()[:1] == [f"PC={pc:016x}".encode()]:
-            return {k.decode(): int(v, 16) for k, v in re.findall(rb"(\w+)=([0-9a-f]+)", block)}
-    raise ValueError("Missing Arm CPU sample")
+            yield {k.decode(): int(v, 16) for k, v in re.findall(rb"(\w+)=([0-9a-f]+)", block)}
 
 
-def inspect(image, memory, state, trace, points, serial, mtree, sector):
+def sample_cpu(trace, pc):
+    sample = next(samples(trace, pc), None)
+    require(sample is not None, "missing CPU sample")
+    return sample
+
+
+def check_frame(memory, base, root, page, top, final_sp, access, checks, physical):
+    """Cross-check translation probes, byte loops, the actual slot and QMP RAM."""
+    pointers = [final_sp] + [s["SP"] for s in access + checks]
+    require(len(access) == len(checks) == 3 and all(
+        top - 4 * PAGE <= sp < top and sp % 16 == 0 for sp in pointers),
+        "missing frame observation or invalid stack")
+    before, live, after = access
+    require(all(s["X00"] == page for s in access), "changed translation target")
+    # On a PAR_EL1 fault bit 0 is set and bits 6:1 hold the status.
+    # Mask both fields together. Status 6 (L2 translation fault) gives
+    # 13 with the fault bit, status 15 (L3 permission fault) gives 31.
+    for s in (before, after):
+        require(s["X09"] == root and all(s[f"X{i}"] & 0x7f == 13 for i in range(10, 14)),
+                "missing L2 translation fault")
+    require(live["X09"] != root and live["X12"] & 0x7f == live["X13"] & 0x7f == 31,
+            "EL0 access or missing temporary root")
+    # With bit 0 clear, bits 63:56 must report Normal write-back (0xff).
+    # Bits 47:12 give the output page address, excluding the 4 KiB offset
+    # and the other attributes. Check both EL1 translations independently.
+    for par in (live["X10"], live["X11"]):
+        require(not par & 1 and par >> 56 == 0xff and par & 0x0000fffffffff000 == page,
+                "wrong EL1 backing or cache attribute")
+    slot = checks[0]["X00"]
+    # The stack grows down. Both 64-bit fields must lie in [SP, top)
+    # at every translation probe, each comparison and the final stop.
+    require(slot % 8 == 0 and max(pointers) <= slot <= top - 16
+            and unpack_from("<QQ", memory, slot - base) == (page, PAGE), "lost native charge")
+    for s, expected in zip(checks, (0xa5, 0xa5, 0)):
+        require((s["X00"], s["X01"], s["X09"], s["X10"], s["X11"])
+                == (slot, expected, page, PAGE, 0), "wrong byte comparison")
+    require(physical == bytes(PAGE), "incomplete or dirty physical frame")
+    return slot
+
+
+def inspect(image, memory, state, trace, points, serial, mtree, sector, physical):
     ram, uart = machine_ranges(mtree)
     require(ram == (0x40000000, RAM_PAGES * PAGE) and uart == (0x9000000, PAGE), "board ranges")
     check_devices(mtree, state)
@@ -178,8 +228,15 @@ def inspect(image, memory, state, trace, points, serial, mtree, sector):
     stacks = set(range(top - 4 * PAGE, top, PAGE)) | {exception - PAGE}
     guards = {top - 5 * PAGE, exception - 2 * PAGE}
     tables, leaves = walk(memory, base, regs["TTBR0_EL1"], data)
-    owned = tables | guards | stacks
-    require(len(owned) == 13 and min(owned) >= data and max(owned) < base + end
+    page = int(fields[11], 16)
+    require(state["frame"] == page and int(fields[12]) + 1 == counts["conventional"],
+            "wrong physical capture or charge count")
+    access = list(samples(trace, points["access"]))
+    checks = list(samples(trace, points["compared"]))
+    slot = check_frame(memory, base, regs["TTBR0_EL1"], page, top, active["SP"], access, checks, physical)
+    window = check_window(memory, base, access[1]["X09"], data, tables, leaves, page)
+    owned = tables | window | guards | stacks
+    require(len(owned) == 17 and min(owned) >= data and max(owned) < base + end
             and not any(a < native["X00"] + native["X01"] and native["X00"] < a + PAGE for a in owned),
             "overlapping stack, guard, record or tables")
     check_loader_read(memory, base, data, native["X00"], owned, sector)
@@ -194,6 +251,11 @@ def inspect(image, memory, state, trace, points, serial, mtree, sector):
                            0x60000000000707 if a in stacks else 0x60000000000787)
     require(leaves == expected, "unexpected mapping or permission")
     return dict(**counts, table_pages=sorted(tables), guards=sorted(guards), stack_pages=sorted(stacks),
+                window_tables=sorted(window), frame=page, charge_slot=slot, remaining=int(fields[12]),
+                roots=[s["X09"] for s in access],
+                translations=[[s[f"X{i}"] for i in range(10, 14)] for s in access],
+                comparisons=[[s["X01"], s["X10"], s["X11"]] for s in checks],
+                frame_sha256=sha256(physical).hexdigest(),
                 code_pages=(ro - text) // PAGE, device=uart[0], lendable=0,
                 physical_sha256=sha256(memory).hexdigest())
 
@@ -209,6 +271,13 @@ class Snapshot:
         size = unpack_from("<I", self.image, opt + 56)[0]
         require(0 < size <= 2 << 20, "invalid image extent")
         execute("pmemsave", val=0x41000000, size=size, filename=str(self.folder / "physical.bin"))
+        # Read exactly one page in the known RAM bank. The independent
+        # inventory must later agree on its owner, attributes and address.
+        points = entry_points(self.image, protected=True)
+        require("access" in points, "missing access probe")
+        page = sample_cpu((self.folder / "entry.trace").read_bytes(), points["access"])["X00"]
+        require(0x40000000 <= page < 0x48000000 and page % PAGE == 0, "unsafe frame address")
+        execute("pmemsave", val=page, size=PAGE, filename=str(self.folder / "frame.bin"))
 
         def hmp(command):
             return execute("human-monitor-command", **{"command-line": command})
@@ -224,7 +293,7 @@ class Snapshot:
             return result
 
         cpu = {k: int(v, 16) for k, v in re.findall(r"\b(PC|SP|PSTATE)=([0-9a-f]+)", hmp("info registers"))}
-        state = dict(cpu=cpu, system=registers(work / "regs", deadline),
+        state = dict(cpu=cpu, frame=page, system=registers(work / "regs", deadline),
                      pci=words(0x4010008000, 36), nvme=words(0x8000000000, 14))
         with (self.folder / "machine.json").open("x") as stream:
             json.dump(state, stream, indent=2)
@@ -232,4 +301,5 @@ class Snapshot:
     def verify(self, watch, serial, mtree):
         return inspect(self.image, (self.folder / "physical.bin").read_bytes(),
                        json.loads((self.folder / "machine.json").read_text()),
-                       watch.cpu, watch.points, serial, mtree, self.sector)
+                       watch.cpu, watch.points, serial, mtree, self.sector,
+                       (self.folder / "frame.bin").read_bytes())

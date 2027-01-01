@@ -24,7 +24,8 @@ SERVICES = {
 # Each procedure returns via its incoming X30, with no stack adjustment
 # across a C call. The vector uses banked SP_EL1. It cannot reach C or
 # re-enter itself (an exception on SP_EL1 parks in the SPx group).
-LEAVES = ("arm_prepare", "arm_install", "arm_probe", "arm_order")
+LEAVES = ("arm_prepare", "arm_install", "arm_probe", "arm_order",
+          "arm_switch", "arm_access", "arm_difference")
 TRAP_BYTES = 32
 PROTECT = [
     ".text", ".globl arm_prepare", "arm_prepare:",
@@ -50,6 +51,15 @@ PROTECT = [
     "cmp x10, x9", "b.ne fatal", "mrs x9, SPSR_EL1", "and x9, x9, #0x3ff",
     "cmp x9, #0x3c4", "b.ne fatal", f"ldp x9, x10, [sp], #{TRAP_BYTES}",
     "mov x0, #0x93", "eret", ".globl arm_order", "arm_order:", "dsb sy", "ret",
+    ".globl arm_switch", "arm_switch:", "dsb sy", "msr TTBR0_EL1, x0", "isb",
+    "tlbi vmalle1", "dsb sy", "isb", "ret",
+    ".globl arm_access", "arm_access:", "mrs x9, TTBR0_EL1",
+    "at s1e1r, x0", "isb", "mrs x10, PAR_EL1", "at s1e1w, x0", "isb", "mrs x11, PAR_EL1",
+    "at s1e0r, x0", "isb", "mrs x12, PAR_EL1", "at s1e0w, x0", "isb", "mrs x13, PAR_EL1",
+    "b sampled", "sampled:", "stp x10, x11, [x1]", "stp x12, x13, [x1, #16]", "mov x0, x9", "ret",
+    ".globl arm_difference", "arm_difference:", "ldr x9, [x0]", "mov x10, #0", "mov x11, #0",
+    "check_byte:", "ldrb w12, [x9, x10]", "eor x12, x12, x1", "orr x11, x11, x12",
+    "add x10, x10, #1", "cmp x10, #4096", "b.lo check_byte", "mov x0, x11", "ret",
 ]
 
 
