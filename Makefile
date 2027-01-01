@@ -62,6 +62,15 @@ MONITOR_SOURCES = executive/lib/display/text.c executive/lib/display/font.c \
 	monitor/io/format.c monitor/run/lifecycle.c monitor/buffers/commands.c monitor/storage/checks.c \
 	drivers/gpt/gpt.c monitor/run/program.c monitor/buffers/buffers.c monitor/io/stream.c monitor/io/transfer.c
 
+.PHONY: test-client-arena
+test-host: test-client-arena
+
+test-client-arena:
+	$(HOST_CC) executive/test/arena_client.c executive/lib/client/arena.c -o .build/arena-client
+	.build/arena-client
+	$(HOST_CC) executive/test/test_client_arena.c executive/lib/client/arena.c -o .build/test-client-arena
+	.build/test-client-arena
+
 .PHONY: tui test-tui test-field test-grid test-grid-live
 tui:
 	python3 -B -m tui.tools.build

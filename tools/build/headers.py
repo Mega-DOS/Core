@@ -40,6 +40,9 @@ def access(source, arch, root, public=False):
     relative = source.relative_to(root)
     part = relative.parts
     owner = part[0]
+    if relative in (Path("executive/lib/client/arena.c"), Path("executive/test/arena_client.c"),
+                    Path("executive/test/test_client_arena.c")):
+        return [], [root / "executive/include/private/client"]
     if owner == "tui" or relative in (TUI_HEADER, TUI_SECOND):
         internal = part[:2] == ("tui", "lib") or relative == Path("tui/test/test_field.c")
         private = [root / "tui/include/private"] if internal and not public else []

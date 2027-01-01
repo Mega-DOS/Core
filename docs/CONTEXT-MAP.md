@@ -23,6 +23,7 @@ describes responsibilities. Follow these links to the current implementation.
 | HAL | Owns translations, protection, interrupts, timers, device bindings, and reset. | [`hal/cpu/x86_64/cpu.c`](../hal/cpu/x86_64/cpu.c) · [HAL guide](../hal/docs/README.md) · [x64 user mappings](../hal/cpu/x86_64/layout.c) |
 | Microkernel | Owns thread and Process execution, isolation, authority, communication, synchronization, preemption, and placement policy. | [Process](../microkernel/process.c) · [frame ownership](../microkernel/docs/frames.md) · [pool](../microkernel/frame_pool.c) · [placement planner](../microkernel/placement.c) · [boot directory decoder](../microkernel/handoff.c) · [microkernel guide](../microkernel/docs/README.md) |
 | Executive | Groups future services for objects, streams and namespaces in one job. Its first reusable library renders text into a surface checked and mapped by HAL. | [Stage 0 renderer](../executive/lib/display/text.c) · [Workstation grid](../executive/lib/display/bitmap.c) · [Bitmap font](../executive/lib/display/workstation.c) · [Executive guide](../executive/docs/README.md) |
+| Client arena | Lends aligned byte ranges from an ordinary application's own storage. | [Library](../executive/lib/client/arena.c) · [Counted result](../executive/docs/arena.md) |
 | TUI library | Draws into application storage and handles focus and editing within one client. | [Public C header](../executive/include/public/md/executive/tui.h) · [Controls](../tui/lib/tui.c) · [Private UTF-8 field](../tui/lib/field.c) · [Client guide](../tui/docs/README.md) |
 | Drivers | Own device protocols and device-specific request handling in isolated programs. | [`drivers/nvme/nvme.c`](../drivers/nvme/nvme.c) · [driver guide](../drivers/docs/README.md) |
 | Monitor | Stage 0's privileged developer and recovery interface. It can inspect and operate the current machine before user-space services exist. | [`monitor/monitor.c`](../monitor/monitor.c) · [monitor guide](../monitor/docs/README.md) · [serial protocol](../monitor/docs/serial-protocol.md) |
@@ -108,6 +109,9 @@ and [host checks](../test/host/test_kernel_image.py). The example never boots.
   from the [surface owner](../executive/test/grid_surface.c) through the
   [host check](../test/host/test_grid.py) or the [Q35 check](../test/q35/execution/check_grid.py).
   Then [follow a one-pixel refusal through COM1](../executive/docs/README.md#follow-a-one-pixel-refusal-through-com1).
+- [Pack two words](../executive/docs/arena.md) in the
+  [ordinary client](../executive/test/arena_client.c). Compare its exact fit
+  with the [guarded refusal cases](../executive/test/test_client_arena.c).
 - [Follow a split UTF-8 character](../tui/docs/README.md#edit-counted-utf-8-on-the-host)
   through the [field fixture](../tui/test/test_field.c) and compare
   the original bytes with the displayed cells.
