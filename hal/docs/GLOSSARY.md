@@ -41,6 +41,12 @@ The firmware's binary description of the Arm board. Each address or length uses 
 
 The Arm UART selected by the device tree's standard output path. The checkpoint uses its inherited configuration for bounded [serial output](uefi.md#armvirt-serial-checkpoint).
 
+**EL1**
+
+The AArch64 exception level used by the privileged kernel. EL1t uses
+SP_EL0 as its stack pointer. EL1h uses SP_EL1. Both execute with EL1
+privilege. See the [controlled exception](arm.md).
+
 **Boot route**
 
 The [UEFI device path](uefi.md#which-controller-did-firmware-use) from the firmware root through a PCI function to the boot [namespace and partition](../../drivers/docs/GLOSSARY.md). The HAL matches the root and function to the hardware before granting DMA.

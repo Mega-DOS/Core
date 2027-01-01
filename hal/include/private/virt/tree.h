@@ -11,6 +11,7 @@
 struct virt_resources {
     struct memory_profile memory;
     struct span uart;
+    struct span ecam, high_mmio;  // Independently validated PCI host windows.
 };
 
 bool virt_tree(const uint8_t *tree, size_t available, struct virt_resources *out);

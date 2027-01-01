@@ -32,6 +32,8 @@ REPORT = (b"UEFI revision 131142 firmware 42\r\n"
           b"MD-CORE AArch64 virt-10.0 DT PL011 base 9A00000 bytes 4096\r\n"
           b"Boot NVMe GPT EFI/BOOT/BOOTAA64.EFI\r\n"
           b"RAM base 48000000 pages 32768 conventional 23000 image 8 retained 9760\r\n"
+          b"EL1 SVC 93 returned  NVMe stopped  queues held 4F000000 4F001000\r\n"
+          b"Boot pages held 6500  candidate 48000000 unmapped  lendable 0\r\n"
           + SUCCESS)
 MACHINE_MAP = ("FlatView #0\r\n"
                ' AS "memory", root: system\r\n'
@@ -60,9 +62,35 @@ EFI = frame("efi")
 EXITED = EFI + frame("exit_return", x0=0)
 ENTER = EXITED + frame("enter")
 NATIVE = ENTER + frame("native", sp=0x4000)
+PROTECTED = dict(POINTS, probe=0x1200, vector=0x1800, resumed=0x1208)
+
+
+def trap(name, x0, sp):
+    with patch.dict(POINTS, PROTECTED):
+        state = frame(name, x0=x0, sp=sp)
+    if name == "vector":
+        return state.replace(b"00000005 ----", b"000003c5 ----")
+    return state.replace(b"00000005 ---- EL1h", b"000003c4 ---- EL1t")
+
+
+PROBE = trap("probe", 11, 0x3f80)
+VECTOR = trap("vector", 0, 0x9000)
+RESUME = trap("resumed", 0x93, 0x3f80)
+RETURNED = NATIVE + PROBE + VECTOR + RESUME
 
 
 class BootEvidence(unittest.TestCase):
+    def test_vector_requires_its_own_stack_and_checked_return(self):
+        good = stages(STARTING, RETURNED, PROTECTED)
+        self.assertIsNone(good["problem"])
+        self.assertFalse(good["missing"])
+        for late in (PROBE + RESUME, PROBE + trap("vector", 0, 0x3f80) + RESUME,
+                     PROBE + VECTOR + trap("resumed", 0x92, 0x3f80),
+                     PROBE + VECTOR + RESUME.replace(b"EL1t", b"EL1h"),
+                     PROBE + VECTOR + RESUME.replace(b"03c4", b"0004")):
+            with self.subTest(late=late[-50:]):
+                self.assertTrue(stages(STARTING, NATIVE + late, PROTECTED)["problem"])
+
     def image(self):
         # A single synthetic .text containing a service call, the X16
         # dispatcher and the stack stub with a backward BL. Never booted.
@@ -208,11 +236,13 @@ class BootEvidence(unittest.TestCase):
                 # second VM only has a fresh partial CPU trace.
                 serial = STARTING + REPORT
                 (evidence_dir / "serial.log").write_bytes(serial)
-                watch.trace.write_bytes(NATIVE if evidence_dir.name == "checkpoint-1" else EFI)
+                watch.trace.write_bytes(RETURNED if evidence_dir.name == "checkpoint-1" else EFI)
                 watch.sample(serial)
                 return serial, MACHINE_MAP
 
             with patch.object(suite, "resolve", return_value=()), patch.object(suite, "describe", return_value={}), \
+                 patch.object(suite, "entry_points", return_value=PROTECTED), \
+                 patch.object(suite.Snapshot, "verify", return_value={}), \
                  patch.object(suite, "disk_image", return_value=b"disk"), self.assertRaisesRegex(ValueError, "trace"):
                 suite.run(port, args, guest)
             proof = json.loads(args.record.read_text())
@@ -227,6 +257,13 @@ class BootEvidence(unittest.TestCase):
 class ArmBoot(unittest.TestCase):
     def test_checkpoint_accepts_the_ram_and_uart_seen_by_the_cpu(self):
         self.assertEqual(report(REPORT, mtree=MACHINE_MAP), REPORT)
+
+    def test_reject_missing_return_and_wrong_holds(self):
+        for old, new in ((b"EL1 ", b"EL2 "), (b"SVC 93 returned", b""), (b"lendable 0", b"lendable 1"),
+                         (b"4F001000", b"4F000000"), (b"6500", b"9761"), (b"4F001000", b"4F001010"),
+                         (b"candidate 48000000", b"candidate 50000000")):
+            with self.subTest(new=new), self.assertRaises(ValueError):
+                report(REPORT.replace(old, new), mtree=MACHINE_MAP)
 
     def test_refuse_q35_before_opening_any_image(self):
         result = subprocess.run([sys.executable, "-B", virt.__file__],
@@ -284,10 +321,16 @@ with socket.socket(fileno=fd) as qmp, qmp.makefile('rb') as requests:
                     virt.boot("false", None, template, template, b"disk", timeout=2, terminals=(SUCCESS, REFUSAL))
 
     def test_checkpoint_must_stay_halted_until_the_host_stops_qemu(self):
+        for delay in (0.08, 0.25):
+            with self.subTest(delay=delay):
+                self.exiting_guest(delay)
+
+    def exiting_guest(self, delay):
         with TemporaryDirectory() as folder:
-            # A reset just after the marker exits QEMU with -no-reboot.
+            # A reset exits QEMU with -no-reboot. Exercise both sides
+            # of the 150 ms grace period, including EOF during QMP.
             script = Path(folder) / "fixture"
-            script.write_text(f"#!/bin/sh\nprintf '{REPORT.decode()}' > serial.log\nsleep 0.08\n")
+            script.write_text(f"#!/bin/sh\nprintf '{REPORT.decode()}' > serial.log\nsleep {delay}\n")
             script.chmod(0o700)
             with self.assertRaisesRegex(RuntimeError, "QEMU exited"):
                 virt.observe([script], Path(folder), timeout=1, terminals=(SUCCESS, REFUSAL))

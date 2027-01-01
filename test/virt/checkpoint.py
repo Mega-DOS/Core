@@ -19,11 +19,14 @@ RAM_PAGES = MACHINES["virt"].ram_mib * 1024 * 1024 // PAGE_BYTES
 HEX_ADDRESS = rb"(0|[1-9A-F][0-9A-F]{0,15})"
 CHECKPOINT = re.compile(
     rb"UEFI revision [0-9]{1,10} firmware [0-9]{1,10}\r\n"
-    rb"Native EL[12]  stack used ([0-9]{1,5})\r\n"
+    rb"Native EL1  stack used ([0-9]{1,5})\r\n"
     rb"MD-CORE AArch64 virt-10\.0 DT PL011 base " + HEX_ADDRESS + rb" bytes ([1-9][0-9]{0,19})\r\n"
     rb"Boot NVMe GPT EFI/BOOT/BOOTAA64\.EFI\r\n"
     rb"RAM base " + HEX_ADDRESS + rb" pages ([0-9]{1,5}) conventional ([0-9]{1,5}) "
-    rb"image ([0-9]{1,5}) retained ([0-9]{1,5})\r\n" + SUCCESS)
+    rb"image ([0-9]{1,5}) retained ([0-9]{1,5})\r\n"
+    rb"EL1 SVC 93 returned  NVMe stopped  queues held " + HEX_ADDRESS + b" " + HEX_ADDRESS +
+    rb"\r\nBoot pages held ([1-9][0-9]{0,4})  candidate " + HEX_ADDRESS +
+    rb" unmapped  lendable 0\r\n" + SUCCESS)
 
 
 def machine_ranges(mtree):
@@ -70,7 +73,9 @@ def report(serial, negative=False, *, mtree=None):
         if negative and native == REFUSAL:
             return native
         if not negative and (match := CHECKPOINT.fullmatch(native)):
-            used, uart_base, uart_size, ram_base, pages, *counts = match.groups()
+            used, uart_base, uart_size, ram_base, pages, *counts = match.groups()[:8]
+            sq, cq, held, first = match.groups()[8:]
+            addresses = {int(x, 16) for x in (sq, cq, first)}
             used, pages = int(used), int(pages)
             counts = tuple(map(int, counts))
             if (0 < used <= CPUS["aarch64"].stack and used % 16 == 0
@@ -80,5 +85,8 @@ def report(serial, negative=False, *, mtree=None):
                     raise ValueError("Arm checkpoint RAM does not match QEMU memory map")
                 if (int(uart_base, 16), int(uart_size)) != uart:
                     raise ValueError("Arm checkpoint PL011 does not match QEMU memory map")
+                if (not 2 <= int(held) <= counts[2] or len(addresses) != 3 or any(
+                        address % PAGE_BYTES or not ram[0] <= address < sum(ram) for address in addresses)):
+                    raise ValueError("Invalid Arm candidate or inherited queue charge")
                 return native
     raise ValueError(f"Invalid Arm checkpoint on PL011: {serial[-512:]!r}")

@@ -107,10 +107,12 @@ Path(sys.argv[sys.argv.index('--record') + 1]).write_text(json.dumps({proof!r}))
 """)
             return self.boot_arm("exit 0")
 
-        # The synthetic Arm report advances to the deliberately failing PC.
+        # Even two correct maps and markers cannot replace the live
+        # entry, exception and page-table evidence from these launches.
         error = run_proof(proof)
-        self.assertEqual(self.outcome("virt"), "passed", error)
-        self.assertIn("q35 failed", error)
+        self.assertEqual(self.outcome("virt"), "failed", error)
+        self.assertIn("Missing Arm attempt evidence", error)
+        self.assertEqual(self.outcome("q35"), "pending")
         for maps, message in (([MACHINE_MAP], "Expected two QEMU memory maps"),
                               ([MACHINE_MAP, ""], "Missing QEMU memory map"),
                               ([MACHINE_MAP, MACHINE_MAP.replace("0000000009a00fff", "0000000009a01fff")],

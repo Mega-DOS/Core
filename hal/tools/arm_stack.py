@@ -1,6 +1,7 @@
 """hal/tools/arm_stack.py  |  Bound Core's Arm loader and native stacks.
 
-The two checked stubs allocate nothing. Clang reports static frame sizes
+The EL1t synchronous vector uses 32 bytes of its own guarded page. No
+other checked stub allocates. Clang reports static frame sizes
 for C, including any saved link register. Firmware internals lie outside
 our call graph. See ../../docs/tools/README.md.
 
@@ -20,6 +21,37 @@ SERVICES = {
     "firmware_map": 56, "firmware_exit": 232,
 }
 
+# Each procedure returns via its incoming X30, with no stack adjustment
+# across a C call. The vector uses banked SP_EL1. It cannot reach C or
+# re-enter itself (an exception on SP_EL1 parks in the SPx group).
+LEAVES = ("arm_prepare", "arm_install", "arm_probe", "arm_order")
+TRAP_BYTES = 32
+PROTECT = [
+    ".text", ".globl arm_prepare", "arm_prepare:",
+    "mrs x9, DAIF", "and x9, x9, #0x3c0", "cmp x9, #0x3c0", "b.ne refused",
+    "mrs x9, SPSel", "cbz x9, refused", "mrs x9, SCTLR_EL1", "mov x10, #0x1005",
+    "and x9, x9, x10", "cmp x9, x10", "b.ne refused", "mrs x9, ID_AA64MMFR0_EL1",
+    "ubfx x10, x9, #28, #4", "cbnz x10, refused", "and x9, x9, #15", "cmp x9, #2",
+    "b.ne refused", "adr x9, vectors", "msr VBAR_EL1, x9", "isb", "mov x0, #1", "ret",
+    "refused:", "mov x0, #0", "ret",
+    ".globl arm_install", "arm_install:", "mrs x9, SCTLR_EL1", "bic x10, x9, #1",
+    "dsb sy", "msr SCTLR_EL1, x10", "isb", "tlbi vmalle1", "dsb sy", "isb",
+    "msr TTBR0_EL1, x0", "msr TTBR1_EL1, xzr", "mov x10, #0x3518",
+    "movk x10, #0xb598, lsl #16", "movk x10, #2, lsl #32", "msr TCR_EL1, x10",
+    "mov x10, #0xff00", "msr MAIR_EL1, x10", "isb", "orr x9, x9, #0x80000",
+    "msr SCTLR_EL1, x9", "isb", "mov x9, sp", "msr SP_EL0, x9",
+    "mov sp, x1", "msr SPSel, #0", "isb", "ret",
+    ".globl arm_probe", "arm_probe:", "mov x0, #0", "svc #0x93", "resumed:", "ret",
+    ".balign 2048", "vectors:", "b sync", ".rept 15", ".balign 128", "b fatal",
+    ".endr", ".balign 128", "fatal:", "wfe", "b fatal", "sync:",
+    f"stp x9, x10, [sp, #-{TRAP_BYTES}]!", "mrs x9, ESR_EL1", "mrs x10, ELR_EL1",
+    "stp x9, x10, [sp, #16]", "mov x10, #0x93", "movk x10, #0x5600, lsl #16",
+    "cmp x9, x10", "b.ne fatal", "mrs x10, ELR_EL1", "adr x9, resumed",
+    "cmp x10, x9", "b.ne fatal", "mrs x9, SPSR_EL1", "and x9, x9, #0x3ff",
+    "cmp x9, #0x3c4", "b.ne fatal", f"ldp x9, x10, [sp], #{TRAP_BYTES}",
+    "mov x0, #0x93", "eret", ".globl arm_order", "arm_order:", "dsb sy", "ret",
+]
+
 
 def check_stub(asm):
     # Keep directives in the comparison. An extra .word could encode an
@@ -27,6 +59,8 @@ def check_stub(asm):
     if asm.stem == "takeover":
         expected = [".text", ".globl enter", "enter:", "msr DAIFSet, #15",
                     "mov sp, x2", "bl kernel_entry", "1:", "wfe", "b 1b"]
+    elif asm.stem == "protect":
+        expected = PROTECT
     elif asm.stem == "efi":
         expected = [".text"]
         for name, offset in SERVICES.items():
@@ -59,7 +93,7 @@ def early_calls(ir, graph):
             continue
         # A stage-one translation probe uses one register input/output,
         # synchronizes PAR_EL1 and never touches the stack or transfers control.
-        if re.search(r'call i64 asm sideeffect "at s1e[12][rw], \$1\\0Aisb\\0Amrs \$0, par_el1", '
+        if re.search(r'call i64 asm sideeffect "at s1e(?:[12][rw]|0r), \$1\\0Aisb\\0Amrs \$0, par_el1", '
                      r'"=r,r,~\{memory\}"\(i64 %\w+\)', line):
             continue
         # A symbol in a quoted assembly string is never a direct call.
@@ -122,6 +156,7 @@ def arm_objects(port, work, sources, flags):
     compiler = port.cpu.compiler()
     objects = []
     graph = {name: set() for name in SERVICES}
+    graph.update({name: set() for name in LEAVES})
     graph["enter"] = {"kernel_entry"}
     early = {name: targets.copy() for name, targets in graph.items()}
     frames = dict.fromkeys(graph, 0)
@@ -158,7 +193,7 @@ def arm_objects(port, work, sources, flags):
         subprocess.run(compiler + ["-c", asm, "-o", obj], check=True)
         check_object(source, port.cpu, obj)
         objects.append(obj)
-    if stubs != {"efi", "takeover"}:
+    if stubs != {"efi", "takeover", "protect"}:
         raise ValueError("Missing Arm stubs")
     if graph.keys() != frames.keys():
         raise ValueError(f"Arm frame mismatch: {graph.keys() ^ frames.keys()}")
@@ -174,4 +209,7 @@ def arm_objects(port, work, sources, flags):
         print(f"{count:5d} / {budget:5d} bytes  {path}")
         if count > budget:
             raise ValueError(f"Stack budget exceeded for {entry}")
+    if TRAP_BYTES > 4096:
+        raise ValueError("Arm exception stack exceeded")
+    print(f"{TRAP_BYTES:5d} /  4096 bytes  SP_EL1 synchronous exception (separate)")
     return objects

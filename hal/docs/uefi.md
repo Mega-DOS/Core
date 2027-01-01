@@ -237,13 +237,10 @@ from the upstream EDK II pair used for the experiment's main table.
    level's address translation instructions to check read and write
    access without touching the UART. Both [PAR_EL1 results](https://support.arm.com/documentation/ddi0601/2022-06/AArch64-Registers/PAR-EL1--Physical-Address-Register)
    must name the original page with Device attributes.
-5. Native code [polls the selected PL011](../include/private/virt/pl011.h) up to
-   100,000 times for each byte. A full FIFO at the limit ends the attempt.
-   An unsafe binding never reaches a register. The guest prints and parks
-   with WFE. It retains the inherited translations, storage queues and
-   reservations. No page is reused. The guest makes no native NVMe
-   transfer. SMMUv3 is present but its isolation is untested. Interrupt
-   delivery, user mode and the interactive monitor remain future work.
+5. The valid handoff continues through [NVMe shutdown and protected EL1
+   return](arm.md). A bad version takes the earlier PL011 refusal path.
+   Both paths [poll the selected UART](../include/private/virt/pl011.h) up to
+   100,000 times per byte and park on a full FIFO at the limit.
 
 The [tree reader](../board/virt/tree.c) accepts FDT version 17 up to
 2 MiB. It follows absolute paths and aliases from `/chosen/stdout-path`,
@@ -258,7 +255,7 @@ NVMe boot fixture and CPU model remain requirements of this test.
 The addresses below come from the guest's tree. The host independently
 checks each successful report against the CPU view of QEMU's memory map.
 
-Both measured boots gave this serial report. The 64 bytes are the stack
+The earlier serial-only boots gave this report. The 64 bytes are the stack
 depth sampled in native entry. The static maximum includes its callees.
 
 ```text
@@ -275,7 +272,7 @@ It must produce `MD-CORE ARM HANDOFF REFUSED` and no success marker.
 The [host tests](../../test/host/test_virt.py) reject firmware-only output,
 truncated reports and inconsistent page totals.
 
-### Measured Arm inputs
+### Measured Arm inputs for the earlier serial-only boots
 
 QEMU 10.0.12, TCG, `virt-10.0`, one Cortex-A53, 128 MiB, GICv3, ACPI
 off, SMMUv3 with default bypass disabled, PL011, NVMe at 00:01.0 and

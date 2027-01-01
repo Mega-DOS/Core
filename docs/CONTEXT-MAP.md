@@ -20,7 +20,7 @@ describes responsibilities. Follow these links to the current implementation.
 | --- | --- | --- |
 | Hardware | Physical devices, interrupts, and time exposed by a machine. | Stage 0 runs on the emulated [Q35 machine](../tools/qemu/q35.py). |
 | Boot adapter | Calls UEFI, collects the evidence needed after firmware exits, and enters Stage 0. | [`hal/firmware/uefi/loader.c`](../hal/firmware/uefi/loader.c) · [UEFI and first boot](../hal/docs/uefi.md) · [first-run observations](../hal/docs/first-boot.md) |
-| HAL | Owns translations, protection, interrupts, timers, device bindings, and reset. | [`hal/cpu/x86_64/cpu.c`](../hal/cpu/x86_64/cpu.c) · [HAL guide](../hal/docs/README.md) · [x64 user mappings](../hal/cpu/x86_64/layout.c) |
+| HAL | Owns translations, protection, interrupts, timers, device bindings, and reset. | [`hal/cpu/x86_64/cpu.c`](../hal/cpu/x86_64/cpu.c) · [HAL guide](../hal/docs/README.md) · [x64 user mappings](../hal/cpu/x86_64/layout.c) · [Arm EL1](../hal/cpu/aarch64/protection.c) · [ArmVirt retirement](../hal/board/virt/retire.c) |
 | Microkernel | Owns thread and Process execution, isolation, authority, communication, synchronization, preemption, and placement policy. | [Process](../microkernel/process.c) · [frame ownership](../microkernel/docs/frames.md) · [pool](../microkernel/frame_pool.c) · [placement planner](../microkernel/placement.c) · [boot directory decoder](../microkernel/handoff.c) · [microkernel guide](../microkernel/docs/README.md) |
 | Executive | Groups future services for objects, streams and namespaces in one job. Its first reusable library renders text into a surface checked and mapped by HAL. | [Stage 0 renderer](../executive/lib/display/text.c) · [Workstation grid](../executive/lib/display/bitmap.c) · [Bitmap font](../executive/lib/display/workstation.c) · [Executive guide](../executive/docs/README.md) |
 | Client arena | Lends aligned byte ranges from an ordinary application's own storage. | [Library](../executive/lib/client/arena.c) · [Counted result](../executive/docs/arena.md) |
@@ -105,6 +105,10 @@ and [host checks](../test/host/test_kernel_image.py). The example never boots.
 - [Compare the workstation grids](../executive/docs/README.md#inspect-the-workstation-grid-on-the-host)
   with the [host fixture](../executive/test/test_bitmap.c) and the
   [Stage 0 prompt](../executive/docs/README.md#how-do-you-draw-a-star).
+- [Follow the ArmVirt handoff](../hal/docs/arm.md) through the
+  [root switch and exception](../hal/cpu/aarch64/protect.S). Compare
+  the [live registers](../test/virt/registers.py) with the
+  [independent page walk](../test/virt/protection.py).
 - [Send a measured grid to an application](../executive/docs/README.md#send-a-measured-grid-to-an-application)
   from the [surface owner](../executive/test/grid_surface.c) through the
   [host check](../test/host/test_grid.py) or the [Q35 check](../test/q35/execution/check_grid.py).

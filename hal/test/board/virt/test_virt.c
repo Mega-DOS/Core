@@ -10,6 +10,8 @@
 #include <string.h>
 #include "virt/firmware.h"
 #include "virt/pl011.h"
+#include "virt/retire.h"
+#include "cpu/aarch64/pages.h"
 #include "cpu/aarch64/translation.h"
 
 static unsigned calls;
@@ -30,7 +32,133 @@ static void describe(unsigned i, uint32_t type, uint64_t base, uint64_t pages) {
     memcpy(boot.map + i * boot.stride, &r, sizeof r);
 }
 
+static void test_queue_hold(void) {
+    struct virt_claims c = {.submission = 0x468aa000, .completion = 0x468ab000};
+    assert(virt_queue_hold(&c, 0x41000000));
+    c.stopped = true;
+    assert(virt_queue_hold(&c, c.submission) && virt_queue_hold(&c, c.completion));
+    assert(virt_queue_hold(&c, 0x41000001) && !virt_queue_hold(&c, 0x41000000));
+    // Leave just one retained address, then move it. Previously admitted
+    // pages remain subject to the current references on every check.
+    c.completion = 0;
+    assert(virt_queue_hold(&c, c.submission));
+    c.submission = 0x41000000;
+    assert(virt_queue_hold(&c, 0x41000000));
+}
+
+static void put32(uint8_t *p, uint32_t value) {
+    for (unsigned i = 0; i < 4; ++i) p[i] = value >> (8 * i);
+}
+
+static void test_handoff(void) {
+    // The 33rd page belongs to the image even though QMD0 also fits
+    // within a 32-page claim. Use a real aligned host record for loads.
+    static alignas(PAGE) struct {
+        uint8_t pe[18 * PAGE];
+        struct handoff record;
+        uint8_t rest[15 * PAGE - sizeof(struct handoff)];
+    } image;
+    static_assert(sizeof image == 33 * PAGE);
+    uintptr_t base = (uintptr_t)&image;
+    uint8_t *pe = image.pe, *coff = pe + 128, *opt = coff + 24;
+    put32(pe, 0x5a4d);
+    put32(pe + 60, 128);
+    put32(coff, 0x4550);
+    put32(coff + 4, 0x0003aa64);
+    put32(coff + 20, 240);
+    put32(opt, 0x20b);
+    put32(opt + 24, base);
+    put32(opt + 28, base >> 32);
+    put32(opt + 32, PAGE);
+    put32(opt + 56, sizeof image);
+    put32(opt + 68, 10);
+    const uint32_t types[] = {0x60000020, 0x40000040, 0xc0000040};
+    for (unsigned i = 0; i < 3; ++i) {
+        uint8_t *s = opt + 240 + i * 40;
+        put32(s + 8, (i == 2 ? 30 : 1) * PAGE);
+        put32(s + 12, (i + 1) * PAGE);
+        put32(s + 36, types[i]);
+    }
+    struct handoff *b = &image.record;
+    b->image = base;
+    b->image_bytes = sizeof image;
+    struct arm_layout l = {.base = base, .trap_guard = base + 10 * PAGE,
+                           .tables = base + 12 * PAGE, .main_guard = base + 27 * PAGE};
+    assert(arm_handoff(pe, &l, b, sizeof *b));
+    b->image_bytes -= PAGE;
+    assert(!arm_handoff(pe, &l, b, sizeof *b));
+    b->image_bytes += 2 * PAGE;
+    assert(!arm_handoff(pe, &l, b, sizeof *b));
+    b->image_bytes = sizeof image;
+    b->image += PAGE;
+    assert(!arm_handoff(pe, &l, b, sizeof *b));
+    b->image = base;
+    assert(!arm_handoff(pe, &l, b, sizeof *b - 1));
+    assert(!arm_handoff(pe, &l, NULL, sizeof *b));
+    assert(!arm_handoff(pe, &l, (const void *)pe, sizeof *b));
+    struct arm_layout bad = l;
+    bad.tables += PAGE;
+    assert(!arm_handoff(pe, &bad, b, sizeof *b));
+    bad = l;
+    bad.trap_guard = (uintptr_t)b - PAGE;
+    assert(!arm_handoff(pe, &bad, b, sizeof *b));
+    bad = l;
+    bad.main_guard -= PAGE;
+    assert(!arm_handoff(pe, &bad, b, sizeof *b));
+    put32(opt + 56, sizeof image - PAGE);
+    assert(!arm_handoff(pe, &l, b, sizeof *b));
+    put32(opt + 56, sizeof image);
+    assert(arm_handoff(pe, &l, b, sizeof *b));
+    put32(opt + 24, base + PAGE);
+    assert(!arm_handoff(pe, &l, b, sizeof *b));
+    put32(opt + 24, base);
+    // Page rounding cannot turn section padding into record storage.
+    l.main_guard = base + 4 * PAGE;
+    uint8_t *data_size = opt + 240 + 2 * 40 + 8;
+    put32(data_size, 15 * PAGE + sizeof *b);
+    put32(opt + 56, 27 * PAGE);
+    b->image_bytes = 27 * PAGE;
+    assert(arm_handoff(pe, &l, b, sizeof *b));
+    put32(data_size, 15 * PAGE + sizeof *b - 1);
+    assert(!arm_handoff(pe, &l, b, sizeof *b));
+}
+
+static void test_pages(void) {
+    static struct arm_tables tables, saved;
+    struct arm_layout l = {
+        .base = 0x41000000, .text = 0x41001000, .ro = 0x41003000,
+        .data = 0x41004000, .end = 0x41011000, .uart = 0x9000000,
+        .main_guard = 0x41004000, .trap_guard = 0x41009000, .tables = 0x4100b000,
+    };
+    memset(&tables, 0xff, sizeof tables);
+    assert(arm_pages(&tables, &l));
+    assert(tables.root[0] == 0x4100c003 && !tables.root[1]);
+    assert(tables.image[1] == 0x40000041001787ULL);
+    assert(tables.image[3] == 0x60000041003787ULL);
+    assert(tables.image[5] == 0x60000041005707ULL);
+    assert(!tables.image[4] && !tables.image[9] && !tables.image[17]);
+    assert(tables.image[10] == 0x6000004100a707ULL);
+    assert(tables.image[11] == 0x6000004100b787ULL);
+    assert(tables.uart[0] == 0x60000009000603ULL && !tables.uart[1]);
+    saved = tables;
+    struct arm_layout bad = l;
+    bad.end -= PAGE;  // one page short
+    assert(!arm_pages(&tables, &bad));
+    bad = l; bad.trap_guard = l.tables - PAGE;
+    assert(!arm_pages(&tables, &bad));
+    bad = l; bad.main_guard += 1;
+    assert(!arm_pages(&tables, &bad));
+    bad = l; bad.uart = l.base;
+    assert(!arm_pages(&tables, &bad));
+    bad = l; bad.end = l.base + 513 * PAGE;
+    assert(!arm_pages(&tables, &bad));
+    assert(!memcmp(&saved, &tables, sizeof saved));
+}
+
 int main(void) {
+    test_handoff();
+    test_queue_hold();
+    test_pages();
     boot = (struct handoff){.platform_table = 0x50000008, .stride = sizeof(struct region),
                             .map_bytes = 2 * sizeof(struct region), .map_version = 1};
     describe(1, 7, 0x51000000, 4);

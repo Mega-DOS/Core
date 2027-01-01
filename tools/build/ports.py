@@ -48,6 +48,7 @@ CPUS = {
     ), 16384),
     "aarch64": CPU("aarch64", 0xaa64, (
         "hal/firmware/uefi/aarch64/efi.S", "hal/cpu/aarch64/takeover.S",
+        "hal/cpu/aarch64/protect.S", "hal/cpu/aarch64/protection.c",
     ), 16384),
 }
 PLATFORMS = {"x86_64": "q35", "aarch64": "virt"}
@@ -65,6 +66,7 @@ BOARDS = {
     ),
     "virt": (
         "hal/board/virt/start.c", "hal/board/virt/binding.c", "hal/board/virt/tree.c",
+        "hal/board/virt/retire.c",
     ),
 }
 UEFI = ("hal/firmware/uefi/loader.c", "hal/firmware/uefi/map.c")
@@ -87,7 +89,7 @@ class Port:
         return BUILD / f"{self.cpu.arch}-{self.platform}"
 
     def sources(self):
-        # The first Arm milestone ends before device or user execution.
+        # Arm stops after controller shutdown and protected EL1 return.
         shared = CORE if self.platform == "q35" else ("microkernel/memory.c", "executive/lib/display/font.c")
         return sorted(Path(p) for p in shared + UEFI + self.cpu.sources + BOARDS[self.platform])
 

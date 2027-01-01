@@ -330,12 +330,15 @@ make arm VIRT_ARGS="--qemu /path/qemu-system-aarch64 --resources /path/qemu --co
 ```
 
 Run `make test-virt` for the [synthetic trees](../../hal/test/board/virt/test_tree.c),
-[loader and UART failures](../../hal/test/board/virt/test_virt.c). Run `make test-memory`
+[table permissions, retained queues and UART failures](../../hal/test/board/virt/test_virt.c). Run `make test-memory`
 to check how reservations affect the page ledger. For each good boot
 the [runner](../../tools/qemu/virt.py) asks QEMU for `info mtree -f` on a private QMP
 socket. Only the CPU's effective view counts. The RAM and PL011 bases
 and sizes must match the native serial output. The combined report
-stores both views in `machine_maps` for inspection.
+stores both views in `machine_maps` for inspection. The full suite also
+requires the [stopped CPU and live tables](../../hal/docs/arm.md).
+Run `PYTHONPATH=. python3 -B -m unittest test.host.test_arm_protection test.host.test_virt`
+for broken maps, stale observations and invalid returns.
 
 The [build](../../tools/build/build.py) selects `aarch64-pc-windows-msvc`, C23,
 freestanding general registers, no red zone, stack protector, jump tables,
@@ -350,9 +353,9 @@ at the target's own FAT fallback path.
 to their exact contracts and checks direct calls in IR before optimization
 passes and in the actual assembly. Both passes use the same preprocessing
 flags. BL sets X30. Clang's static frame report includes any spill, so
-there is no x64 return-address charge. The measured EFI bound was 2,224 of
-4,096 bytes excluding firmware internals. The native bound was 240 of
-16,384 bytes. See the [serial transcript and input hashes](../../hal/docs/uefi.md#armvirt-serial-checkpoint).
+there is no x64 return-address charge. Check the per-build EFI and
+native bounds and the simultaneous [exception stack](../../hal/docs/arm.md).
+The EFI count excludes firmware internals and re-entry.
 
 ## Check guest portability
 

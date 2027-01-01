@@ -23,6 +23,7 @@ from test.q35.coverage import inventory_for, validate_completed
 from tools.qemu.engine import MACHINES, UTM, engine_profile
 from tools.build.ports import BUILD, CPUS, ROOT, Port
 from test.virt.checkpoint import report
+from test.virt.suite import verify_attempts
 
 REPORTS = BUILD / "regression"
 PC = Port(CPUS["x86_64"], "q35")
@@ -163,6 +164,7 @@ def run_guest(port, args, record, log, name, pair, folder, build):
         for marker, mtree in zip(markers, maps):
             report(marker.encode("ascii"), mtree=mtree)
         report(markers[2].encode("ascii"), negative=True)
+        verify_attempts(port.output, folder, record)
 
 
 def main():

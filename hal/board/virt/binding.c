@@ -6,6 +6,7 @@
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 
 #include "virt/firmware.h"
+#include "virt/retire.h"
 #include "uefi/map_validation.h"
 
 // Owned by the same retained image as the bootstrap stack. The native
@@ -52,4 +53,9 @@ bool platform_prepare(struct handoff *boot, bool retry) {
 
 const struct virt_resources *virt_board(void) {
     return prepared ? &board : NULL;
+}
+
+bool virt_queue_hold(const struct virt_claims *claims, uintptr_t page) {
+    return !claims->stopped || !page || page % PAGE || page == claims->submission
+        || page == claims->completion;
 }

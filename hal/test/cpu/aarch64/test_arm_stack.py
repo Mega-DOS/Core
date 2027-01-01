@@ -24,6 +24,7 @@ class ArmStack(unittest.TestCase):
         self.port = Port(CPUS["aarch64"], "virt")
         self.efi = ROOT / "hal/firmware/uefi/aarch64/efi.S"
         self.takeover = ROOT / "hal/cpu/aarch64/takeover.S"
+        self.protect = ROOT / "hal/cpu/aarch64/protect.S"
 
     def build(self, kernel="", loader="", flags=()):
         source = self.work / "fixture.c"
@@ -35,7 +36,7 @@ class ArmStack(unittest.TestCase):
             void kernel_entry(void) {{ {kernel} }}
         """)
         with redirect_stdout(StringIO()) as report:
-            objects = arm_objects(self.port, self.work, [self.efi, self.takeover, source],
+            objects = arm_objects(self.port, self.work, [self.efi, self.takeover, self.protect, source],
                                   self.port.cpu.flags() + list(flags))
         self.assertTrue(all(obj.is_file() for obj in objects))
         return report.getvalue()
@@ -67,6 +68,17 @@ class ArmStack(unittest.TestCase):
                         'volatile char *p=__builtin_alloca(boot_services); p[0]=1;'):
             with self.subTest(snippet=snippet), self.assertRaises(ValueError):
                 self.build(kernel=snippet)
+
+    def test_vector_frame_and_exception_return_are_checked(self):
+        original = self.protect.read_text()
+        folder = self.work / "vector"
+        folder.mkdir()
+        self.protect = folder / "protect.S"
+        for before, after in (("#-32", "#-48"), ("#0x3c4", "#0x3c5"), ("eret", "ret"),
+                              ("tlbi vmalle1", "nop"), ("b fatal", "b sync")):
+            self.protect.write_text(original.replace(before, after))
+            with self.subTest(after=after), self.assertRaisesRegex(ValueError, "stub"):
+                self.build()
 
     def test_check_optimized_output_too(self):
         for snippet in ('__asm__("sub sp, sp, #16");', '__asm__("b noop");',

@@ -17,11 +17,12 @@ from tools.build.guest_sources import EXCEPTIONS, PORTABLE, UNLINKED_PORTABLE
 from tools.build.ports import CPUS, PLATFORMS
 
 # Check the link against ownership independently of the port's build list.
-# ArmVirt stops in firmware handoff and startup accounting. Q35 has all
+# ArmVirt stops after the protected EL1 checkpoint. Q35 has all
 # classified privileged units except unlinked checks and the Arm-specific
 # stubs and board.
 SHARED_EFI = {"hal/firmware/uefi/loader.c", "hal/firmware/uefi/map.c", "microkernel/memory.c", "executive/lib/display/font.c"}
 ARM_ONLY = {"hal/firmware/uefi/aarch64/efi.S", "hal/cpu/aarch64/takeover.S",
+            "hal/cpu/aarch64/protection.c", "hal/cpu/aarch64/protect.S", "hal/board/virt/retire.c",
             "hal/board/virt/start.c", "hal/board/virt/binding.c", "hal/board/virt/tree.c"}
 EFI_SOURCES = {
     "virt": SHARED_EFI | ARM_ONLY,
@@ -62,6 +63,11 @@ HAL_IMPORTS = {
     ("hal/board/q35/evidence.c", "hal/cpu/x86_64/presentation.c"): "cpu_translation_status",
     ("hal/board/virt/binding.c", "hal/firmware/uefi/map.c"): "map_count map_extent map_tree_bytes",
     ("hal/board/virt/start.c", "hal/firmware/uefi/loader.c"): "bootstrap",
+    ("hal/board/virt/start.c", "hal/cpu/aarch64/protect.S"): "arm_prepare arm_probe",
+    ("hal/board/virt/start.c", "hal/cpu/aarch64/protection.c"): "arm_check_handoff arm_protect",
+    ("hal/board/virt/retire.c", "hal/cpu/aarch64/protect.S"): "arm_order",
+    ("hal/board/virt/retire.c", "hal/firmware/uefi/map.c"): "map_count map_extent",
+    ("hal/cpu/aarch64/protection.c", "hal/firmware/uefi/loader.c"): "bootstrap",
     ("hal/cpu/aarch64/takeover.S", "hal/board/virt/start.c"): "kernel_entry",
     ("hal/cpu/x86_64/cpu.c", "hal/board/q35/console/serial.c"): "stop",
     ("hal/cpu/x86_64/entry.S", "hal/board/q35/console/serial.c"): "console_interrupt stop",
@@ -333,8 +339,8 @@ def check_link(port, image, inputs):
             raise ValueError(f"{image}: missing provider for {name} from {source}")
     for source, references in imports.items():
         for name in sorted(references):
-            # lld-link supplies this symbol only to Q35's image protector.
-            if name == "__ImageBase" and image == "efi" and arch == "x86_64" and source == Path("hal/cpu/x86_64/protection.c"):
+            # Only the selected CPU's image protector can use the linker base.
+            if name == "__ImageBase" and image == "efi" and source == Path("hal/cpu", arch, "protection.c"):
                 continue
             provider = providers.get(name)
             if provider is None:

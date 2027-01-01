@@ -489,7 +489,7 @@ static bool dt_uart_ranges_clear(const struct dt_index *dt, unsigned bus, struct
     return true;
 }
 
-static bool dt_uart_unclaimed(const struct dt_index *dt, unsigned console, struct span uart) {
+static bool dt_unclaimed(const struct dt_index *dt, unsigned console, struct span uart) {
     for (unsigned id = 1; id < dt->count; ++id) {
         if (!dt_physical_bus(dt, dt->nodes[id].parent)) continue;
         // A disabled node can still describe firmware-owned MMIO.
@@ -602,6 +602,44 @@ static bool dt_device_evidence(const struct dt_index *dt, struct memory_profile 
     return true;
 }
 
+// This port only manages the root bus of virt-10.0. Never infer a
+// config-space address from a boot path or a firmware MMIO descriptor.
+// Trees without this host can still supply the refusal console.
+static bool dt_pci(const struct dt_index *dt, struct virt_resources *out) {
+    for (unsigned id = 1; id < dt->count; ++id) {
+        if (!dt_type(dt, id, DT_TEXT("pci"))) continue;
+        if (out->ecam.bytes || dt->nodes[id].parent || !dt_enabled(dt, id)
+            || !dt_compatible(DT_PROPERTY(dt, id, "compatible"), DT_TEXT("pci-host-ecam-generic")))
+            return false;
+        struct dt_bytes buses = DT_PROPERTY(dt, id, "bus-range");
+        struct dt_bytes ranges = DT_PROPERTY(dt, id, "ranges");
+        struct dt_cells root = dt_bus_cells(dt, 0), pci = dt_bus_cells(dt, id);
+        struct dt_regs regs;
+        struct span ecam;
+        if (root.address_cells != 2 || root.size_cells != 2
+            || pci.address_cells != 3 || pci.size_cells != 2
+            || buses.size != 8 || dt_u64(buses.data) != 255
+            || !dt_registers(dt, id, &regs) || !dt_next_reg(dt, &regs, &ecam)
+            || regs.byte_at != regs.values.size || ecam.bytes != 256ULL << 20
+            || !dt_page_span(ecam) || ranges.size != 3 * 28) return false;
+        // The final tuple must translate 64-bit PCI memory identically.
+        // No other child range may claim these CPU addresses or ECAM.
+        const uint8_t *high = ranges.data + 56;
+        struct span memory = dt_range_target(high, pci, root);
+        if (dt_u32(high) != 0x03000000 || dt_u64(high + 4) != memory.base
+            || !dt_fits(memory, 2) || !dt_page_span(memory)
+            || dt_overlaps(ecam, memory) || !dt_unclaimed(dt, id, ecam)
+            || !dt_unclaimed(dt, id, memory)) return false;
+        for (unsigned i = 0; i < 2; ++i) {
+            struct span other = dt_range_target(ranges.data + i * 28, pci, root);
+            if (dt_overlaps(other, ecam) || dt_overlaps(other, memory)) return false;
+        }
+        out->ecam = ecam;
+        out->high_mmio = memory;
+    }
+    return true;
+}
+
 bool virt_tree(const uint8_t *tree, size_t available, struct virt_resources *out) {
     if (!out) return false;
     __builtin_memset_inline(out, 0, sizeof *out);
@@ -620,8 +658,8 @@ bool virt_tree(const uint8_t *tree, size_t available, struct virt_resources *out
     for (unsigned i = 0; i < DT_COUNT(out->memory.banks); ++i)
         if (dt_overlaps(out->memory.banks[i], uart)) return false;
     if (!dt_reserve_map(&dt, &out->memory) || !dt_reserved_memory(&dt, &out->memory)
-        || !dt_uart_unclaimed(&dt, console, uart)
-        || !dt_device_evidence(&dt, &out->memory, uart)) return false;
+        || !dt_unclaimed(&dt, console, uart)
+        || !dt_device_evidence(&dt, &out->memory, uart) || !dt_pci(&dt, out)) return false;
     out->uart = uart;
     return true;
 }

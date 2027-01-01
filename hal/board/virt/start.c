@@ -1,7 +1,7 @@
-// hal/board/virt/start.c  |  Stop at the first native ArmVirt serial checkpoint.
+// hal/board/virt/start.c  |  Validate entry and reach protected EL1.
 //
-// The single image keeps the firmware translations and all reservations.
-// PL011 polling follows the Design UEFI probe. See ../../docs/uefi.md.
+// The single image retains every frame while replacing firmware translations.
+// PL011 polling follows the Design UEFI probe. See ../../docs/arm.md.
 //
 // Copyright (c) 2026 Mega-DOS contributors. Co-authored with OpenAI Codex.
 // MIT, see LICENSE.
@@ -11,6 +11,8 @@
 #include "cpu/aarch64/cpu.h"
 #include "virt/firmware.h"
 #include "virt/pl011.h"
+#include "cpu/aarch64/protection.h"
+#include "virt/retire.h"
 
 static volatile uint32_t *console;
 
@@ -59,7 +61,9 @@ static bool matches_boot_source(const struct handoff *boot) {
         || boot->file[2] != sizeof file + 4 || boot->file[3]
         || !same(boot->file + 4, file, sizeof file)
         || !same(boot->file + 4 + sizeof file, "\x7f\xff\x04\0", 4)
-        || boot->device_bytes > sizeof boot->device || boot->device_bytes < 62) return false;
+        || boot->device_bytes != 80
+        || !same(boot->device, "\x02\x01\x0c\0\xd0\x41\x03\x0a\0\0\0\0"
+                               "\x01\x01\x06\0\0\x01", 18)) return false;
     // The final 46 bytes are a GPT hard drive node and end node.
     // The preceding 16-byte messaging node must name NVMe namespace 1.
     // In the hard drive node the 16-byte partition signature begins at
@@ -72,22 +76,38 @@ static bool matches_boot_source(const struct handoff *boot) {
 
 [[noreturn]] void kernel_entry(const struct handoff *boot, size_t bytes) {
     // The native stub switched stacks and masked interrupts. Sample this
-    // C frame before reporting success. No UEFI calls or device takeover.
+    // C frame before taking ownership. There are no further UEFI calls.
     uintptr_t sp = cpu_stack(), bottom = (uintptr_t)bootstrap.data;
     const struct virt_resources *board = virt_board();
-    if (!board || !boot || bytes != sizeof *boot || sp % 16
+    if (cpu_level() != 1 || !board || sp % 16
         || sp < bottom || sp >= bottom + sizeof bootstrap.data) cpu_halt();
     // The loader proved this console independently of the handoff version.
     // No address from a rejected record is ever used as a device pointer.
     if (!cpu_device_page(board->uart.base)) cpu_halt();
     console = (volatile uint32_t *)board->uart.base;
     struct ledger sum;
-    if (boot->magic != STAGE0 || boot->version != HANDOFF_VERSION
+    // The ledger accounts for the *claimed* span. First require the
+    // complete linked extent and the actual record's place in it while
+    // the inherited vector, queues and translations are still intact.
+    if (!arm_check_handoff(boot, bytes)
+        || boot->magic != STAGE0 || boot->version != HANDOFF_VERSION
         || boot->length != bytes || boot->armed || !matches_boot_source(boot)
         || !memory_account(boot, (uintptr_t)boot, &board->memory, &sum)) {
         line("\r\nMD-CORE ARM HANDOFF REFUSED\r\n");
         cpu_halt();
     }
+    struct virt_claims claims;
+    if (!arm_prepare() || !virt_retire(board, boot, &claims)
+        || claims.conventional != sum.free || claims.boot > sum.retained) {
+        line("\r\nMD-CORE ARM TAKEOVER REFUSED\r\n");
+        cpu_halt();
+    }
+    if (!arm_protect(boot, board->uart.base, board->memory.banks[0].base)) cpu_halt();
+    if (arm_probe() != 0x93 || cpu_level() != 1
+        || !virt_queue_hold(&claims, claims.submission)
+        || !virt_queue_hold(&claims, claims.completion)
+        || virt_queue_hold(&claims, claims.candidate)) cpu_halt();
+
     line("\r\nUEFI revision "); decimal(boot->uefi_revision);
     line(" firmware "); decimal(boot->firmware_revision);
     line("\r\nNative EL"); decimal(cpu_level());
@@ -100,6 +120,11 @@ static bool matches_boot_source(const struct handoff *boot) {
     line(" conventional "); decimal(sum.free);
     line(" image "); decimal(sum.image);
     line(" retained "); decimal(sum.retained);
+    line("\r\nEL1 SVC 93 returned  NVMe stopped  queues held ");
+    number(claims.submission, 16); put(' '); number(claims.completion, 16);
+    line("\r\nBoot pages held "); decimal(claims.boot);
+    line("  candidate "); number(claims.candidate, 16);
+    line(" unmapped  lendable 0");
     line("\r\nMD-CORE ARM POST-UEFI OK\r\n");
     cpu_halt();
 }

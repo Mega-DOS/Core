@@ -23,7 +23,7 @@ from tools.build.ports import BUILD, selected
 
 
 
-def qemu_memory_map(control, deadline):
+def qemu_memory_map(control, deadline, snapshot=None, work=None):
     # This socket belongs to the QEMU process running the serial check.
     # It has no guest or firmware producer. Ignore asynchronous events
     # while waiting for each reply to a host-only command.
@@ -35,6 +35,8 @@ def qemu_memory_map(control, deadline):
                     raise TimeoutError("Timed out waiting for QEMU memory map")
                 control.settimeout(remaining)
                 line = stream.readline(131073)
+                if not line:
+                    raise EOFError("Arm QMP closed before reply")
                 if not line.endswith(b"\n") or len(line) > 131072:
                     raise ValueError("Missing or oversized QMP message for Arm checkpoint")
                 message = json.loads(line)
@@ -54,6 +56,11 @@ def qemu_memory_map(control, deadline):
             if "QMP" not in receive():
                 raise ValueError("Missing QMP greeting for Arm checkpoint")
             execute("qmp_capabilities")
+            if snapshot is not None:
+                execute("stop")
+                if execute("query-status").get("running") is not False:
+                    raise ValueError("Could not pause Arm checkpoint")
+                snapshot.capture(execute, work, deadline)
             return execute("human-monitor-command", **{"command-line": "info mtree -f"})
         except (socket.timeout, TimeoutError) as error:
             raise TimeoutError("Timed out waiting for QEMU memory map") from error
@@ -77,6 +84,11 @@ def observe(command, work, timeout, *, terminals, log=None, watch=None):
     mtree = None
     host, child = socket.socketpair()
     with host, child:
+        snapshot = watch.snapshot if watch else None
+        if snapshot is not None:
+            # The socket is local to the private launch directory. Attach
+            # only after PL011 reaches a terminal state and QMP stops TCG.
+            command = [*command, "-gdb", "unix:regs,server=on,wait=off"]
         command = [*command, "-chardev", f"socket,id=qmp,fd={child.fileno()}",
                    "-mon", "chardev=qmp,mode=control"]
         print(shlex.join(map(str, command)), flush=True)
@@ -100,7 +112,17 @@ def observe(command, work, timeout, *, terminals, log=None, watch=None):
                         raise TimeoutError(f"Timed out waiting for PL011 checkpoint: {serial[-512:]!r}")
                     time.sleep(0.05)
                 if terminals[0] in serial:
-                    mtree = qemu_memory_map(host, min(deadline, time.monotonic() + 5))
+                    try:
+                        mtree = qemu_memory_map(host, min(deadline, time.monotonic() + 5), snapshot, work)
+                    except EOFError as error:
+                        # A reset can also land after the marker grace
+                        # period. Closing the descriptor precedes waitpid
+                        # readiness. Neither outcome can qualify this boot.
+                        try:
+                            proc.wait(timeout=max(0, min(0.15, deadline - time.monotonic())))
+                        except subprocess.TimeoutExpired:
+                            raise ValueError(str(error)) from error
+                        raise RuntimeError(f"QEMU exited ({proc.returncode}) during Arm QMP") from error
                     if proc.poll() is not None:
                         raise RuntimeError(f"QEMU exited ({proc.returncode}) after PL011 checkpoint")
             finally:

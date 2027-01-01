@@ -79,6 +79,18 @@ EXCEPTIONS = {
         "AArch64 CPU", "Masks exceptions, installs SP from X2 and enters native C.",
         "Keep the stack switch with its Arm assembly proof.",
     ),
+    "hal/cpu/aarch64/protect.S": (
+        "AArch64 CPU", "Installs an EL1 root, exception stack and checked SVC return.",
+        "Keep vectors, barriers and banked registers with the Arm CPU.",
+    ),
+    "hal/cpu/aarch64/protection.c": (
+        "AArch64 CPU", "Builds the 4 KiB A53 walk and probes EL1 and EL0 access.",
+        "Keep page formats and translation instructions with this CPU.",
+    ),
+    "hal/board/virt/retire.c": (
+        "Arm virt board", "Stops the pinned PCI NVMe function through inherited MMIO.",
+        "Keep the ECAM route and containment checks with this board.",
+    ),
     "hal/board/virt/binding.c": (
         "Arm virt board", "Requires a UEFI-backed tree and an unclaimed PL011 page.",
         "Keep selection and ownership of the inherited console with this board.",

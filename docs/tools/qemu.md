@@ -375,7 +375,7 @@ fresh directory. The host checks write `host/console.log` and `host/report.json`
 | --- | --- |
 | `q35/report.json` | Reference OVMF, raw variables. COM1 and PS/2 worked on Q35 with the 1280 × 800 display. The serial-only boot also answered commands. |
 | `q35-utm/report.json` | UTM OVMF, qcow2 variables. The same checks passed with 800 × 600 and serial-only. EFI and disk SHA-256 values match the reference run. |
-| `virt/report.json` | Two fresh boots reported [native entry and a balanced memory ledger](../../hal/docs/uefi.md#armvirt-serial-checkpoint) on PL011. The invalid handoff produced only the refusal marker. Arm stops there. User execution, interrupts, independent NVMe reads, SMMU isolation and an interactive monitor remain open. |
+| `virt/report.json` | Two fresh boots reported [protected EL1 return](../../hal/docs/arm.md) on PL011 with independent state and permission checks. The invalid handoff produced only the refusal marker. User execution, interrupt delivery, independent NVMe reads, SMMU isolation and an interactive monitor remain open. |
 
 Both PC reports require the full `make test` guest suite, including
 protected execution, BREAK and `cont`, DMA denial and revocation, driver
@@ -442,8 +442,13 @@ the final logs contain more data after QEMU stops.
 | `firmware-exit` | X0 was zero at the return from [ExitBootServices](../../hal/firmware/uefi/aarch64/efi.S). A nonzero result in `exit_errors` records an actual failed call. A stale map key allows a [bounded retry](../../hal/include/private/uefi/exit.h). |
 | `switch-entry` | The CPU reached the [stack switch](../../hal/cpu/aarch64/takeover.S). SP has yet to change at this PC. |
 | `native-el1` | At the first native C frame the CPU reported EL1h, the new aligned SP, the expected link register and the same X0 and X1 handoff. |
+| `probe-el1t` | The CPU is still at EL1, now using the guarded ordinary stack as SP_EL0. |
+| `vector-el1h` | The SVC reached the current-level SP0 vector with a different stack. |
+| `returned-el1t` | The first instruction after SVC has the original stack and the checked result in X0. |
 
-TCG logs CPU state only at four addresses decoded from the actual PE.
+TCG logs four PCs decoded from the linked PE on the refusal boot
+and seven on each good boot. The [full protection check](../../hal/docs/arm.md)
+requires `machine.json` and `physical.bin` from the same stop.
 Both engines have logged consecutive identical EFI entry snapshots.
 The observer lists adjacent byte-identical repeats of a confirmed stage
 in `repeated_frames` and preserves every byte in the trace. Repeats

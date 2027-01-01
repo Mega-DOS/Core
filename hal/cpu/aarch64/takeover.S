@@ -9,7 +9,7 @@
 .globl enter
 enter:
     // Mask debug, SError, IRQ and FIQ before abandoning the firmware
-    // stack. This checkpoint never installs its own interrupt handlers.
+    // stack. Asynchronous delivery stays masked for the EL1 checkpoint.
     msr DAIFSet, #15
     // X2 is the aligned end of bootstrap.data. The stack grows down.
     // BL writes X30, leaving SP aligned to 16 bytes for the C callee.

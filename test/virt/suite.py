@@ -10,11 +10,45 @@ from hashlib import sha256
 import json
 
 from test.virt.checkpoint import SUCCESS, REFUSAL, report
-from test.virt.entry import BootTrace, entry_points
+from test.virt.entry import BootTrace, entry_points, stages
+from test.virt.protection import Snapshot, require
 from tools.build.disk import disk_image
 from tools.qemu.engine import resolve, describe, evidence
 
 SCENARIOS = ("checkpoint-1", "checkpoint-2", "invalid-handoff")
+
+
+def verify_attempts(output, folder, record):
+    """Bind both full-suite readers to the raw captures from this run."""
+    attempts = record.get("attempts")
+    require(isinstance(attempts, list) and len(attempts) == 3 and record.get("scenarios") == list(SCENARIOS),
+            "Missing Arm attempt evidence")
+    for index, (name, attempt) in enumerate(zip(SCENARIOS, attempts)):
+        negative = name == "invalid-handoff"
+        path = folder / name
+        image = (output / ("invalid.efi" if negative else "checkpoint.efi")).read_bytes()
+        points = entry_points(image, protected=not negative)
+        serial = (path / "serial.log").read_bytes()
+        trace = (path / "entry.trace").read_bytes()
+        prefix = "invalid_" if negative else ""
+        require(attempt == json.loads((path / "progress.json").read_text())
+                and attempt["outcome"] == "passed" and attempt["scenario"] == name
+                and attempt["efi_sha256"] == record[prefix + "efi_sha256"] == sha256(image).hexdigest()
+                and attempt["disk_sha256"] == record[prefix + "disk_sha256"]
+                and attempt["trace_sha256"] == sha256(trace).hexdigest()
+                and attempt["serial_sha256"] == sha256(serial).hexdigest()
+                and attempt["pcs"] == points, "mismatched attempt")
+        watch = BootTrace(path, points, attempt["timeout_seconds"],
+                          snapshot=None if negative else Snapshot(path, image))
+        watch.cpu = trace
+        watch.record.update(stages(serial, trace, points))
+        watch.require_complete()
+        mtree = None if negative else record["machine_maps"][index]
+        marker = report(serial, negative, mtree=mtree)
+        require(marker.decode("ascii") == record["markers"][index], "mismatched marker")
+        if not negative:
+            require(watch.snapshot.verify(watch, marker, mtree) == attempt["protection"],
+                    "mismatched protection evidence")
 
 
 def run(port, args, boot):
@@ -24,7 +58,7 @@ def run(port, args, boot):
     images_to_boot = []
     for path in images:
         data = path.read_bytes()
-        images_to_boot.append((path, data, entry_points(data)))
+        images_to_boot.append((path, data, entry_points(data, protected=path.name == "checkpoint.efi")))
 
     engine = resolve(port.cpu.arch, port.output, args.qemu,
                      args.resources, args.code, args.vars)
@@ -44,11 +78,13 @@ def run(port, args, boot):
             folder = args.evidence_dir.resolve() / name
             folder.mkdir()
             hashes = dict(efi_sha256=sha256(data).hexdigest(), disk_sha256=sha256(disk).hexdigest())
-            watch = BootTrace(folder, points, args.timeout, scenario=name, **hashes)
+            snapshot = None if negative else Snapshot(folder, data)
+            watch = BootTrace(folder, points, args.timeout, snapshot=snapshot, scenario=name, **hashes)
             attempts.append(watch.record)
             try:
                 with watch:
-                    serial, mtree = boot(*engine, disk, args.timeout, terminals=(SUCCESS, REFUSAL),
+                    serial, mtree = boot(*engine, disk, args.timeout,
+                                         terminals=(SUCCESS, REFUSAL, b"MD-CORE ARM TAKEOVER REFUSED\r\n"),
                                          evidence_dir=folder, watch=watch)
                     observation = dict(scenario=name, machine_map=mtree, **hashes)
                     (folder / "observation.json").write_text(json.dumps(observation, indent=2) + "\n")
@@ -56,6 +92,9 @@ def run(port, args, boot):
                     watch.require_complete()
                     if not negative and b"\r\nNative EL1 " not in serial:
                         raise ValueError("PL011 exception level differs from CPU trace")
+                    if not negative:
+                        observation["protection"] = snapshot.verify(watch, serial, mtree)
+                        watch.record["protection"] = observation["protection"]
                     observation["marker"] = serial.decode("ascii")
                     (folder / "checkpoint.json").write_text(json.dumps(observation, indent=2) + "\n")
                     watch.record.update(outcome="passed", terminal="refusal" if negative else "checkpoint")

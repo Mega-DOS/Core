@@ -255,6 +255,7 @@ endif
 	python3 -B test/host/test_two_source.py
 	python3 -B hal/test/cpu/aarch64/test_arm_stack.py
 	python3 -B test/host/test_virt.py
+	python3 -B test/host/test_arm_protection.py
 	python3 -B test/host/test_engine.py
 	python3 -B test/host/test_matrix.py
 	python3 -B test/host/test_refusal.py

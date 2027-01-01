@@ -7,7 +7,8 @@ Core is the implementation monorepo for [Mega-DOS](https://mega-dos.dev/). The [
 [Boot the monitor](https://mega-dos.dev/docs/quick-start/) on a disposable
 x86-64 Q35 guest. The same EFI image works with the reference OVMF and
 UTM 5.0.9 firmware pairs. The [ArmVirt checkpoint](../hal/docs/uefi.md#armvirt-serial-checkpoint)
-reports memory after firmware exit and stops there.
+reports a [protected EL1 exception and return](../hal/docs/arm.md) after firmware exit.
+It keeps all frames charged.
 
 **Use QEMU only. Keep this developer image off physical hardware.**
 

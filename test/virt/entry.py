@@ -14,7 +14,7 @@ import time
 from tools.build.ports import CPUS, check_efi
 
 
-def entry_points(image):
+def entry_points(image, protected=False):
     """Map the firmware and native PCs in this particular linked image."""
     check_efi(image, CPUS["aarch64"], "Arm boot trace")
     pe, = unpack_from("<I", image, 60)
@@ -58,12 +58,17 @@ def entry_points(image):
         target = call(at + 8)
         if target is not None and 0 <= target <= len(code) - 4:
             points.update(enter=base + rva + at, native=base + rva + target)
-    # A changed layout can still yield useful partial observations. The
-    # suite cannot pass without all four distinct PCs in the right order.
+    # The full good boot must additionally enter the probe, take the
+    # current-EL SP0 vector and execute the SVC continuation after ERET.
+    probe = bytes.fromhex("000080d2 611200d4 c0035fd6")
+    if protected and code.count(probe) == 1 and code.index(probe) % 4 == 0:
+        pc = base + rva + code.index(probe)
+        points.update(probe=pc, vector=(pc + 12 + 2047) & -2048, resumed=pc + 8)
     return points
 
 
 STAGES = ("disk-loading", "disk-starting", "efi-entry", "firmware-exit", "switch-entry", "native-el1")
+PROTECTED = ("probe-el1t", "vector-el1h", "returned-el1t")
 DISK = re.compile(rb'BdsDxe: (loading|starting) (Boot[0-9A-F]{4}) "UEFI QEMU NVMe Ctrl MD0001 1" '
                   rb'from PciRoot\(0x0\)/Pci\(0x1,0x0\)/NVMe\(0x1,00-00-00-00-00-00-00-00\)\r\n')
 REGISTERS = [b"PC", *(f"X{i:02}".encode() for i in range(31)), b"SP"]
@@ -95,6 +100,7 @@ def stages(serial, trace, points):
     # The traces are separate streams. A complete CPU frame can confirm
     # entry even when the UART lost a line. Keep the gap in missing[].
     expected = "efi"
+    required = STAGES + PROTECTED if "probe" in points else STAGES
     previous = None
     repeated = []
     for block in frames(trace):
@@ -115,8 +121,13 @@ def stages(serial, trace, points):
         if frame[b"PC"] != points.get(expected):
             problem = "Unexpected CPU trace order"
             break
-        if words[-1] != b"EL1h" or int(words[-3].split(b"=")[1], 16) & 15 != 5:
-            problem = "Expected EL1h CPU state"
+        sp0 = expected in ("probe", "resumed")
+        state = int(words[-3].split(b"=")[1], 16)
+        if words[-1] != (b"EL1t" if sp0 else b"EL1h") or state & 15 != (4 if sp0 else 5):
+            problem = "Expected EL1t CPU state" if sp0 else "Expected EL1h CPU state"
+            break
+        if expected in ("probe", "vector", "resumed") and state & 0x3c0 != 0x3c0:
+            problem = "Unmasked exception at protected checkpoint"
             break
         if expected == "efi":
             seen.append("efi-entry")
@@ -137,7 +148,7 @@ def stages(serial, trace, points):
             switch = frame
             seen.append("switch-entry")
             expected = "native"
-        else:
+        elif expected == "native":
             # Only the first C frame proves the stack switch completed.
             if (not frame[b"SP"] or frame[b"SP"] % 16 or frame[b"SP"] != switch[b"X02"]
                     or frame[b"SP"] == switch[b"SP"] or frame[b"X30"] != points["enter"] + 12
@@ -145,21 +156,38 @@ def stages(serial, trace, points):
                 problem = "Unexpected native stack or handoff"
                 break
             seen.append("native-el1")
+            expected = "probe" if "probe" in points else None
+        elif expected == "probe":
+            probe = frame
+            seen.append("probe-el1t")
+            expected = "vector"
+        elif expected == "vector":
+            if frame[b"SP"] == probe[b"SP"] or frame[b"X00"] or frame[b"X30"] != probe[b"X30"]:
+                problem = "Unexpected SVC entry"
+                break
+            seen.append("vector-el1h")
+            expected = "resumed"
+        else:
+            if frame[b"X00"] != 0x93 or any(frame[k] != probe[k] for k in REGISTERS[2:]):
+                problem = "Invalid SVC return"
+                break
+            seen.append("returned-el1t")
             expected = None
         previous = block
     return dict(last_confirmed=seen[-1] if seen else None, observed=seen,
-                missing=[name for name in STAGES if name not in seen],
+                missing=[name for name in required if name not in seen],
                 exit_errors=errors, repeated_frames=repeated, problem=problem)
 
 
 class BootTrace:
     """Private evidence for one attempt. Only a checked guest can pass."""
 
-    def __init__(self, folder, points, timeout, **inputs):
+    def __init__(self, folder, points, timeout, snapshot=None, **inputs):
         self.folder = folder
         self.trace = folder / "entry.trace"
         self.progress = folder / "progress.json"
         self.points = points
+        self.snapshot = snapshot
         self.record = dict(pcs=points, timeout_seconds=timeout, observed_seconds={}, outcome="pending", **inputs)
         self.serial = self.cpu = b""
 
@@ -206,7 +234,8 @@ class BootTrace:
         self.save()
 
     def require_complete(self):
-        if self.record["problem"] or self.record["missing"] or len(set(self.points.values())) != 4:
+        required = 7 if self.snapshot is not None else 4
+        if self.record["problem"] or self.record["missing"] or len(set(self.points.values())) != required:
             raise ValueError(f"Incomplete Arm boot trace: {self.record['problem']}, missing {self.record['missing']}")
 
     def __exit__(self, kind, error, traceback):

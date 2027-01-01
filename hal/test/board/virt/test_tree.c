@@ -318,6 +318,8 @@ static void captured_virt(const char *name) {
     assert(resources.memory.banks[0].bytes == 128 * 1024 * 1024);
     assert(!resources.memory.banks[1].bytes);
     assert(resources.uart.base == 0x09000000 && resources.uart.bytes == 0x1000);
+    assert(resources.ecam.base == 0x4010000000ULL && resources.ecam.bytes == 256ULL << 20);
+    assert(resources.high_mmio.base == 0x8000000000ULL && resources.high_mmio.bytes == 1ULL << 39);
     assert(resources.memory.devices[0].base == 0 && resources.memory.devices[0].bytes == 0x04000000);
     assert(resources.memory.devices[1].base == 0x04000000 && resources.memory.devices[1].bytes == 0x04000000);
     assert(resources.memory.devices[2].base == 0x09010000 && resources.memory.devices[2].bytes == 0x1000);

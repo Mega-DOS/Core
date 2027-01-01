@@ -18,7 +18,7 @@
 The [Stage 0 handoff](../include/public/md/hal/stage0.h) records firmware
 observations before exit. Each CPU takes control on its own stack. Q35
 separates console, interrupt, PCI and DMA code. ArmVirt stops after the
-[PL011 checkpoint](uefi.md#armvirt-serial-checkpoint). The rest of this
+[protected EL1 checkpoint](arm.md). The rest of this
 guide follows the PC port.
 
 ## CPU and board responsibilities
