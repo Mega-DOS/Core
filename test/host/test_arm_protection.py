@@ -4,7 +4,7 @@ These small synthetic maps exercise the reader without firmware or a VM.
 See ../../hal/docs/arm.md. Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 """
 
-from struct import pack_into
+from struct import pack_into, unpack
 import unittest
 
 from test.virt.protection import check_devices, check_frame, check_loader_read, inventory, walk
@@ -15,10 +15,83 @@ def frame_samples(root, page, top):
     wb = 0xff00000000000b80 | page
     live = dict(fault, X09=root + 6 * 4096, X10=wb, X11=wb, X12=31, X13=31)
     read = dict(X00=top-32, X01=165, X09=page, X10=4096, X11=0, SP=top-128)
-    return [fault, live, fault.copy()], [read, read.copy(), dict(read, X01=0)]
+    read["X02"] = 0
+    read.update({f"X{i:02}": 0xa5a5a5a5a5a5a5a5 for i in range(3, 9)})
+    clear = dict(read, X01=0)
+    clear.update({f"X{i:02}": 0 for i in range(3, 9)})
+    return [fault, live, fault.copy()], [read, read.copy(), clear]
 
 
 class ArmProtection(unittest.TestCase):
+    def test_program_charges_views_and_contents(self):
+        from test.virt.protection import check_program
+        base, page, top = 0x41000000, 0x40000000, 0x41008000
+        root, window, program = base+4096, base+8192, base+12288
+        slot, job = top-32, top-64
+        memory = bytearray(8 * 4096)
+        access, checks = [], []
+        addresses = [page+i*4096 for i in range(5)]
+
+        def probe(a, ttbr, mode, owner=job, descriptors=(0,)*5):
+            wb = 0xff00000000000b80 | a
+            par = {"none": (13,)*4, "gap": (15,)*4,
+                   "rw": (wb, wb, 31, 31), "ro": (wb, 31, 31, 31)}[mode]
+            values = (a, 0, owner, *descriptors, 0, ttbr, *par)
+            access.append(dict(SP=top-256, **{f"X{i:02}": v for i, v in enumerate(values)}))
+
+        def compare(parts):
+            code = bytes.fromhex("000840b9c0035fd6")
+            record = bytes.fromhex("4d444c50010030003000000000000000") + (3*4096).to_bytes(8, "little")*2 + bytes(16)
+            for i, (a, data) in enumerate(zip((page+4096, page+8192, page+16384), (code, record, b""))):
+                prefix = data if i < parts else b""
+                values = (job+8*i, 0, len(prefix), *unpack("<6Q", prefix.ljust(48, b"\0")), a, 4096, 0)
+                checks.append(dict(SP=top-128, **{f"X{n:02}": v for n, v in enumerate(values)}))
+
+        for view, contents in (("fill", (0, 1, 0)), ("off", ()), ("fill", (0,)),
+                                ("sealed", (2,)), ("scrub", (0,)), ("off", ())):
+            modes = ["gap", "rw", "rw", "gap", "rw"]
+            if view == "sealed":
+                modes[1] = modes[2] = "ro"
+            if view == "off":
+                modes = ["none"] * 5
+            entries = [a | (0x60000000000787 if m == "ro" else 0x60000000000707)
+                       if m in ("ro", "rw") else 0 for a, m in zip(addresses, modes)]
+            probe(page, window, "rw", 0)
+            probe(page, window, "rw", job, entries)
+            for a, mode in zip(addresses, modes):
+                probe(a, root if view == "off" else program, mode)
+            for populated in contents:
+                compare(populated)
+
+        physical = [bytes(4096)] * 3
+        args = (memory, base, top, top-80, slot, page, root, window, access, checks, physical)
+        self.assertEqual(check_program(*args)["root"], program)
+        # Include the retired descriptor, guard, both releases, sealed
+        # permissions, the original code at refusal and the exact MDLP.
+        for sample, key in ((access[1], "X03"), (access[1], "X06"), (access[1], "X07"),
+                            (access[13], "X11"), (access[23], "X10"), (access[24], "X11"),
+                            (access[25], "X11"), (access[26], "X10"), (access[27], "X12"),
+                            (access[41], "X09"), (checks[3], "X03"), (checks[4], "X11"),
+                            (checks[12], "X02"), (checks[13], "X05"), (checks[17], "X11")):
+            sample[key] ^= 1
+            with self.subTest(key=key, sample=sample), self.assertRaises(ValueError):
+                check_program(*args)
+            sample[key] ^= 1
+        access[-1]["SP"] = job + 16
+        with self.assertRaises(ValueError):
+            check_program(*args)
+        access[-1]["SP"] = top-256
+        memory[job-base+23] = 1
+        with self.assertRaises(ValueError):
+            check_program(*args)
+        memory[job-base+23] = 0
+        for i in range(3):
+            physical[i] = bytes(4095) + b"x"
+            with self.assertRaises(ValueError):
+                check_program(*args)
+            physical[i] = bytes(4096)
+        self.assertEqual(check_program(*args)["root"], program)
+
     def test_charge_must_be_live_at_every_sample_and_at_halt(self):
         base, root, page, top = 0x41000000, 0x4100c000, 0x40000000, 0x41008000
         access, checks = frame_samples(root, page, top)
@@ -58,7 +131,8 @@ class ArmProtection(unittest.TestCase):
         for obj, key, wrong in ((access[0], "X10", wb), (live, "X09", root), (live, "X10", wb + 4096),
                                 (live, "X11", 31), (live, "X12", wb), (live, "X13", wb),
                                 (access[2], "X11", wb), (read, "X01", 0), (checks[1], "X11", 1),
-                                (checks[2], "X00", top-16), (checks[2], "X10", 4095)):
+                                (checks[2], "X00", top-16), (checks[2], "X10", 4095),
+                                (checks[2], "X02", 8), (read, "X08", 0)):
             before = obj[key]
             obj[key] = wrong
             with self.subTest(key=key), self.assertRaises(ValueError):
@@ -89,6 +163,16 @@ class ArmProtection(unittest.TestCase):
         args = (memory, base, base + 6 * 4096, base, tables, leaves, page)
         saved = bytes(memory)
         self.assertEqual(len(check_window(*args)), 7)
+        # The third root can reach only this one external L3. Its final
+        # contents must produce exactly the original protected walk.
+        put(8, 0, page + 3)
+        extra, closed = walk(memory, base, base+6*4096, base, 7, (page, bytes(4096)))
+        self.assertIn(page, extra)
+        self.assertEqual(closed, leaves)
+        put(8, 0, 0)
+        put(8, 1, page + 3)
+        with self.assertRaises(ValueError):
+            walk(memory, base, base+6*4096, base, 7, (page, bytes(4096)))
         for table, index, entry in ((9, 0, 0), (9, 0, page | 0x60000000000747),
                                     (9, 0, page | 0x40000000000707), (9, 0, page | 0x60000000000787),
                                     (9, 1, page | 0x60000000000707), (9, 1, page | 0x60000000001707),
@@ -144,6 +228,16 @@ class ArmProtection(unittest.TestCase):
                 inventory(*args)
         pack_into("<Q", image, 744 + 32, 8)
         self.assertEqual(inventory(*args)["conventional"], 32753)
+        # Change just the program stack's owner or attributes. Keep
+        # the earlier table page eligible and all extents disjoint.
+        pack_into("<Q", image, 40, 7 * 48)
+        pack_into("<Q", image, 744 + 24, 4)
+        for kind, flags in ((4, 8), (7, 15)):
+            pack_into("<II4Q", image, 744 + 6 * 48, kind, 0, ram[0]+16384, 0, 4092, flags)
+            with self.assertRaisesRegex(ValueError, "program backing"):
+                inventory(*args)
+        pack_into("<Q", image, 40, 6 * 48)
+        pack_into("<Q", image, 744 + 24, 4096)
         pack_into("<Q", image, 744 + 3 * 48 + 8, 0x4100e000)
         with self.assertRaisesRegex(ValueError, "overlapping"):
             inventory(*args)

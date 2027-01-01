@@ -20,16 +20,23 @@ def require(condition, description):
         raise ValueError("Arm protection: " + description)
 
 
-def walk(memory, base, root, data, count=6):
+def walk(memory, base, root, data, count=6, external=None):
     """Decode every reachable descriptor. Forbid blocks and table aliases."""
     pending = [(root, 0, 0)]
     tables, leaves = set(), {}
     while pending:
         address, level, prefix = pending.pop()
-        require(address % PAGE == 0 and data <= address <= base + len(memory) - PAGE
-                and address not in tables and len(tables) < count, "invalid translation table")
+        require(address % PAGE == 0 and address not in tables and len(tables) < count,
+                "invalid translation table")
         tables.add(address)
-        for index, entry in enumerate(unpack_from("<512Q", memory, address - base)):
+        if external and address == external[0]:
+            require(level == 3 and prefix == address & -(512 * PAGE) and len(external[1]) == PAGE,
+                    "misplaced external table")
+            entries = unpack_from("<512Q", external[1])
+        else:
+            require(data <= address <= base + len(memory) - PAGE, "table outside image")
+            entries = unpack_from("<512Q", memory, address - base)
+        for index, entry in enumerate(entries):
             if not entry:
                 continue
             require(level or index < 2, "unused root entry")
@@ -87,6 +94,9 @@ def inventory(memory, offset, ram, sq, cq, first, old_sp):
     require(old_sp % 16 == 0 and stack in boot and stack not in (sq, cq)
             and owners[stack][0] == 4, "unexpected firmware stack backing")
     require(owners[first] == (7, 8), "candidate lacks exact write-back capability")
+    require((first + 4 * PAGE) >> 21 == first >> 21
+            and all(owners.get(first + i * PAGE) == (7, 8) for i in (1, 2, 4)),
+            "ineligible program backing")
     return dict(conventional=len(conventional), image=len(image), retained=RAM_PAGES - len(conventional) - len(image),
                 boot=len(boot), conventional_attributes=sorted({owners[a][1] for a in conventional}))
 
@@ -174,13 +184,77 @@ def check_frame(memory, base, root, page, top, final_sp, access, checks, physica
     require(slot % 8 == 0 and max(pointers) <= slot <= top - 16
             and unpack_from("<QQ", memory, slot - base) == (page, PAGE), "lost native charge")
     for s, expected in zip(checks, (0xa5, 0xa5, 0)):
-        require((s["X00"], s["X01"], s["X09"], s["X10"], s["X11"])
-                == (slot, expected, page, PAGE, 0), "wrong byte comparison")
+        require((s["X00"], s["X01"], s["X02"], s["X09"], s["X10"], s["X11"])
+                == (slot, expected, 0, page, PAGE, 0) and prefix_bytes(s) == bytes([expected])*48,
+                "wrong byte comparison")
     require(physical == bytes(PAGE), "incomplete or dirty physical frame")
     return slot
 
 
-def inspect(image, memory, state, trace, points, serial, mtree, sector, physical):
+def prefix_bytes(sample):
+    return b"".join(sample[f"X{i:02}"].to_bytes(8, "little") for i in range(3, 9))
+
+
+def program_translation(s, root, page, mode):
+    require(s["X09"] == root and s["X00"] == page, "wrong program root or translation target")
+    for i in range(4):
+        par = s[f"X{10+i}"]
+        if mode in ("closed", "absent"):
+            # The ordinary walk stops at L2. The guard and table identity
+            # under the program root reach absent L3 entries (status 7).
+            require(par & 127 == (13 if mode == "closed" else 15), "unexpected program alias")
+        elif i >= 2 or (mode == "ro" and i == 1):
+            require(par & 127 == 31, "program permission fault missing")
+        else:
+            require(not par & 1 and par >> 56 == 0xff and par & 0x0000fffffffff000 == page,
+                    "wrong program translation")
+
+
+def check_program(memory, base, top, final_sp, slot, page, root, window, access, checks, physical):
+    """Reconstruct two reservations, the interrupted copy and both withdrawals."""
+    require(len(access) == 42 and len(checks) == 18, "missing program probes")
+    addresses = [page + i * PAGE for i in range(5)]
+    pages = [addresses[i] for i in (1, 2, 4)]
+    program = access[2]["X09"]
+    require(program not in (root, window), "missing separate program root")
+    job = checks[0]["X00"]
+    pointers = [final_sp] + [s["SP"] for s in access + checks]
+    require(all(top - 4 * PAGE <= sp <= min(slot, job) and sp % 16 == 0 for sp in pointers)
+            and job % 8 == 0 and job + 24 <= top and (job + 24 <= slot or slot + 16 <= job)
+            and memory[job-base:job-base+24] == bytes(24), "invalid or retained program charges")
+
+    for n, mode in enumerate(("rw", "closed", "rw", "ro", "rw", "closed")):
+        opened, edited, *probes = access[7*n:7*n+7]
+        program_translation(opened, window, page, "rw")
+        program_translation(edited, window, page, "rw")
+        require(opened["X02"] == 0 and edited["X02"] == job, "unbound descriptor sample")
+        for i, (a, probe) in enumerate(zip(addresses, probes)):
+            # The table is writable only through the inactive program's
+            # editor. Read its five actual entries from the AT trace.
+            rights = "closed" if mode == "closed" else (
+                "absent" if i in (0, 3) else "rw" if i == 4 else mode)
+            flags = {"ro": 0x60000000000787, "rw": 0x60000000000707}.get(rights)
+            require(edited[f"X{i+3:02}"] == (a | flags if flags else 0)
+                    and probe["X02"] == job, "program descriptor or owner mismatch")
+            program_translation(probe, root if mode == "closed" else program, a, rights)
+
+    # Predict the two instruction words and the no-grant A5 header from
+    # their formats. The loop must compare every remaining byte to zero.
+    code = bytes.fromhex("000840b9 c0035fd6")
+    record = b"MDLP" + bytes.fromhex("01003000 30000000 00000000") + (3*PAGE).to_bytes(8, "little")*2 + bytes(16)
+    for n, populated in enumerate((0, 1, 0, 0, 2, 0)):
+        for i, a in enumerate(pages):
+            s = checks[3*n+i]
+            prefix = (code, record)[i] if i < populated else b""
+            require((s["X00"], s["X01"], s["X02"], s["X09"], s["X10"], s["X11"])
+                    == (job + 8*i, 0, len(prefix), a, PAGE, 0)
+                    and prefix_bytes(s) == prefix.ljust(48, b"\0"), "wrong program contents or extent")
+    require(physical == [bytes(PAGE)] * 3, "missing or dirty program page")
+    return dict(root=program, slots=job, pages=pages, guard=addresses[3], peak=3, owned=0,
+                frame_sha256=[sha256(data).hexdigest() for data in physical])
+
+
+def inspect(image, memory, state, trace, points, serial, mtree, sector, physical, program_bytes):
     ram, uart = machine_ranges(mtree)
     require(ram == (0x40000000, RAM_PAGES * PAGE) and uart == (0x9000000, PAGE), "board ranges")
     check_devices(mtree, state)
@@ -233,10 +307,15 @@ def inspect(image, memory, state, trace, points, serial, mtree, sector, physical
             "wrong physical capture or charge count")
     access = list(samples(trace, points["access"]))
     checks = list(samples(trace, points["compared"]))
-    slot = check_frame(memory, base, regs["TTBR0_EL1"], page, top, active["SP"], access, checks, physical)
+    slot = check_frame(memory, base, regs["TTBR0_EL1"], page, top, active["SP"], access[:3], checks[:3], physical)
     window = check_window(memory, base, access[1]["X09"], data, tables, leaves, page)
-    owned = tables | window | guards | stacks
-    require(len(owned) == 17 and min(owned) >= data and max(owned) < base + end
+    program = check_program(memory, base, top, active["SP"], slot, page, regs["TTBR0_EL1"],
+                            access[1]["X09"], access[3:], checks[3:], program_bytes)
+    more, withdrawn = walk(memory, base, program["root"], data, 7, (page, physical))
+    require(page in more and withdrawn == leaves and len(more & tables & window) == 3,
+            "retired program alias or wrong shared tables")
+    owned = tables | window | (more - {page}) | guards | stacks
+    require(len(owned) == 20 and min(owned) >= data and max(owned) < base + end
             and not any(a < native["X00"] + native["X01"] and native["X00"] < a + PAGE for a in owned),
             "overlapping stack, guard, record or tables")
     check_loader_read(memory, base, data, native["X00"], owned, sector)
@@ -252,9 +331,10 @@ def inspect(image, memory, state, trace, points, serial, mtree, sector, physical
     require(leaves == expected, "unexpected mapping or permission")
     return dict(**counts, table_pages=sorted(tables), guards=sorted(guards), stack_pages=sorted(stacks),
                 window_tables=sorted(window), frame=page, charge_slot=slot, remaining=int(fields[12]),
-                roots=[s["X09"] for s in access],
-                translations=[[s[f"X{i}"] for i in range(10, 14)] for s in access],
-                comparisons=[[s["X01"], s["X10"], s["X11"]] for s in checks],
+                program=dict(**program, tables=sorted(more)),
+                roots=[s["X09"] for s in access[:3]],
+                translations=[[s[f"X{i}"] for i in range(10, 14)] for s in access[:3]],
+                comparisons=[[s["X01"], s["X10"], s["X11"]] for s in checks[:3]],
                 frame_sha256=sha256(physical).hexdigest(),
                 code_pages=(ro - text) // PAGE, device=uart[0], lendable=0,
                 physical_sha256=sha256(memory).hexdigest())
@@ -271,13 +351,15 @@ class Snapshot:
         size = unpack_from("<I", self.image, opt + 56)[0]
         require(0 < size <= 2 << 20, "invalid image extent")
         execute("pmemsave", val=0x41000000, size=size, filename=str(self.folder / "physical.bin"))
-        # Read exactly one page in the known RAM bank. The independent
-        # inventory must later agree on its owner, attributes and address.
+        # Capture only the four charged pages in the known RAM bank.
+        # Check every address against the raw inventory during replay.
         points = entry_points(self.image, protected=True)
         require("access" in points, "missing access probe")
         page = sample_cpu((self.folder / "entry.trace").read_bytes(), points["access"])["X00"]
-        require(0x40000000 <= page < 0x48000000 and page % PAGE == 0, "unsafe frame address")
+        require(0x40000000 <= page <= 0x48000000 - 5 * PAGE and page % PAGE == 0, "unsafe frame address")
         execute("pmemsave", val=page, size=PAGE, filename=str(self.folder / "frame.bin"))
+        for i, name in ((1, "code"), (2, "record"), (4, "stack")):
+            execute("pmemsave", val=page + i * PAGE, size=PAGE, filename=str(self.folder / (name + ".bin")))
 
         def hmp(command):
             return execute("human-monitor-command", **{"command-line": command})
@@ -302,4 +384,5 @@ class Snapshot:
         return inspect(self.image, (self.folder / "physical.bin").read_bytes(),
                        json.loads((self.folder / "machine.json").read_text()),
                        watch.cpu, watch.points, serial, mtree, self.sector,
-                       (self.folder / "frame.bin").read_bytes())
+                       (self.folder / "frame.bin").read_bytes(),
+                       [(self.folder / (name + ".bin")).read_bytes() for name in ("code", "record", "stack")])

@@ -1,21 +1,53 @@
 // hal/include/private/cpu/aarch64/pages.h  |  Identity map for the A53 checkpoint.
 //
-// Two immutable TTBR0 choices share the image and PL011 mappings.
-// Only the temporary root reaches the charged page. See hal/docs/arm.md.
+// Three TTBR0 choices share the image and PL011 mappings. Only the
+// temporary root can write the inactive program L3. See hal/docs/arm.md.
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 
 #pragma once
 #include <md/hal/stage0.h>
+#include "cpu/aarch64/protection.h"
 
 enum { ARM_ENTRIES = PAGE / 8 };
+
+// No EL0 permissions. Even the instruction page stays PXN and UXN.
+// The guard, the table's own identity address and all other slots
+// must be absent. Only the sealed stack needs write permission.
+static inline uint64_t arm_program_leaf(const struct user_layout *l, uintptr_t va, enum arm_view view) {
+    if (view == ARM_EMPTY || (va != l->text && va != l->record && va != l->stack)) return 0;
+    const uint64_t normal = 3 | (1 << 2) | (3 << 8) | (1 << 10) | (3ULL << 53);
+    return va | normal | (view == ARM_SEALED && va != l->stack ? 1 << 7 : 0);
+}
+
+// The CPU has already withdrawn the program root and invalidated its
+// translations. Compare every old entry before changing any of them.
+static inline bool arm_program_table(volatile uint64_t *leaf, uintptr_t table,
+                                     enum arm_view from, enum arm_view to) {
+    struct user_layout l;
+    if (!arm_program_layout(table, &l)
+        || !((from == ARM_EMPTY && to == ARM_FILL)
+             || (from == ARM_FILL && (to == ARM_EMPTY || to == ARM_SEALED))
+             || (from == ARM_SEALED && to == ARM_SCRUB)
+             || (from == ARM_SCRUB && to == ARM_EMPTY))) return false;
+    uintptr_t base = table & ~(ARM_ENTRIES * (uintptr_t)PAGE - 1);
+    for (unsigned i = 0; i < ARM_ENTRIES; ++i)
+        if (leaf[i] != arm_program_leaf(&l, base + i * PAGE, from)) return false;
+    for (unsigned i = 0; i < ARM_ENTRIES; ++i)
+        leaf[i] = arm_program_leaf(&l, base + i * PAGE, to);
+    for (unsigned i = 0; i < ARM_ENTRIES; ++i)
+        if (leaf[i] != arm_program_leaf(&l, base + i * PAGE, to)) return false;
+    return true;
+}
+
 struct arm_tables {
     alignas(PAGE) uint64_t root[ARM_ENTRIES], low[ARM_ENTRIES];
     uint64_t ram[ARM_ENTRIES], image[ARM_ENTRIES];
     uint64_t io[ARM_ENTRIES], uart[ARM_ENTRIES];
     uint64_t window_root[ARM_ENTRIES], window_low[ARM_ENTRIES];
     uint64_t window_ram[ARM_ENTRIES], window[ARM_ENTRIES];
+    uint64_t program_root[ARM_ENTRIES], program_low[ARM_ENTRIES], program_ram[ARM_ENTRIES];
 };
-static_assert(sizeof(struct arm_tables) == 10 * PAGE);
+static_assert(sizeof(struct arm_tables) == 13 * PAGE);
 
 struct arm_layout {
     uintptr_t base, text, ro, data, data_end, end;
@@ -95,7 +127,7 @@ static inline bool arm_entry(volatile uint64_t *slot, uint64_t value, bool build
 
 // Write and read back each entry before takeover. Afterwards compare
 // in place, including all unused slots, without following any pointer
-// from a descriptor. Only the three shared tables can occur in both walks.
+// from a descriptor. Only three tables occur in more than one walk.
 static inline bool arm_describe(struct arm_tables *t, const struct arm_layout *l, bool build) {
     enum { MAIN = PAGE + STACK_BYTES, TRAP = 2 * PAGE };
     uintptr_t base = l->base, io = l->uart, main = l->main_guard;
@@ -143,7 +175,10 @@ static inline bool arm_describe(struct arm_tables *t, const struct arm_layout *l
             || !arm_entry(&t->window_root[i], i ? 0 : table + 7 * PAGE, build)
             || !arm_entry(&t->window_low[i], ram ? table + 8 * PAGE : device, build)
             || !arm_entry(&t->window_ram[i], extra ? table + 9 * PAGE : image, build)
-            || !arm_entry(&t->window[i], leaf, build)) return false;
+            || !arm_entry(&t->window[i], leaf, build)
+            || !arm_entry(&t->program_root[i], i ? 0 : table + 11 * PAGE, build)
+            || !arm_entry(&t->program_low[i], ram ? table + 12 * PAGE : device, build)
+            || !arm_entry(&t->program_ram[i], extra ? frame | 3 : image, build)) return false;
     }
     return true;
 }

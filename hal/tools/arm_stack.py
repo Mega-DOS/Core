@@ -57,9 +57,12 @@ PROTECT = [
     "at s1e1r, x0", "isb", "mrs x10, PAR_EL1", "at s1e1w, x0", "isb", "mrs x11, PAR_EL1",
     "at s1e0r, x0", "isb", "mrs x12, PAR_EL1", "at s1e0w, x0", "isb", "mrs x13, PAR_EL1",
     "b sampled", "sampled:", "stp x10, x11, [x1]", "stp x12, x13, [x1, #16]", "mov x0, x9", "ret",
-    ".globl arm_difference", "arm_difference:", "ldr x9, [x0]", "mov x10, #0", "mov x11, #0",
+    ".globl arm_difference", "arm_difference:", "cmp x2, #48", "b.hi bad_prefix", "ldr x9, [x0]",
+    "ldp x3, x4, [x9]", "ldp x5, x6, [x9, #16]", "ldp x7, x8, [x9, #32]",
+    "mov x10, x2", "mov x11, #0",
     "check_byte:", "ldrb w12, [x9, x10]", "eor x12, x12, x1", "orr x11, x11, x12",
     "add x10, x10, #1", "cmp x10, #4096", "b.lo check_byte", "mov x0, x11", "ret",
+    "bad_prefix:", "mov x0, #1", "ret",
 ]
 
 

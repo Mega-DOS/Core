@@ -64,7 +64,7 @@ HAL_IMPORTS = {
     ("hal/board/virt/binding.c", "hal/firmware/uefi/map.c"): "map_count map_entry map_extent map_tree_bytes",
     ("hal/board/virt/start.c", "hal/firmware/uefi/loader.c"): "bootstrap",
     ("hal/board/virt/start.c", "hal/cpu/aarch64/protect.S"): "arm_prepare arm_probe arm_difference",
-    ("hal/board/virt/start.c", "hal/cpu/aarch64/protection.c"): "arm_check_handoff arm_protect arm_open arm_close",
+    ("hal/board/virt/start.c", "hal/cpu/aarch64/protection.c"): "arm_check_handoff arm_protect arm_open arm_close arm_program",
     ("hal/board/virt/retire.c", "hal/cpu/aarch64/protect.S"): "arm_order",
     ("hal/board/virt/retire.c", "hal/firmware/uefi/map.c"): "map_count map_extent",
     ("hal/cpu/aarch64/protection.c", "hal/firmware/uefi/loader.c"): "bootstrap",

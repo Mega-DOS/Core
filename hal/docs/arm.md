@@ -1,4 +1,4 @@
-# Follow one ArmVirt exception and one page clear through protected EL1
+# Follow ArmVirt program preparation through protected EL1
 
 *Co-authored by Mega-DOS contributors and OpenAI Codex.*
 
@@ -78,13 +78,16 @@ the machine profile alone establishes no isolation.
 ## Who owns the page tables and stacks?
 
 The [CPU](../cpu/aarch64/protection.c) checks the linked PE extent and
-the active RAM translations, then builds [ten 4 KiB tables](../include/private/cpu/aarch64/pages.h)
+the active RAM translations, then builds [thirteen 4 KiB tables](../include/private/cpu/aarch64/pages.h)
 inside the retained image. TTBR0_EL1 selects one root at a time. The
 ordinary root uses six tables. One L1 table selects two branches, each
 with an L2 and an L3. The temporary root shares the image L3 and the
 two PL011 tables. Its own L0, L1 and RAM L2 lead to one extra L3.
-The image must fit in one 2 MiB window. The frame must occupy a
-different window in the same 1 GiB range. Reject any other layout.
+The program root shares the same three tables. Its L0, L1 and RAM L2
+cost another 12 KiB in the image. Its last level uses the cleared
+native frame outside the image. The image must fit in one 2 MiB window.
+The frame and program must fit in a different window in the same
+1 GiB range. Reject any other layout.
 
 | Pages | EL1 rights | Backing |
 | --- | --- | --- |
@@ -93,7 +96,10 @@ different window in the same 1 GiB range. Reject any other layout.
 | Ordinary stack and exception stack | Read, write | Four pages and one page in the image |
 | Low guard for each stack | None | Two charged image pages |
 | PL011 | Read, write as Device-nGnRnE | One external MMIO page |
-| Charged frame during clearing only | Read, write, never execute | One conventional page |
+| Native frame under the temporary root | Read, write, never execute | One conventional page |
+| Program code and launch record under the program root | Read, write during preparation and scrub, read only when sealed, never execute | One page each |
+| Program stack under the program root | Read, write, never execute | One page |
+| Low guard for the program stack | None | No program charge |
 | Other devices and remaining RAM outside the image | None | No CPU mapping |
 
 Every leaf denies EL0 access and execution. The [assembly bridge](../cpu/aarch64/protect.S)
@@ -169,8 +175,8 @@ the last index and all input records.
 4. Restore the ordinary root and repeat the invalidation, including
    on a failed comparison. Check the root, four translation faults
    and the complete table contents. The inactive descriptors remain
-   in the image. No active walk reaches the frame. Its charge remains
-   until halt and refuses a second reservation.
+   in the image. The ordinary root cannot reach the frame. Its charge
+   remains until halt and refuses a second reservation.
 
 `make test-virt` gives the [preparation check](../include/private/virt/prepare.h)
 one dirty 4 KiB copy owned by the host test. Its physical address
@@ -186,9 +192,48 @@ that could reach the entire bank. For example, withhold every page
 if a known outstanding Mega-DOS transfer could write anywhere in RAM.
 After a successful exit, prior firmware boot I/O adds no such hold.
 
-This cold, single-CPU exercise releases nothing. A program still needs
-separate backing and permissions, checked entry and return, a contained
-fault and cleanup before any charge can be recovered.
+## How does the program use that frame?
+
+The temporary root still has a descriptor for the frame. Keep its
+native charge and use it only as the program's L3 table. The
+[layout](../include/private/cpu/aarch64/protection.h) uses the existing
+[`user_layout`](../include/public/md/hal/execution.h) with no writable
+data segment. Starting at the table, count one page to code, two to
+the launch record, three to the unmapped guard and four to the stack.
+The stack grows down from the next boundary. Check alignment, the
+address limit and room for all five slots before adding offsets.
+
+1. Recheck each backing page against the final inventory, image,
+   native slot and live references. Reserve all three together on
+   the ordinary stack. Keep the original map and queue holds intact.
+   No mapping names the guard. No program page can alias the table.
+2. Return to the ordinary root and invalidate before editing the
+   inactive L3 through the temporary root. Compare all 512 previous
+   entries before storing and read back all 512 afterwards. Return
+   through the ordinary root again. Each switch uses the same barriers
+   and invalidation. Under the program root both the table's own
+   address and the guard must fault at L3. Check EL1 and EL0 read and
+   write translations at all five addresses.
+3. Clear and verify three whole pages. Copy the eight instruction bytes
+   and hold a reader's reference to the empty record. The record copy
+   must fail. Verify the code and all remaining zeroes, including the
+   untouched record and stack. Drop the reader, scrub and verify all
+   three pages, then withdraw every program leaf. Demand L2 faults
+   under the ordinary root before dropping the three charges.
+4. Reserve the same pages again and repeat the initial clear. This time
+   copy the code and the 48-byte MDLP launch record with no grants.
+   Its minimum and maximum are both 12,288 bytes. Seal the code and
+   record read-only and verify both prefixes, all padding and the empty
+   stack. The instructions would load the record length at X0 + 8 into
+   W0 and return 48. **Neither instruction executes here.**
+5. Reopen the pages for scrub, verify zeroes and repeat withdrawal.
+   At halt only the native table charge remains outside the original
+   reservations. An unexpected failure parks without granting access.
+   Never drop an uncertain charge or hand a page to an allocator.
+
+The next proof needs EL0 entry, a checked return and a contained fault
+on a separate boot. Common code retains permission to resume. This
+single-CPU exercise makes no user loan and starts no native transfer.
 
 ## Recheck the evidence
 
@@ -196,7 +241,9 @@ The [entry trace](../../test/virt/entry.py) follows the linked PCs from
 EFI through the stack switch, SVC, vector and continuation. It samples
 TTBR0_EL1 and all four translation results before, during and after the
 window. At each byte-loop exit check the address, expected value,
-4,096 iterations and zero accumulated difference. After the marker,
+six leading words, prefix length, final offset 4,096 and zero accumulated
+difference. The loop starts after any independently checked prefix.
+After the marker,
 QMP stops that guest. A [private register reader](../../test/virt/registers.py)
 asks QEMU for the system register numbers. It reads the actual roots,
 control registers, vector base and banked exception stack. No guest
@@ -204,13 +251,23 @@ write, breakpoint or software single step is involved.
 
 The [independent reader](../../test/virt/protection.py) compares the
 physical image with the linked code and constants. It uses the traced X0
-and X1 to find QMD0, reconciles all 32,768 frames and walks both
+and X1 to find QMD0, reconciles all 32,768 frames and walks all three
 observed roots in the retained image. The permitted leaves come from
 the PE, observed stack and UART ranges and the lowest conventional
-page in the raw map. Only the temporary walk may add that page.
-Compare the charge in stack memory with its traced address. A separate
-physical read must return 4,096 zeros. Any extra alias, wrong permission,
-missing guard, live queue or conflicting count fails the boot.
+page in the raw map. Only the temporary walk may map that page.
+The final program walk must use that external L3 and add no leaves.
+Check the native and program slots against each sampled stack pointer
+and the final stack bytes. The native charge must survive and all
+three program slots must be empty.
+
+For the two attempts the trace adds 42 translation probes and 18 page
+comparisons. The host checks five sampled descriptor readbacks per
+edit and the resulting permissions. Only the guest checks all 512
+entries during each edit. At the stop, separate physical reads of
+`frame.bin`, `code.bin`, `record.bin` and `stack.bin` must each return
+4,096 zeros. A stage name only identifies the probe reached. Require
+the full protection result to confirm the checks.
+
 The SP just before the stack switch must name a boot services data
 page separate from both queues. Those three pages must be absent
 from the new root. This identifies one former stack page only.

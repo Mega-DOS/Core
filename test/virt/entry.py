@@ -81,6 +81,23 @@ PROTECTED = ("probe-el1t", "vector-el1h", "returned-el1t")
 WINDOW = (("access", "frame-before"), ("access", "frame-open"),
           ("compared", "frame-dirty"), ("compared", "frame-preserved"),
           ("compared", "frame-cleared"), ("access", "frame-closed"))
+
+
+def program_stages():
+    # The same two checked PCs recur. Preserve the full order so an
+    # earlier attempt or a missing probe cannot complete a later one.
+    for view, comparisons in (("fill", ("clear", "preserved", "rollback-zero")),
+                              ("rollback", ()), ("retry", ("retry-zero",)),
+                              ("sealed", ("contents",)), ("scrub", ("final-zero",)),
+                              ("release", ())):
+        for probe in ("window", "descriptors", "table", "code", "record", "guard", "stack"):
+            yield "access", f"{view}-{probe}"
+        for comparison in comparisons:
+            for part in ("code", "record", "stack"):
+                yield "compared", f"{comparison}-{part}"
+
+
+WINDOW += tuple(program_stages())
 DISK = re.compile(rb'BdsDxe: (loading|starting) (Boot[0-9A-F]{4}) "UEFI QEMU NVMe Ctrl MD0001 1" '
                   rb'from PciRoot\(0x0\)/Pci\(0x1,0x0\)/NVMe\(0x1,00-00-00-00-00-00-00-00\)\r\n')
 REGISTERS = [b"PC", *(f"X{i:02}".encode() for i in range(31)), b"SP"]

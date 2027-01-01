@@ -1,4 +1,4 @@
-// hal/include/private/virt/prepare.h  |  Charge and prepare one Arm page.
+// hal/include/private/virt/prepare.h  |  Charge the native table and program pages.
 //
 // The single CPU supplies stable references and owns the destination
 // separately from all inputs. See hal/docs/arm.md.
@@ -6,6 +6,7 @@
 
 #pragma once
 #include "virt/retire.h"
+#include "cpu/aarch64/protection.h"
 
 struct virt_page_copy {
     uint8_t bytes[PAGE];
@@ -78,5 +79,66 @@ static inline bool virt_prepare_copy(const struct handoff *boot, uintptr_t recor
     struct virt_inventory source = {boot, record, profile, claims};
     if (!copy || copy->page != page || !virt_available(&source, page, refs)) return false;
     for (size_t i = 0; i < PAGE; ++i) ((volatile uint8_t *)copy->bytes)[i] = 0;
+    return true;
+}
+
+// One cold checkpoint, one set of three native charges. The table's
+// original slot and the final map remain unchanged across both attempts.
+struct virt_program {
+    volatile uint64_t pages[ARM_PARTS];
+};
+
+static inline bool virt_program_ready(const struct virt_inventory *source,
+                                      const struct virt_references *refs,
+                                      const struct virt_program *job) {
+    struct user_layout l;
+    if (!arm_program_layout(source->claims->candidate, &l)
+        || job->pages[ARM_CODE] != l.text || job->pages[ARM_RECORD] != l.record
+        || job->pages[ARM_STACK] != l.stack) return false;
+    for (unsigned i = 0; i < ARM_PARTS; ++i)
+        if (!virt_available(source, job->pages[i], refs)) return false;
+    return true;
+}
+
+static inline bool virt_reserve_program(const struct virt_inventory *source,
+                                        const struct virt_references *refs,
+                                        const volatile struct span *native, struct virt_program *job) {
+    struct user_layout l;
+    if (native->base != source->claims->candidate || native->bytes != PAGE
+        || !arm_program_layout(native->base, &l)) return false;
+    struct virt_program plan = {{l.text, l.record, l.stack}};
+    for (unsigned i = 0; i < ARM_PARTS; ++i)
+        if (job->pages[i]) return false;
+    if (!virt_program_ready(source, refs, &plan)) return false;
+    for (unsigned i = 0; i < ARM_PARTS; ++i) job->pages[i] = plan.pages[i];
+    return true;
+}
+
+// The no-grant A5 fixture has the same 48-byte MDLP header as Process.
+// Its fixed minimum and maximum count only the three program pages.
+static const uint64_t virt_record[] = {
+    0x00300001504c444dULL, 48, ARM_PARTS * PAGE, ARM_PARTS * PAGE, 0, 0
+};
+static_assert(sizeof virt_record == 48 && sizeof arm_code == 8);
+
+static inline bool virt_populate(const struct virt_inventory *source,
+                                 const struct virt_references *refs, const struct virt_program *job,
+                                 enum arm_part part, volatile uint8_t *dest) {
+    if ((part != ARM_CODE && part != ARM_RECORD) || !dest || !virt_program_ready(source, refs, job))
+        return false;
+    const uint8_t *data = part == ARM_CODE ? (const uint8_t *)arm_code : (const uint8_t *)virt_record;
+    size_t size = part == ARM_CODE ? sizeof arm_code : sizeof virt_record;
+    for (size_t i = 0; i < size; ++i) dest[i] = data[i];
+    return true;
+}
+
+// Called only after the three zero checks. A failed withdrawal keeps
+// the charges intact, including on rollback before sealing.
+static inline bool virt_finish_program(const struct virt_inventory *source,
+                                       const struct virt_references *refs,
+                                       struct virt_program *job, enum arm_view from) {
+    if (!virt_program_ready(source, refs, job) || !arm_program(job->pages, from, ARM_EMPTY))
+        return false;
+    for (unsigned i = 0; i < ARM_PARTS; ++i) job->pages[i] = 0;
     return true;
 }

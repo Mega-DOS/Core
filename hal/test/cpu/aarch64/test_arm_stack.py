@@ -79,7 +79,9 @@ class ArmStack(unittest.TestCase):
                               ("msr TTBR0_EL1, x0\n    isb\n    tlbi vmalle1",
                                "msr TTBR0_EL1, x0\n    isb\n    nop"),
                               ("at s1e0w, x0", "at s1e1w, x0"),
-                              ("cmp x10, #4096", "cmp x10, #4095")):
+                              ("cmp x10, #4096", "cmp x10, #4095"),
+                              ("cmp x2, #48", "cmp x2, #49"),
+                              ("ldp x7, x8, [x9, #32]", "ldp x7, x8, [x9, #40]")):
             self.protect.write_text(original.replace(before, after))
             with self.subTest(after=after), self.assertRaisesRegex(ValueError, "stub"):
                 self.build()

@@ -27,7 +27,10 @@ CHECKPOINT = re.compile(
     rb"EL1 SVC 93 returned  NVMe stopped  queues held " + HEX_ADDRESS + b" " + HEX_ADDRESS +
     rb"\r\nBoot pages held ([1-9][0-9]{0,4})  candidate " + HEX_ADDRESS +
     rb" unmapped  lendable 0\r\n"
-    rb"EL1 conflict preserved  retry cleared 4096  native 1  remaining ([0-9]{1,5})\r\n" + SUCCESS)
+    rb"EL1 conflict preserved  retry cleared 4096  native 1  remaining ([0-9]{1,5})\r\n"
+    rb"EL1 program code " + HEX_ADDRESS + rb"  record " + HEX_ADDRESS +
+    rb"  guard " + HEX_ADDRESS + rb"  stack " + HEX_ADDRESS + rb"\r\n"
+    rb"Program charged 3  conflict preserved  rollback 3  retry sealed  released 3  owned 0\r\n" + SUCCESS)
 
 
 def machine_ranges(mtree):
@@ -75,7 +78,7 @@ def report(serial, negative=False, *, mtree=None):
             return native
         if not negative and (match := CHECKPOINT.fullmatch(native)):
             used, uart_base, uart_size, ram_base, pages, *counts = match.groups()[:8]
-            sq, cq, held, first, remaining = match.groups()[8:]
+            sq, cq, held, first, remaining, *program = match.groups()[8:]
             addresses = {int(x, 16) for x in (sq, cq, first)}
             used, pages = int(used), int(pages)
             counts = tuple(map(int, counts))
@@ -90,5 +93,13 @@ def report(serial, negative=False, *, mtree=None):
                 if (not 2 <= int(held) <= counts[2] or len(addresses) != 3 or any(
                         address % PAGE_BYTES or not ram[0] <= address < sum(ram) for address in addresses)):
                     raise ValueError("Invalid Arm candidate or inherited queue charge")
+                table = int(first, 16)
+                code, record, guard, stack = (table + i * PAGE_BYTES for i in range(1, 5))
+                # Check the guard's virtual position. It has no backing
+                # frame, so a held physical queue can have that address.
+                if ([int(x, 16) for x in program] != [code, record, guard, stack] or counts[0] < 4
+                        or stack >= sum(ram) or stack >> 21 != table >> 21
+                        or addresses.intersection((code, record, stack))):
+                    raise ValueError("Invalid Arm program backing or guard")
                 return native
     raise ValueError(f"Invalid Arm checkpoint on PL011: {serial[-512:]!r}")

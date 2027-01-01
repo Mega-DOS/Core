@@ -208,6 +208,106 @@ static void test_native_charge(struct frame_test *t) {
     assert(!candidate(t, page, &charge, 1));
 }
 
+static unsigned withdrawals;
+static bool withdrawn;
+
+bool arm_program(const volatile uint64_t *pages, enum arm_view from, enum arm_view to) {
+    assert(pages[0] && pages[1] && pages[2]);
+    assert((from == ARM_FILL || from == ARM_SCRUB) && to == ARM_EMPTY);
+    withdrawals++;
+    return withdrawn;
+}
+
+static void test_program_pages(struct frame_test *t) {
+    uintptr_t table = t->claims.candidate;
+    struct user_layout layout;
+    assert(arm_program_layout(table, &layout));
+    assert(layout.text == table + PAGE && layout.record == table + 2 * PAGE);
+    assert(layout.stack == table + 4 * PAGE && layout.top == table + 5 * PAGE);
+    assert(!arm_program_layout(table + 1, &layout));
+    assert(!arm_program_layout(UINTPTR_MAX - 3 * PAGE + 1, &layout));
+    assert(arm_program_layout(table + 507 * PAGE, &layout));
+    assert(!arm_program_layout(table + 508 * PAGE, &layout));
+
+    uint64_t leaf[512] = {}, saved[512];
+    assert(arm_program_table(leaf, table, ARM_EMPTY, ARM_FILL));
+    assert(!leaf[0] && !leaf[3] && !leaf[5]);
+    assert(leaf[1] == 0x60000040001707ULL && leaf[2] == 0x60000040002707ULL);
+    assert(leaf[4] == 0x60000040004707ULL);
+    // An old descriptor anywhere, even outside the requested region,
+    // must block replacement without affecting an earlier entry.
+    leaf[511] = leaf[1];
+    memcpy(saved, leaf, PAGE);
+    assert(!arm_program_table(leaf, table, ARM_FILL, ARM_SEALED));
+    assert(!memcmp(leaf, saved, PAGE));
+    leaf[511] = 0;
+    assert(arm_program_table(leaf, table, ARM_FILL, ARM_SEALED));
+    assert(leaf[1] == 0x60000040001787ULL && leaf[2] == 0x60000040002787ULL);
+    assert(!leaf[0] && !leaf[3] && leaf[4] == 0x60000040004707ULL);
+    assert(!arm_program_table(leaf, table, ARM_SEALED, ARM_EMPTY));
+    assert(arm_program_table(leaf, table, ARM_SEALED, ARM_SCRUB));
+    assert(arm_program_table(leaf, table, ARM_SCRUB, ARM_EMPTY));
+    for (unsigned i = 0; i < 512; ++i) assert(!leaf[i]);
+
+    struct virt_inventory source = {&boot, t->record, &t->profile, &t->claims};
+    struct span native = {table, PAGE};
+    struct span holds[] = {t->claims.image, native, {table + 4 * PAGE, PAGE}};
+    struct virt_references refs = {.holds = holds, .count = 3};
+    struct virt_program job = {};
+    assert(!virt_reserve_program(&source, &refs, &native, &job));
+    assert(!job.pages[0] && !job.pages[1] && !job.pages[2]);
+    refs.count = 2;
+    native.base += PAGE;
+    assert(!virt_reserve_program(&source, &refs, &native, &job));
+    native.base = table;
+    assert(virt_reserve_program(&source, &refs, &native, &job));
+    assert(!virt_reserve_program(&source, &refs, &native, &job));
+    assert(job.pages[0] == table + PAGE && job.pages[1] == table + 2 * PAGE
+           && job.pages[2] == table + 4 * PAGE);
+    // First install the actual program. Preserve it and both guards
+    // through a blocked record and a one-byte transfer overlap.
+    uint8_t code[PAGE] = {}, record[PAGE+2], original[PAGE+2];
+    memset(record, 0xa5, sizeof record);
+    memcpy(original, record, sizeof record);
+    assert(virt_populate(&source, &refs, &job, ARM_CODE, code));
+    assert(!memcmp(code, "\x00\x08\x40\xb9\xc0\x03\x5f\xd6", 8));
+    for (size_t i = 8; i < PAGE; ++i) assert(!code[i]);
+    holds[2].base = job.pages[1];
+    refs.count = 3;
+    assert(!virt_populate(&source, &refs, &job, ARM_RECORD, record + 1));
+    struct span write = {job.pages[1] + PAGE - 1, 1};
+    refs = (struct virt_references){holds, 2, &write, 1};
+    assert(!virt_populate(&source, &refs, &job, ARM_RECORD, record + 1));
+    write.base++;
+    job.pages[1] = job.pages[0];
+    assert(!virt_populate(&source, &refs, &job, ARM_RECORD, record + 1));
+    job.pages[1] = job.pages[2] - 2 * PAGE;
+    assert(!memcmp(record, original, sizeof record));
+    assert(!memcmp(code, "\x00\x08\x40\xb9\xc0\x03\x5f\xd6", 8));
+    assert(virt_populate(&source, &refs, &job, ARM_RECORD, record + 1));
+    assert(record[0] == 0xa5 && record[PAGE+1] == 0xa5);
+    assert(!memcmp(record + 1, "MDLP\1\0\60\0\60\0\0\0", 12));
+    assert(record[18] == 0x30 && record[26] == 0x30);
+    for (unsigned i = 12; i < PAGE; ++i)
+        if (i != 17 && i != 25) assert(record[i+1] == (i < 48 ? 0 : 0xa5));
+
+    // Keep every charge until both the outstanding reference and the
+    // CPU's last descriptor are gone. A second release has no effect.
+    write.base--;
+    assert(!virt_finish_program(&source, &refs, &job, ARM_SCRUB) && !withdrawals);
+    write.base++;
+    assert(!virt_finish_program(&source, &refs, &job, ARM_SCRUB) && withdrawals == 1);
+    assert(job.pages[0] == table + PAGE && job.pages[1] == table + 2 * PAGE
+           && job.pages[2] == table + 4 * PAGE);
+    withdrawn = true;
+    assert(virt_finish_program(&source, &refs, &job, ARM_SCRUB));
+    assert(!job.pages[0] && !job.pages[1] && !job.pages[2]);
+    assert(!virt_finish_program(&source, &refs, &job, ARM_SCRUB) && withdrawals == 2);
+    assert(virt_reserve_program(&source, &refs, &native, &job));
+    assert(virt_finish_program(&source, &refs, &job, ARM_FILL) && withdrawals == 3);
+    assert(native.base == table && native.bytes == PAGE);
+}
+
 static void test_page_index(void) {
     enum { LOW = 0x40000000, END = 0x48000000, IMAGE = 0x41000000,
            SQ = IMAGE + 33 * PAGE, CQ = SQ + PAGE };
@@ -294,6 +394,7 @@ static void test_page_index(void) {
     assert(candidate(&t, LOW, NULL, 0) && t.index == 0);
     test_prepare_copy(&t);
     test_native_charge(&t);
+    test_program_pages(&t);
 }
 
 static void put32(uint8_t *p, uint32_t value) {
@@ -304,11 +405,11 @@ static void test_handoff(void) {
     // The last page belongs to the image even though QMD0 also fits
     // within a shorter claim. Use a real aligned host record for loads.
     static alignas(PAGE) struct {
-        uint8_t pe[22 * PAGE];
+        uint8_t pe[25 * PAGE];
         struct handoff record;
         uint8_t rest[15 * PAGE - sizeof(struct handoff)];
     } image;
-    static_assert(sizeof image == 37 * PAGE);
+    static_assert(sizeof image == 40 * PAGE);
     uintptr_t base = (uintptr_t)&image;
     uint8_t *pe = image.pe, *coff = pe + 128, *opt = coff + 24;
     put32(pe, 0x5a4d);
@@ -325,7 +426,7 @@ static void test_handoff(void) {
     const uint32_t types[] = {0x60000020, 0x40000040, 0xc0000040};
     for (unsigned i = 0; i < 3; ++i) {
         uint8_t *s = opt + 240 + i * 40;
-        put32(s + 8, (i == 2 ? 34 : 1) * PAGE);
+        put32(s + 8, (i == 2 ? 37 : 1) * PAGE);
         put32(s + 12, (i + 1) * PAGE);
         put32(s + 36, types[i]);
     }
@@ -333,7 +434,7 @@ static void test_handoff(void) {
     b->image = base;
     b->image_bytes = sizeof image;
     struct arm_layout l = {.base = base, .trap_guard = base + 10 * PAGE,
-                           .tables = base + 12 * PAGE, .main_guard = base + 31 * PAGE};
+                           .tables = base + 12 * PAGE, .main_guard = base + 34 * PAGE};
     assert(arm_handoff(pe, &l, b, sizeof *b));
     b->image_bytes -= PAGE;
     assert(!arm_handoff(pe, &l, b, sizeof *b));
@@ -365,11 +466,11 @@ static void test_handoff(void) {
     // Page rounding cannot turn section padding into record storage.
     l.main_guard = base + 4 * PAGE;
     uint8_t *data_size = opt + 240 + 2 * 40 + 8;
-    put32(data_size, 19 * PAGE + sizeof *b);
-    put32(opt + 56, 31 * PAGE);
-    b->image_bytes = 31 * PAGE;
+    put32(data_size, 22 * PAGE + sizeof *b);
+    put32(opt + 56, 34 * PAGE);
+    b->image_bytes = 34 * PAGE;
     assert(arm_handoff(pe, &l, b, sizeof *b));
-    put32(data_size, 19 * PAGE + sizeof *b - 1);
+    put32(data_size, 22 * PAGE + sizeof *b - 1);
     assert(!arm_handoff(pe, &l, b, sizeof *b));
 }
 
@@ -377,7 +478,7 @@ static void test_pages(void) {
     static struct arm_tables tables, saved;
     struct arm_layout l = {
         .base = 0x41000000, .text = 0x41001000, .ro = 0x41003000,
-        .data = 0x41004000, .end = 0x41015000, .uart = 0x9000000, .frame = 0x40001000,
+        .data = 0x41004000, .end = 0x41018000, .uart = 0x9000000, .frame = 0x40001000,
         .main_guard = 0x41004000, .trap_guard = 0x41009000, .tables = 0x4100b000,
     };
     memset(&tables, 0xff, sizeof tables);
@@ -386,14 +487,19 @@ static void test_pages(void) {
     assert(tables.image[1] == 0x40000041001787ULL);
     assert(tables.image[3] == 0x60000041003787ULL);
     assert(tables.image[5] == 0x60000041005707ULL);
-    assert(!tables.image[4] && !tables.image[9] && !tables.image[21]);
+    assert(!tables.image[4] && !tables.image[9] && !tables.image[24]);
     assert(tables.image[10] == 0x6000004100a707ULL);
     assert(tables.image[11] == 0x6000004100b787ULL);
     assert(tables.uart[0] == 0x60000009000603ULL && !tables.uart[1]);
     assert(!tables.ram[0] && tables.window_ram[0] == 0x41014003);
     assert(!tables.window[0] && tables.window[1] == 0x60000040001707ULL);
+    assert(tables.program_root[0] == 0x41016003 && tables.program_low[1] == 0x41017003);
+    assert(tables.program_ram[0] == (l.frame | 3) && tables.program_ram[8] == tables.ram[8]);
     assert(arm_tables_match(&tables, &l));
     saved = tables;
+    tables.program_ram[0] = tables.window_ram[0];
+    assert(!arm_tables_match(&tables, &l));
+    tables = saved;
     // Reject a second reach into the same leaf table, an unrelated
     // alias in an unused VA and every possible change of leaf rights.
     tables.ram[511] = tables.window_ram[0];

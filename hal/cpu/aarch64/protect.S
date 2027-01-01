@@ -139,7 +139,8 @@ arm_switch:
     ret
 
 // X0 is the identity address. Return the actual root and save four
-// PAR results to X1. AT asks about EL0 without entering it. Branch
+// PAR results to X1. X2 through X7 retain the caller's table evidence.
+// AT asks about EL0 without entering it. Branch
 // to a separate trace point with all five observations still live.
 .globl arm_access
 arm_access:
@@ -163,13 +164,18 @@ sampled:
     mov x0, x9
     ret
 
-// X0 points to the persistent charge's base. The checked window is
-// active. Compare every byte to X1 without stopping at a mismatch.
-// The loop exit exposes the address, count and accumulated difference.
+// X0 points to the charged address. C checks any initialized prefix
+// (X2 bytes). Read all six leading words for the independent observer
+// and compare each remaining byte to X1. A zero prefix checks all 4 KiB.
 .globl arm_difference
 arm_difference:
+    cmp x2, #48
+    b.hi bad_prefix
     ldr x9, [x0]
-    mov x10, #0
+    ldp x3, x4, [x9]
+    ldp x5, x6, [x9, #16]
+    ldp x7, x8, [x9, #32]
+    mov x10, x2
     mov x11, #0
 check_byte:
     ldrb w12, [x9, x10]
@@ -179,4 +185,7 @@ check_byte:
     cmp x10, #4096
     b.lo check_byte
     mov x0, x11
+    ret
+bad_prefix:
+    mov x0, #1
     ret

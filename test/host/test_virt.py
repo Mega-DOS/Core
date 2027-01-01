@@ -35,6 +35,8 @@ REPORT = (b"UEFI revision 131142 firmware 42\r\n"
           b"EL1 SVC 93 returned  NVMe stopped  queues held 4F000000 4F001000\r\n"
           b"Boot pages held 6500  candidate 48000000 unmapped  lendable 0\r\n"
           b"EL1 conflict preserved  retry cleared 4096  native 1  remaining 22999\r\n"
+          b"EL1 program code 48001000  record 48002000  guard 48003000  stack 48004000\r\n"
+          b"Program charged 3  conflict preserved  rollback 3  retry sealed  released 3  owned 0\r\n"
           + SUCCESS)
 MACHINE_MAP = ("FlatView #0\r\n"
                ' AS "memory", root: system\r\n'
@@ -81,6 +83,10 @@ RETURNED = NATIVE + PROBE + VECTOR + RESUME
 WINDOW = (trap("access", 1, 0x3f00), trap("access", 2, 0x3f00),
           trap("compared", 3, 0x3f80), trap("compared", 4, 0x3f80),
           trap("compared", 5, 0x3f80), trap("access", 1, 0x3f00))
+# First fill, refuse, scrub, withdraw. Retry through sealing and teardown.
+PROGRAM = ("access",) * 7 + ("compared",) * 9 + ("access",) * 7
+PROGRAM += (("access",) * 7 + ("compared",) * 3) * 3 + ("access",) * 7
+WINDOW += tuple(trap(name, i+10, 0x3f00) for i, name in enumerate(PROGRAM))
 
 
 class BootEvidence(unittest.TestCase):
@@ -94,15 +100,32 @@ class BootEvidence(unittest.TestCase):
     def test_clear_requires_one_persistent_charge_and_checked_retry(self):
         self.assertEqual(report(REPORT, mtree=MACHINE_MAP), REPORT)
         for old, new in ((b"preserved", b"ignored"), (b"4096  native", b"4095  native"),
-                         (b"native 1", b"native 0"), (b"22999", b"23000"), (b"22999", b"22998")):
+                         (b"native 1", b"native 0"), (b"22999", b"23000"), (b"22999", b"22998"),
+                         (b"48001000", b"48000000"), (b"48002000", b"48004000"),
+                         (b"48003000", b"48003008"), (b"48004000", b"4F000000"),
+                         (b"rollback 3", b"rollback 2"), (b"owned 0", b"owned 1")):
             with self.subTest(new=new), self.assertRaises(ValueError):
                 report(REPORT.replace(old, new), mtree=MACHINE_MAP)
+
+    def test_held_queue_can_share_the_guard_address_but_no_backing(self):
+        for queue in (b"4F000000", b"4F001000"):
+            # The stack guard is an unmapped VA. Only the native table,
+            # code, record and stack consume physical frames.
+            for page in (b"48000000", b"48001000", b"48002000", b"48004000"):
+                with self.subTest(queue=queue, page=page), self.assertRaises(ValueError):
+                    report(REPORT.replace(queue, page), mtree=MACHINE_MAP)
+            shared = REPORT.replace(queue, b"48003000")
+            with self.subTest(queue=queue):
+                self.assertEqual(report(shared, mtree=MACHINE_MAP), shared)
+        with self.assertRaises(ValueError):
+            report(REPORT.replace(b"4F000000 4F001000", b"48003000 48003000"), mtree=MACHINE_MAP)
 
     def test_vector_requires_its_own_stack_and_checked_return(self):
         good = stages(STARTING, RETURNED + b"".join(WINDOW), PROTECTED)
         self.assertIsNone(good["problem"])
         self.assertFalse(good["missing"])
-        self.assertEqual(good["last_confirmed"], "frame-closed")
+        self.assertEqual(good["last_confirmed"], "release-stack")
+        self.assertLess(len(RETURNED + b"".join(WINDOW)), 65536)
         for i in range(len(WINDOW)):
             partial = stages(STARTING, RETURNED + b"".join(WINDOW[:i] + WINDOW[i+1:]), PROTECTED)
             self.assertTrue(partial["problem"] or partial["missing"])

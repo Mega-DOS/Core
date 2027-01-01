@@ -113,9 +113,10 @@ machine and the same Q35 test program.
   and the prompt, then requires exact `help` and `buffers` replies.
   The fresh program name in the listing rules out an earlier transcript.
 - **ArmVirt** stops at the [native PL011 checkpoint](../../hal/docs/uefi.md#armvirt-serial-checkpoint).
-  The full report must balance 32,768 pages and match RAM and UART ranges
-  from that guest's live QEMU memory map. This port has no command loop,
-  EL0 program launch or controlled user return yet.
+  The serial report must balance 32,768 pages, place the program pages
+  and guard correctly and match RAM and UART ranges from the live QEMU
+  memory map. The [full Arm suite](#locate-an-incomplete-arm-boot) also
+  checks translations and physical bytes. Neither check runs code at EL0.
 
 Follow the printed `.build/matrix/short-…/` path. Its `report.json` lists
 all four outcomes and seconds per attempt, plus total elapsed time after
@@ -375,7 +376,7 @@ fresh directory. The host checks write `host/console.log` and `host/report.json`
 | --- | --- |
 | `q35/report.json` | Reference OVMF, raw variables. COM1 and PS/2 worked on Q35 with the 1280 × 800 display. The serial-only boot also answered commands. |
 | `q35-utm/report.json` | UTM OVMF, qcow2 variables. The same checks passed with 800 × 600 and serial-only. EFI and disk SHA-256 values match the reference run. |
-| `virt/report.json` | Two fresh boots reported [protected EL1 return](../../hal/docs/arm.md) on PL011 with independent state and permission checks. The invalid handoff produced only the refusal marker. User execution, interrupt delivery, independent NVMe reads, SMMU isolation and an interactive monitor remain open. |
+| `virt/report.json` | Two fresh boots passed [protected EL1 return, program preparation and teardown](../../hal/docs/arm.md) with independent state and permission checks. The invalid handoff produced only the refusal marker. User execution, interrupt delivery, independent NVMe reads, SMMU isolation and an interactive monitor remain open. |
 
 Both PC reports require the full `make test` guest suite, including
 protected execution, BREAK and `cont`, DMA denial and revocation, driver
@@ -447,23 +448,45 @@ the final logs contain more data after QEMU stops.
 | `returned-el1t` | The first instruction after SVC has the original stack and the checked result in X0. |
 | `frame-before` and `frame-open` | The CPU reached the translation probe before opening the window and again after the switch. |
 | `frame-dirty`, `frame-preserved` and `frame-cleared` | The CPU reached the comparison loop exit before refusal, after refusal and on retry. |
-| `frame-closed` | The CPU reached the final translation probe. |
+| `frame-closed` | The CPU reached the translation probe after closing the single-page window. Program preparation follows. |
+| `fill-window` through `rollback-zero-stack` | First mapping, initial clear, preservation after a refused record copy and scrub before rollback. |
+| `rollback-window` through `rollback-stack` | First withdrawal of the three program pages. |
+| `retry-window` through `retry-zero-stack` | Fresh reservation and clear of the same pages. |
+| `sealed-window` through `contents-stack` | Read-only code and launch record, writable stack and comparisons of all three pages. |
+| `scrub-window` through `final-zero-stack` | Writable pages for the final scrub and zero checks. |
+| `release-window` through `release-stack` | Final withdrawal. The last translation probe targets the stack address. |
 
-For the frame stages, `last_confirmed` names the latest probe reached
-in order. Even `frame-closed` can appear in a failed attempt. Look for
+Each program phase visits `window`, `descriptors`, `table`, `code`, `record`,
+`guard` and `stack` in order. The comparison stages use the suffixes
+`code`, `record` and `stack`. The first phase compares each page three
+times, under `clear-`, `preserved-` and `rollback-zero-`.
+
+`last_confirmed` names the latest probe reached in order. Even
+`release-stack` can appear in a failed attempt. Look for
 `outcome` set to `passed` and the [`protection` record](../../test/virt/protection.py)
-in that boot's `progress.json`. The check verifies the temporary EL1
-mapping, EL0 denial, two full-page matches against `0xA5` and one
-against zero. It also verifies the restored root, final translation
-faults and a charge slot inside the active stack at every frame sample
-and at the final stop.
+in that boot's `progress.json`. For the native frame the check verifies
+the temporary EL1 mapping, EL0 denial, two full-page matches against
+`0xA5` and one against zero. That frame stays charged as the program's
+last-level table. Its charge must lie inside the active stack at every
+sample during ownership and at the final stop.
 
 TCG logs four PCs decoded from the linked PE on the refusal boot
 and nine on each good boot. The positive trace uses `cpu,nochain` so
-direct block chaining cannot skip later visits to the two frame probes.
-The [full protection check](../../hal/docs/arm.md) compares both roots
-and the persistent charge with `machine.json` and `physical.bin` from
-the same stop. The separate `frame.bin` must contain exactly 4,096 zeros.
+direct block chaining cannot skip later translation and comparison probes.
+The [full protection check](../../hal/docs/arm.md) compares the trace
+with `machine.json` and `physical.bin` from the same stop. It walks the
+ordinary, temporary and program roots. Only the temporary root maps
+the table for writing. The program root must leave the table's own
+address and the stack guard unmapped. A held queue can have the same
+physical address as the guard's virtual address. It cannot occupy the
+table, code, record or stack frame.
+
+Check `protection.program` for the three backing addresses and zero
+remaining program charges. Both withdrawals require translation faults
+under the ordinary root. The final physical captures `frame.bin` (the
+empty table), `code.bin`, `record.bin` and `stack.bin` must each contain
+exactly 4,096 zeros. There is no guard page to capture.
+
 Both engines have logged consecutive identical EFI entry snapshots.
 The observer lists adjacent byte-identical repeats of a confirmed stage
 in `repeated_frames` and preserves every byte in the trace. Repeats

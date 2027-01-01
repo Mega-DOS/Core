@@ -1,7 +1,7 @@
 // hal/cpu/aarch64/protection.c  |  Install and exercise the EL1 identity map.
 //
 // The A53 retains the whole image and lends no stack or table pages.
-// Outside the one-page clearing window, only the stacks and PL011 are writable.
+// Program data and the writable table window are never mapped together.
 // See ../../docs/arm.md. Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 
 #include "cpu/aarch64/pages.h"
@@ -16,7 +16,8 @@ static alignas(PAGE) uint8_t exception_stack[2 * PAGE];
 
 void arm_install(uintptr_t root, uintptr_t top);
 void arm_switch(uintptr_t root);
-uintptr_t arm_access(uintptr_t page, uint64_t results[4]);
+uintptr_t arm_access(uintptr_t page, uint64_t results[4], const volatile uint64_t *charges,
+                     uint64_t self, uint64_t code, uint64_t record, uint64_t guard, uint64_t stack);
 
 static uint64_t arm_read(uintptr_t a) {
     uint64_t result;
@@ -47,7 +48,7 @@ bool arm_protect(const struct handoff *boot, uintptr_t uart, uintptr_t bank, uin
     // to overwrite the tables and withdraw the inherited mappings.
     if (frame < bank || frame - bank >= RAM_BYTES
         || !checked_layout(boot, sizeof *boot, &layout)) return false;
-    // Keep this layout in read-only image data alongside both roots.
+    // Keep this layout in read-only image data alongside all three roots.
     // No walk can reach the candidate through the first root.
     layout.uart = uart;
     layout.frame = frame;
@@ -76,7 +77,7 @@ bool arm_protect(const struct handoff *boot, uintptr_t uart, uintptr_t bank, uin
 
 static bool window_access(bool open) {
     uint64_t p[4];
-    uintptr_t root = arm_access(layout.frame, p);
+    uintptr_t root = arm_access(layout.frame, p, NULL, 0, 0, 0, 0, 0);
     // PAR_EL1 bits 6:1 give the fault status when bit zero is set.
     // The closed L2 slot must be absent. With a live leaf, EL0 must
     // receive the L3 permission fault for both a read and a write.
@@ -102,4 +103,55 @@ volatile uint8_t *arm_open(uintptr_t frame) {
     if (window_access(true)) return (volatile uint8_t *)frame;
     arm_close();
     return NULL;
+}
+
+// Under the program root the table and guard must both fault at L3.
+// The ordinary root has no L2 entry for this entire 2 MiB window.
+static bool program_access(const volatile uint64_t *pages, enum arm_view view) {
+    bool empty = view == ARM_EMPTY;
+    uintptr_t root = empty ? (uintptr_t)tables.root : (uintptr_t)tables.program_root;
+    for (unsigned i = 0; i < 5; ++i) {
+        uintptr_t a = layout.frame + i * PAGE;
+        uint64_t p[4];
+        if (arm_access(a, p, pages, 0, 0, 0, 0, 0) != root) return false;
+        if (empty || i == 0 || i == 3) {
+            for (unsigned j = 0; j < 4; ++j)
+                if ((p[j] & 127) != (empty ? 13 : 15)) return false;
+        } else {
+            bool ro = view == ARM_SEALED && i != 4;
+            if (!arm_ram(a, p[0]) || (ro ? (p[1] & 127) != 31 : !arm_ram(a, p[1]))
+                || (p[2] & 127) != 31 || (p[3] & 127) != 31) return false;
+        }
+    }
+    return true;
+}
+
+bool arm_program(const volatile uint64_t *pages, enum arm_view from, enum arm_view to) {
+    struct user_layout l;
+    if (!arm_program_layout(layout.frame, &l) || pages[ARM_CODE] != l.text
+        || pages[ARM_RECORD] != l.record || pages[ARM_STACK] != l.stack
+        || !arm_tables_match(&tables, &layout)) return false;
+
+    // Withdraw and invalidate the old walk before writing its L3.
+    // The inactive window descriptor still names the native frame.
+    // That frame remains charged and never backs any program bytes.
+    arm_switch((uintptr_t)tables.root);
+    arm_switch((uintptr_t)tables.window_root);
+    volatile uint64_t *leaf = (volatile uint64_t *)layout.frame;
+    bool ok = window_access(true) && arm_program_table(leaf, layout.frame, from, to);
+    if (ok) {
+        // Expose actual descriptor readbacks in X3..X7 at the AT probe.
+        unsigned i = (layout.frame >> 12) & 511;
+        uint64_t p[4];
+        ok = arm_access(layout.frame, p, pages, leaf[i], leaf[i+1], leaf[i+2], leaf[i+3], leaf[i+4])
+                 == (uintptr_t)tables.window_root
+            && arm_ram(layout.frame, p[0]) && arm_ram(layout.frame, p[1])
+            && (p[2] & 127) == 31 && (p[3] & 127) == 31;
+    }
+    arm_switch((uintptr_t)tables.root);
+    if (!ok) return false;
+    if (to != ARM_EMPTY) arm_switch((uintptr_t)tables.program_root);
+    if (program_access(pages, to)) return true;
+    arm_switch((uintptr_t)tables.root);
+    return false;
 }
