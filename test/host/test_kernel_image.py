@@ -144,7 +144,7 @@ class KernelImage(unittest.TestCase):
         evidence.BUILD.mkdir(exist_ok=True)
         with tempfile.TemporaryDirectory(dir=evidence.BUILD) as folder:
             work = Path(folder)
-            image, _, graph, frames = evidence.control(work)
+            image, inputs, graph, frames = evidence.control(work)
             selected = evidence.identity(image)
             evidence.check_producer(image, selected)
             pe, = unpack_from("<I", image, 60)
@@ -154,18 +154,16 @@ class KernelImage(unittest.TestCase):
             self.reject(driver)
             symbols = (work / "control.map").read_text()
             for symbol in ("kernel_start", "driver_code", "efi_entry", "efi_main", "enter",
-                           "boot_services", *evidence.SERVICES):
+                           "boot_services", "runtime_services", *evidence.SERVICES):
                 with self.subTest(symbol=symbol), self.assertRaises(ValueError):
                     evidence.check_linked_bytes(image, driver, symbols.replace(symbol, "missing"))
             # Another valid executable RVA is not the firmware entry.
             rvas = evidence.check_linked_bytes(image, driver, symbols)
             _, _, text, _, offset, _ = next(section for section in evidence.link_sections(image)
                                             if section[0] == ".text")
-            bridge = offset + rvas["firmware_locate_protocol"] - text
-            for at in (3, 19, 25, 32):
-                with self.subTest(offset=at), self.assertRaisesRegex(ValueError, "LocateProtocol bridge"):
-                    wrong = change(image, bridge + at, bytes([image[bridge + at] ^ 1]))
-                    evidence.check_linked_bytes(wrong, driver, symbols)
+            self.check_adapters(image, driver, symbols, rvas, offset - text)
+            obj = inputs[Path("hal/firmware/uefi/loader.c")]
+            self.check_loader(image, obj.read_bytes(), obj.with_suffix(".s").read_text(), rvas, offset - text)
             wrong = change(image, pe + 40, pack("<I", rvas["kernel_start"]))
             with self.assertRaisesRegex(ValueError, "EFI entry"):
                 evidence.check_linked_bytes(wrong, driver, symbols)
@@ -179,6 +177,66 @@ class KernelImage(unittest.TestCase):
 
             self.check_loader_paths(graph, frames)
             self.check_command_refusal(image)
+
+    def check_adapters(self, image, driver, symbols, rvas, delta):
+        # Independent lengths include the final RET. Exercise every byte,
+        # including saves, all stack slots, table displacements and calls.
+        lengths = {"efi_entry": 157, "firmware_locate": 34, "firmware_read": 29,
+                   "firmware_blt": 74, "firmware_protocol": 34, "firmware_locate_protocol": 34,
+                   "firmware_variable": 36, "firmware_map": 36, "firmware_exit": 34}
+        self.assertEqual(lengths.keys(), {"efi_entry", *evidence.SERVICES})
+        for name, length in lengths.items():
+            begin = delta + rvas[name]
+            self.assertEqual(image[begin + length - 1], 0xc3)
+            for at in range(begin, begin + length):
+                with self.subTest(name=name, at=at-begin), self.assertRaisesRegex(ValueError, name):
+                    wrong = change(image, at, bytes([image[at] ^ 1]))
+                    evidence.check_linked_bytes(wrong, driver, symbols)
+        # A valid boot table is the wrong table for GetVariable.
+        site = rvas["firmware_variable"] + 24
+        wrong = change(image, delta + site, pack("<i", rvas["boot_services"] - site - 4))
+        with self.assertRaisesRegex(ValueError, "GetVariable bridge"):
+            evidence.check_linked_bytes(wrong, driver, symbols)
+        for name in ("efi.obj", "loader.obj"):
+            with self.assertRaisesRegex(ValueError, "wrong adapter provider"):
+                evidence.check_linked_bytes(image, driver, symbols.replace(name, "other.obj"))
+
+    def check_loader(self, image, obj, assembly, rvas, delta):
+        calls = evidence.check_loader(image, rvas, obj, assembly)
+        self.assertCountEqual([name for name, _ in calls],
+                              [*evidence.SERVICES, "firmware_protocol", "firmware_protocol",
+                               "firmware_blt", "enter"])
+        for name, rva in calls:
+            site = delta + rva
+            self.assertEqual(image[site], 0xe8)
+            self.assertEqual(rva + 5 + unpack_from("<i", image, site+1)[0], rvas[name])
+            # Redirect to another valid bridge, keeping CALL and the
+            # original (sometimes repeated) target elsewhere in the image.
+            other = "firmware_map" if name == "firmware_exit" else "firmware_exit"
+            wrong = change(image, site+1, pack("<i", rvas[other] - rva - 5))
+            with self.subTest(target=name, rva=rva), self.assertRaisesRegex(ValueError, name):
+                evidence.check_loader(wrong, rvas, obj, assembly)
+        # Erase just one source call. A set of callees would still agree.
+        with self.assertRaisesRegex(ValueError, "incomplete loader.obj"):
+            evidence.check_loader(image, rvas, obj, assembly.replace("firmware_blt", "missing", 1))
+        _, raw, rel, _, count = unpack_from("<IIIIH", obj, 20 + 16)
+        field = calls[0][1] - rvas["efi_main"] + 1
+        for wrong in (change(obj, raw+field, pack("<i", 1)),
+                      change(obj, rel, pack("<I", field))):
+            with self.assertRaisesRegex(ValueError, "loader.obj"):
+                evidence.check_loader(image, rvas, wrong, assembly)
+        # A previous REL32 field could cover the E8 byte without
+        # overlapping the CALL's own displacement. Move a data reference
+        # there, restore its old bytes and make the linked opcode a JMP.
+        record = next(at for at in range(rel, rel + count*10, 10)
+                      if unpack_from("<I", obj, at)[0] == field)
+        previous, = unpack_from("<I", obj, record - 10)
+        moved = change(obj, record - 10, pack("<I", field - 4))
+        base = delta + rvas["efi_main"]
+        wrong = change(image, base + previous, obj[raw+previous:raw+previous+4])
+        wrong = change(wrong, base + field - 1, b"\xe9")
+        with self.assertRaisesRegex(ValueError, "unverified loader.obj " + calls[0][0]):
+            evidence.check_loader(wrong, rvas, moved, assembly)
 
     def check_loader_paths(self, graph, frames):
         prefixes = evidence.firmware_prefixes(graph, frames)
@@ -244,9 +302,28 @@ class KernelImage(unittest.TestCase):
             self.assertIn(sha256(image).hexdigest(), run.stdout)
             for service in evidence.SERVICES:
                 self.assertIn("EFI boundary " + service + " ", run.stdout)
-            self.assertIn("synchronous re-entry unknown", run.stderr)
+            for gap in ("system and service table validation", "exclusion of bootstrap callbacks",
+                        "live backing", "exit and switch", "A3 kernel_start", "resident HAL",
+                        "emergency nesting", "driver roles", "simultaneous stack bounds"):
+                self.assertIn(gap, run.stderr)
+            self.assertNotIn("EFI target frames", run.stderr)
+            self.assertEqual(run.stdout.count("loader.obj CALL "), 12)
             self.assertIn("q35 LocateProtocol HOLD, missing evidence", run.stdout)
             self.assertIn("q35-utm LocateProtocol HOLD", run.stdout)
+            self.assertEqual(efi.read_bytes(), image)
+            self.assertEqual(archive.read_bytes(), prior)
+            self.assertEqual({p for p in build.rglob("*") if p.is_file()}, {efi, archive})
+
+            # Wrong member at the table source. The stubs and call graph
+            # are unchanged. Refuse on the actual binding before the stale
+            # producer comparison and keep both previous outputs intact.
+            loader = root / "hal/firmware/uefi/loader.c"
+            source = loader.read_text()
+            loader.write_text(source.replace("boot_services = system->boot;",
+                                             "boot_services = system->count;"))
+            bad = subprocess.run(run.args, cwd=root, env=env, capture_output=True, text=True)
+            self.assertNotEqual(bad.returncode, 0)
+            self.assertIn("Independent kernel refused: unverified loader.obj boot_services", bad.stderr)
             self.assertEqual(efi.read_bytes(), image)
             self.assertEqual(archive.read_bytes(), prior)
             self.assertEqual({p for p in build.rglob("*") if p.is_file()}, {efi, archive})

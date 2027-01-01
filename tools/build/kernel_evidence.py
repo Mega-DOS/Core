@@ -8,19 +8,24 @@ Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 from graphlib import TopologicalSorter
 from hashlib import sha256
 from pathlib import Path
+import re
 from struct import unpack_from
 import subprocess
 from tempfile import TemporaryDirectory
 
+from hal.tools.x86_efi import BRIDGES, check_adapters
 from hal.tools.x86_stack import ASM, SERVICES, check_kernel_stack
-from tools.build import _locate_protocol, build
+from tools.build import _locate_protocol, build, linkage
 from tools.build.ports import BUILD, CPUS, Port, check_efi, pe_header
 
 
 # Keep all affected roots visible. No option or self-attested manifest turns
 # these omissions into evidence. See Design 06, First independent kernel build.
 MISSING = (
-    "EFI target frames, overlap and synchronous re-entry unknown at " + ", ".join(sorted(SERVICES)),
+    "loader.c efi_entry -> efi_main: system and service table validation before use",
+    "EFI handles, protocol versions, arguments, buffers, status and failure paths",
+    "exclusion of bootstrap callbacks into Mega-DOS at " + ", ".join(sorted(SERVICES)),
+    "firmware stack provision and live backing through the switch, local nesting and retries",
     "separate loader file I/O, verification, placement, exit and switch paths",
     "A3 kernel_start and first C call with A4, bootstrap guard and image move",
     "resident HAL, monitor BREAK, panic and replacement paths after loader retirement",
@@ -51,58 +56,149 @@ def link_sections(data):
         yield section.rstrip(b"\0").decode(), size, rva, raw, offset, flags
 
 
+def linked_span(image, symbols, symbol, section, rights, length):
+    for name, size, rva, raw, offset, flags in link_sections(image):
+        delta = symbols[symbol] - rva
+        if (name == section and flags == rights and 0 <= delta
+                and delta + length <= min(size, raw) and offset + raw <= len(image)):
+            return image[offset + delta:offset + delta + length]
+    raise ValueError("unverified linked extent for " + symbol)
+
+
 def check_linked_bytes(image, driver, link_map):
     """Keep the firmware entry, service bridges and native stub distinct."""
     pe = pe_header(image, CPUS["x86_64"], "EFI")
     base, = unpack_from("<Q", image, pe + 48)
     entry, = unpack_from("<I", image, pe + 40)
-    required = {"efi_entry", "efi_main", "enter", "kernel_start", "kernel_entry", "driver_code",
-                "boot_services", *SERVICES}
+    tables = {"boot_services", "runtime_services"}
+    owners = {**dict.fromkeys({"efi_entry", *SERVICES}, "efi.obj"),
+              **dict.fromkeys({"efi_main", *tables}, "loader.obj")}
+    required = {"enter", "kernel_start", "kernel_entry", "driver_code", *owners}
     symbols = {}
     for line in link_map.splitlines():
         row = line.split()
         if len(row) >= 3 and row[1] in required:
             if row[1] in symbols:
                 raise ValueError("duplicate link symbol")
+            if row[1] in owners and row[-1] != owners[row[1]]:
+                raise ValueError(f"wrong adapter provider for {row[1]}")
             symbols[row[1]] = int(row[2], 16) - base
     if missing := required - symbols.keys():
         raise ValueError(f"missing Stage 0 symbols: {sorted(missing)}")
     if entry != symbols["efi_entry"] or len(set(symbols.values())) != len(symbols):
         raise ValueError("wrong EFI entry or aliased Stage 0 symbols")
 
-    def span(symbol, section, rights, length):
-        for name, size, rva, raw, offset, flags in link_sections(image):
-            delta = symbols[symbol] - rva
-            if (name == section and flags == rights and 0 <= delta
-                    and delta + length <= min(size, raw) and offset + raw <= len(image)):
-                return image[offset + delta:offset + delta + length]
-        raise ValueError("unverified linked extent for " + symbol)
+    def text(symbol, length):
+        return linked_span(image, symbols, symbol, ".text", 0x60000020, length)
 
-    for name in sorted(required - {"driver_code", "kernel_start", "boot_services"}):
-        span(name, ".text", 0x60000020, 1)
-    # Bind the selected firmware probe to the actual bridge. Reserve 40
-    # bytes, move SysV arguments into EFI registers, load the table pointer
-    # from zero-initialized storage and call +320. The displacement is
-    # relative to the instruction after MOV. Only boot can fill that cell.
-    bridge = symbols["firmware_locate_protocol"]
-    code = span("firmware_locate_protocol", ".text", 0x60000020, 34)
-    cell = bridge + 23 + unpack_from("<i", code, 19)[0]
-    if (code[:19] != bytes.fromhex("4883ec28 4989c9 4989d0 4889f2 4889f9 488b05")
-            or code[23:] != bytes.fromhex("ff9040010000 4883c428 c3")
-            or cell != symbols["boot_services"]
-            or not any(name == ".data" and flags == 0xc0000040 and raw <= cell-rva <= size-8
-                       for name, size, rva, raw, _, flags in link_sections(image))):
-        raise ValueError("unverified linked LocateProtocol bridge")
-    stub = span("kernel_start", ".text", 0x60000020, 7)
+    for name in ("enter", "kernel_entry", "efi_main"):
+        text(name, 1)
+    # Both table cells must be disjoint, aligned and wholly in writable
+    # zero-fill. Their contents and lifetime still need runtime validation.
+    for name in sorted(tables):
+        cell = symbols[name]
+        if cell % 8 or not any(section == ".data" and flags == 0xc0000040
+                              and raw <= cell - rva <= size - 8
+                              for section, size, rva, raw, _, flags in link_sections(image)):
+            raise ValueError("unverified table cell for " + name)
+    check_adapters(symbols, text)
+    stub = text("kernel_start", 7)
     target = symbols["kernel_start"] + 5 + unpack_from("<i", stub, 1)[0]
     if stub[0] != 0xe8 or stub[5:] != b"\x0f\x0b" or target != symbols["kernel_entry"]:
         raise ValueError("unverified first kernel call")
     (name, size, _, raw, offset, flags), = link_sections(driver)
     if (name != ".text" or flags != 0x60000020 or not 0 < size <= raw
             or offset + raw > len(driver)
-            or span("driver_code", ".rdata", 0x40000040, size) != driver[offset:offset+size]):
+            or linked_span(image, symbols, "driver_code", ".rdata", 0x40000040, size)
+            != driver[offset:offset+size]):
         raise ValueError("embedded driver bytes differ")
     return symbols
+
+
+def loader_symbols(obj, targets):
+    """Read the external symbol indices of the fresh Q35 loader object."""
+    # The regular object checks validate COFF extents, native ABI, REL32
+    # patch widths and supported externals. Admit only the current loader
+    # layout with efi_main at byte zero of a single text contribution.
+    unit = linkage.EFI_ENTRY
+    _, imports, _ = linkage._symbols(obj, CPUS["x86_64"].machine, unit)
+    if imports != targets | {"stage0_font"} or obj[20:28] != b".text\0\0\0":
+        raise ValueError("unreviewed loader.obj imports or text")
+    sections, = unpack_from("<H", obj, 2)
+    for i in range(sections):
+        start = 20 + 40 * i
+        relocations, _, flags = unpack_from("<HHI", obj, start + 32)
+        # This adapter uses only direct code references. Refuse additional
+        # code sections and references carried in data (including callbacks).
+        if i == 0:
+            if flags & 0xe0000020 != 0x60000020 or not relocations:
+                raise ValueError("invalid loader.obj text")
+        elif relocations or flags & 0x20000020:
+            raise ValueError("unreviewed loader.obj section or data reference")
+    table, count = unpack_from("<II", obj, 8)
+    strings = table + 18 * count
+    end = strings + unpack_from("<I", obj, strings)[0]
+    names = {}
+    i = 0
+    while i < count:
+        pos = table + 18 * i
+        value, section, _, storage, aux = unpack_from("<IhHBB", obj, pos + 8)
+        if storage == 2:
+            name = linkage._name(obj, obj[pos:pos+8], strings, end, unit).decode("ascii")
+            if name == "efi_main" and (section, value) != (1, 0):
+                raise ValueError("unexpected loader.obj efi_main extent")
+            names[i] = name
+        i += 1 + aux
+    if "efi_main" not in names.values():
+        raise ValueError("missing loader.obj efi_main")
+    return names
+
+
+def check_loader(image, symbols, obj, assembly):
+    """Match selected loader references in assembler input, COFF and final code."""
+    targets = {"enter", *SERVICES}
+    names = loader_symbols(obj, targets)
+    size, raw, rel, _, nrel = unpack_from("<IIIIH", obj, 20 + 16)
+    code = obj[raw:raw+size]
+    linked = linked_span(image, symbols, "efi_main", ".text", 0x60000020, size)
+    # Do not scan for E8 in arbitrary data. Keep every occurrence, even
+    # repeated calls from the same function that share a graph edge.
+    expected = [name for name in re.findall(r"^\s*callq?\s+(\w+)\b", assembly, re.M)
+                if name in targets]
+    calls = []
+    tables = {"boot_services": 96, "runtime_services": 88}
+    seen = set()
+    previous = 0
+    for offset in range(rel, rel + 10 * nrel, 10):
+        site, index, kind = unpack_from("<IIH", obj, offset)
+        name = names.get(index)
+        if kind != 4 or site < previous or code[previous:site] != linked[previous:site]:
+            raise ValueError(f"unmatched loader.obj text or relocation at {site:#x}")
+        start = previous
+        previous = site + 4
+        if name not in targets and name not in tables:
+            continue
+        # Table stores follow MOV offset(%rsi),%rax. These checks bind
+        # the offsets and destination cells, not validity of the pointers.
+        if name in tables:
+            prefix = bytes.fromhex("488b46") + bytes([tables[name]]) + bytes.fromhex("488905")
+            if name in seen:
+                raise ValueError("duplicate loader.obj reference to " + name)
+            seen.add(name)
+        else:
+            prefix = b"\xe8"
+            calls.append((name, symbols["efi_main"] + site - 1))
+        # Another relocation may not rewrite the instruction itself.
+        # No addend is permitted on a transfer or table reference.
+        if (site - len(prefix) < start or code[site-len(prefix):site] != prefix
+                or code[site:site+4] != bytes(4)
+                or symbols["efi_main"] + site + 4 + unpack_from("<i", linked, site)[0]
+                != symbols[name]):
+            raise ValueError(f"unverified loader.obj {name} at .text+{site:#x}")
+    if (code[previous:] != linked[previous:] or seen != tables.keys()
+            or set(expected) != targets or [name for name, _ in calls] != expected):
+        raise ValueError("incomplete loader.obj text, table or call evidence")
+    return calls
 
 
 def firmware_prefixes(graph, frames):
@@ -110,7 +206,7 @@ def firmware_prefixes(graph, frames):
 
     The exact assembly checks cover the transition instructions. The graph
     ends at the bridge because the platform supplies the target at boot.
-    A missing target cost must never turn into a zero-byte firmware frame.
+    Firmware internals are a platform dependency, never a zero-byte frame.
     """
     for name in ("efi_entry", "enter", "kernel_start", *SERVICES):
         if (frames.get(name), graph.get(name)) != ASM[name]:
@@ -162,8 +258,14 @@ def control(work):
         "/timestamp:0", "/map:" + str(link_map), "/out:" + str(path)])
     data = path.read_bytes()
     check_efi(data, port.cpu, path.name)
-    check_linked_bytes(data, (work / "driver/driver.exe").read_bytes(), link_map.read_text())
-    return data, dict(zip(sources, objects)), graph, frames
+    symbols = check_linked_bytes(data, (work / "driver/driver.exe").read_bytes(), link_map.read_text())
+    inputs = dict(zip(sources, objects))
+    loader = inputs[linkage.EFI_ENTRY]
+    calls = check_loader(data, symbols, loader.read_bytes(), loader.with_suffix(".s").read_text())
+    print(f"EFI entry {symbols['efi_entry']:#x} -> efi_main {symbols['efi_main']:#x}")
+    for name, rva in calls:
+        print(f"loader.obj CALL {rva:#x} -> {name} {symbols[name]:#x}")
+    return data, inputs, graph, frames
 
 
 def describe(work, result):
@@ -185,9 +287,11 @@ def describe(work, result):
     for caller in sorted(graph):
         print("Frame", caller, frames[caller], "calls", *sorted(graph[caller]))
     prefixes = firmware_prefixes(graph, frames)
+    print("Platform assumptions: conforming x64 UEFI, 128 KiB at entry, 4 KiB at runtime calls")
     for name, (used, path) in prefixes.items():
-        print("EFI boundary", name, "local bytes", used, "through", SERVICES[name][1],
+        print("EFI boundary", name, BRIDGES[name][0], "local bytes", used, "through", SERVICES[name][1],
               "path", " -> ".join(path))
+    print("Historical firmware observations only. C6/N3 excludes service internals.")
     _locate_protocol.describe(prefixes["firmware_locate_protocol"][0])
     print((work / "control.map").read_text())
 

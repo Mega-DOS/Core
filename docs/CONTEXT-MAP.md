@@ -101,6 +101,9 @@ Follow the [kernel byte example](tools/build.md#check-the-kernel-byte-example)
 from the [writer](../tools/build/kernel_image.py) through the
 [private reader](../microkernel/kernel_image.c), [independent inspection](../tools/build/inspect_kernel.py)
 and [host checks](../test/host/test_kernel_image.py). The example never boots.
+On the Q35 control, follow the [loader call sites](../tools/build/kernel_evidence.py)
+to the [linked EFI adapter](../hal/tools/x86_efi.py) and the
+[remaining checks before firmware exit](tools/build.md#where-the-firmware-proof-stops).
 
 - [Compare the workstation grids](../executive/docs/README.md#inspect-the-workstation-grid-on-the-host)
   with the [host fixture](../executive/test/test_bitmap.c) and the

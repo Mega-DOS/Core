@@ -171,10 +171,10 @@ Host arrays and test bookkeeping run outside the guest.
 `make kernel-image` runs a [control link](../../tools/build/kernel_evidence.py)
 in fresh private storage. Keep its output private. Compare the existing
 EFI length and SHA-256 with the new link. Inspect the input identities,
-map, section rights, emitted call edges and frame sizes. The tool matches
-the PE entry to `efi_entry`, checks distinct executable locations for the
-bridges and native entry, and checks the first kernel CALL and trap against
-the linked symbols. It compares the separately linked NVMe text with its
+map, section rights, emitted call edges and frame sizes. The tool checks
+the [linked EFI entry and service calls](#where-the-firmware-proof-stops),
+then the first kernel CALL and trap against the linked symbols. It
+compares the separately linked NVMe text with its
 read-only, non-executable embedded bytes. It has no critical output destination.
 
 At Core `f9755de` with Apple Clang 21.0.0, Zig 0.14.1 and LLD 19.1.7
@@ -194,12 +194,13 @@ the kernel's CALL pushes a return address there. This control supplies
 QMD0 from the combined image. An independent kernel needs its own
 entry, identity and bootstrap allocation with a validated A4 directory.
 
-The [C6 requirements](https://github.com/Mega-DOS/Design/blob/586812b5bb9148ea66b0e3b9b8179a0b76b02b5a/docs/specs/06-base-languages.md#first-independent-kernel-build)
-and [N3 bounds](https://github.com/Mega-DOS/Design/blob/586812b5bb9148ea66b0e3b9b8179a0b76b02b5a/docs/specs/09-native-tools.md#required-stack-bounds)
+The [C6 requirements](https://github.com/Mega-DOS/Design/blob/30584539ec136d050a8b461ec765fb9c8743580a/docs/specs/06-base-languages.md#first-independent-kernel-build)
+and [N3 bounds](https://github.com/Mega-DOS/Design/blob/30584539ec136d050a8b461ec765fb9c8743580a/docs/specs/09-native-tools.md#required-stack-bounds)
 remain open for all three outputs.
 
-- The loader still needs separate file selection, validation, placement,
-  exit retry, failure and final switch paths, with platform costs.
+- The loader still needs checked platform inputs, separate file selection,
+  validation, placement, live allocation records, map and exit retries,
+  failure paths and the final switch with both stacks backed.
 - The resident kernel still needs the A3 stub and A4 validation, bootstrap
   guard, image move and HAL, interrupt, trap, fault and emergency paths
   through stack switches. Bound all permitted nesting, live stacks,
@@ -216,10 +217,40 @@ ordinary boot cannot certify an independent kernel.
 
 ### Where the firmware proof stops
 
+The first gap is in [efi_main](../../hal/firmware/uefi/loader.c). It reads
+the system table at offsets 96 and 88 and stores the boot and runtime
+service pointers before validating the tables. The current build can
+check where these values go. It cannot establish the required table,
+handle, protocol and buffer checks at runtime.
+
+1. Follow [the linked entry](../../hal/tools/x86_efi.py) from the PE
+   entry RVA. The checker matches the saves, argument moves, direction
+   flag, direct call to `efi_main`, restores and return in the final bytes.
+2. Follow each `loader.obj CALL` line. The checker matches the
+   [loader](../../tools/build/kernel_evidence.py) assembly list against
+   ordered AMD64 REL32 records and final CALL displacements. Three
+   HandleProtocol calls and two Blt calls each retain their own sites.
+   The check includes the call to `enter`. It compares the other loader
+   instructions outside relocation fields. Only the named transfers
+   and the two service cell stores get their relocation values checked here.
+3. Check the two table loads and stores against the slots above and
+   distinct aligned cells in writable zero-fill. Each linked bridge then
+   loads the selected cell or takes the protocol receiver in RCX.
+   Compare [the stack layouts](../../hal/docs/uefi.md#the-last-two-firmware-calls)
+   with the complete instructions through the indirect call, frame release
+   and return with status in RAX.
+
+This check accepts the current Clang and LLD instruction forms and object
+layout. Review changes to those forms. The [tests](../../test/host/test_kernel_image.py)
+change each adapter byte, redirect each loader call, and compile a loader
+that copies the system table's count in place of the boot services pointer.
+That build must refuse the incorrect store before the producer comparison.
+The previous EFI file and example archive must survive unchanged.
+
 Read each `EFI boundary` line in the private report. It follows the
 longest local stack path to one [indirect CALL](../../hal/firmware/uefi/x86_64/efi.S).
 The slot is a byte offset in a table or protocol supplied at boot.
-The first unproved step is the code reached through that slot.
+These counts for the combined control also hold with Clang and LLD 23.1.8.
 
 | Operation | Table or interface and slot | Bridge bytes | Local bytes through CALL |
 | --- | --- | ---: | ---: |
@@ -241,22 +272,16 @@ path also drives LocateProtocol above the ordinary display path's
 reuse space. No resident entry reaches a bridge in this call graph.
 
 The [UEFI x64 environment](https://uefi.org/specs/UEFI/2.11/02_Overview.html#x64-platforms)
-specifies at least 128 KiB available on entry and at least 4 KiB when
-an OS calls runtime services. Both are capacity requirements. Neither
-bounds a particular implementation. Our separate 4 KiB comparison
-covers local work only. The [loader](../../hal/firmware/uefi/loader.c)
-registers no callbacks, but firmware can run other work during a call.
-For example, [ExitBootServices](https://uefi.org/specs/UEFI/2.11/07_Services_Boot_Services.html#efi-boot-services-exitbootservices)
-signals exit notifications. That fact alone establishes no call back
-into Mega-DOS.
-
-For each [pinned firmware pair](../../tools/qemu/ovmf.json), identify
-the actual selected targets, their frames, callees, error paths and
-overlapping handlers. Prove which synchronous callbacks can enter the
-image or prove exclusion. For a stack switch, verify its location and
-charge both live stacks, saves and nesting. The firmware hashes and
-successful boots cannot supply those missing bounds. Keep the critical
-build refused even when the local paths fit.
+requires at least 128 KiB available on entry and 4 KiB at a runtime call.
+The separate 4 KiB loader budget covers local work only.
+[A3](https://github.com/Mega-DOS/Design/blob/30584539ec136d050a8b461ec765fb9c8743580a/docs/specs/04-execution-abi.md#preparing-to-leave-firmware)
+treats conforming service internals as a platform dependency. Verify
+the entry conditions and keep the whole stack backed through the switch.
+No firmware callback into Mega-DOS is permitted during bootstrap.
+Prove that exclusion separately, including on failure and retry. The
+bridge returns RAX unchanged, but the build still needs to verify caller
+arguments, status handling, returned lengths and every failure transfer.
+Keep the critical build refused even when the local paths fit.
 
 ### LocateProtocol on the pinned Q35 inputs
 
@@ -307,14 +332,10 @@ before the target's own work. They establish no service ceiling.
 The [tests](../../test/host/test_kernel_image.py) compare exact fits
 and one-byte overruns on closed synchronous subgraphs at `0x121a1`
 (32 bytes) and `0xb192` (176 bytes). This checks stack arithmetic
-only. Live table selection remains the first gap. The initializers
-cannot establish which table and targets reach the loader or stay
-installed through the error path. Even fixing those targets would
-leave the restoration cycle, callback destinations, possible re-entry
-into Mega-DOS, platform work and interrupt overlap unresolved. Require
-verified exclusions or complete target and stack evidence, including
-the pre-optimization cycle check. A larger allocation cannot resolve
-these questions.
+only. The initializers cannot establish which table reaches the loader
+or whether Mega-DOS can receive a callback. Keep this inspection of
+the two pinned inputs separate from the local proof. Neither a DXE call
+graph nor a firmware rebuild is required by the bootstrap contract.
 
 ## Boot the Arm checkpoint
 
