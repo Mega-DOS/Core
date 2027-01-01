@@ -74,6 +74,7 @@ def inventory(memory, offset, ram, sq, cq, first):
     require(image == set(range(0x41000000, 0x41000000 + len(memory), PAGE)), "loader coverage")
     require(conventional and first == min(conventional) and sq != cq and {sq, cq} <= boot,
             "queue or conventional candidate mismatch")
+    require(owners[first] == (7, 8), "candidate lacks exact write-back capability")
     return dict(conventional=len(conventional), image=len(image), retained=RAM_PAGES - len(conventional) - len(image),
                 boot=len(boot), conventional_attributes=sorted({owners[a][1] for a in conventional}))
 

@@ -46,6 +46,14 @@ class ArmProtection(unittest.TestCase):
         self.assertEqual(inventory(*args)["conventional"], 32754)
         with self.assertRaisesRegex(ValueError, "candidate"):
             inventory(image, 0, ram, ram[0], 0x4100d000, ram[0])
+        # Keep the counts and candidate address unchanged. Neither a
+        # missing capability nor additional bits match this Arm profile.
+        for flags in (0, 4, 15, 8 | (1 << 14)):
+            pack_into("<Q", image, 744 + 32, flags)
+            with self.subTest(flags=flags), self.assertRaisesRegex(ValueError, "write-back"):
+                inventory(*args)
+        pack_into("<Q", image, 744 + 32, 8)
+        self.assertEqual(inventory(*args)["conventional"], 32754)
         pack_into("<Q", image, 744 + 3 * 48 + 8, 0x4100d000)
         with self.assertRaisesRegex(ValueError, "overlapping"):
             inventory(*args)

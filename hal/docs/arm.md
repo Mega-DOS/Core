@@ -85,16 +85,30 @@ requires the expected result and both retained queue vetoes.
 
 ## Which frames can be lent?
 
-**None in this checkpoint.** The candidate printed on PL011 is the
-lowest address in a conventional extent. It must be unmapped.
-Conventional describes the original EFI owner. The observed RAM
-attributes are `0x8`. The [shared classification](../firmware/uefi/map.c)
-requires `0xF` for release eligibility. The [frame pool](../../microkernel/docs/frames.md)
-also expects a zero-based bank. Arm starts no such pool. Keep the
-entire loader image, including both guards, all boot services memory
-and other reservations charged. The two queue references are a subset
-of those charges. Even if an address passes the queue test, no page
-can be handed out on that evidence alone.
+**None in this checkpoint.** Before stopping NVMe the board records the
+two inherited queue addresses, the image extent, counts of conventional
+and boot services pages and the lowest conventional address. After the
+EL1 exception returns, the [board](../board/virt/binding.c) checks that
+address against the current QMD0 map. This second call to
+[`memory_account`](../../microkernel/memory.c) repeats the coverage and
+overlap checks. The original check still precedes controller access.
+Both queue addresses must still name distinct boot services pages.
+
+The [firmware adapter](../include/private/uefi/map_validation.h) requires
+conventional memory with exactly `0x8` (write-back capability only) for
+this Arm candidate. Additional restrictions or capabilities fail the
+check. The [shared release classification](../firmware/uefi/map.c)
+still requires `0xF`. The Arm query returns only the page's index in
+the bank. Page `0x40000000` has index 0 and page `0x47fff000` has index
+32,767. PL011 prints the address reconstructed from that index. The
+page stays unmapped. Arm starts no [frame pool](../../microkernel/docs/frames.md).
+
+Keep the image including both guards, all boot services memory and
+other reservations charged. The queues are already part of those
+charges. A retained span covering even one otherwise suitable page
+vetoes that page. Run `make test-virt` to check both bank ends, move
+such a reference, change the map and retry. A refused query preserves
+the last index and all input records.
 
 Before lending a frame, establish the board's complete outstanding
 device and CPU reference set, including any previously issued transfers,

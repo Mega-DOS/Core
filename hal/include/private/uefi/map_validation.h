@@ -16,3 +16,17 @@ size_t map_tree_bytes(const struct handoff *boot);
 // External apertures must match one full descriptor on these boards.
 enum firmware_use { ACPI_TABLE, RESERVED_WINDOW, MMIO_WINDOW };
 bool map_confirms(const struct handoff *boot, uint64_t base, uint64_t bytes, enum firmware_use use);
+
+// ArmVirt's conventional memory advertises only EFI_MEMORY_WB. Require
+// that exact capability set, including no runtime or protection bits.
+// This says nothing about active translations or the right to reuse RAM.
+// As above, require a complete, disjoint map before querying a page.
+static inline bool map_conventional_wb_only(const struct handoff *boot, uintptr_t page) {
+    for (size_t i = 0, n = map_count(boot); i < n; ++i) {
+        struct region d;
+        map_entry(boot, i, &d);
+        if (page >= d.base && (page - d.base) / PAGE < d.pages)
+            return d.type == 7 && d.attributes == 0x8;
+    }
+    return false;
+}

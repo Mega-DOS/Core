@@ -1,8 +1,8 @@
-// hal/test/board/virt/test_virt.c  |  Prove the ArmVirt loader bounds and UART gate.
+// hal/test/board/virt/test_virt.c  |  Check the ArmVirt loader, UART and page ownership.
 //
 // Stand in for the tree decoder to count accesses across stale keys.
 // No physical address in a synthetic descriptor is dereferenced here.
-// See hal/docs/uefi.md.
+// See hal/docs/uefi.md and hal/docs/arm.md.
 //
 // Mega-DOS contributors and OpenAI Codex. MIT, see LICENSE.
 
@@ -44,6 +44,115 @@ static void test_queue_hold(void) {
     assert(virt_queue_hold(&c, c.submission));
     c.submission = 0x41000000;
     assert(virt_queue_hold(&c, 0x41000000));
+}
+
+struct frame_test {
+    struct memory_profile profile;
+    uintptr_t record;
+    struct virt_claims claims;
+    uint32_t index;
+};
+
+// Each refusal must preserve the result of the last successful query
+// as well as the map, the board and both controller observations.
+static bool candidate(struct frame_test *t, uintptr_t page, const struct span *holds, size_t n) {
+    struct frame_test before;
+    struct handoff old;
+    memcpy(&before, t, sizeof before);
+    memcpy(&old, &boot, sizeof old);
+    bool ok = virt_page_index(&boot, t->record, &t->profile, &t->claims, page, holds, n, &t->index);
+    if (ok) {
+        assert(t->index < 32768 && 0x40000000 + t->index * PAGE == page);
+        before.index = t->index;
+    }
+    assert(!memcmp(&before, t, sizeof before) && !memcmp(&old, &boot, sizeof old));
+    return ok;
+}
+
+static void test_page_index(void) {
+    enum { LOW = 0x40000000, END = 0x48000000, IMAGE = 0x41000000,
+           SQ = IMAGE + 33 * PAGE, CQ = SQ + PAGE };
+    // Deliberately out of order, with the firmware's 48-byte stride.
+    struct region map[] = {
+        {.type = 7, .base = CQ + 3 * PAGE, .pages = (END - CQ) / PAGE - 3, .attributes = 8},
+        {.type = 1, .base = IMAGE, .pages = 33, .attributes = 8},
+        {.type = 4, .base = SQ, .pages = 2, .attributes = 8},
+        {.type = 0, .base = CQ + PAGE, .pages = 1, .attributes = 8},
+        {.type = 7, .base = CQ + 2 * PAGE, .pages = 1, .attributes = (1ULL << 63) | 8},
+        {.type = 7, .base = LOW, .pages = 4096, .attributes = 8},
+    };
+    boot = (struct handoff){.magic = STAGE0, .version = HANDOFF_VERSION, .length = sizeof boot,
+                            .image = IMAGE, .image_bytes = 33 * PAGE,
+                            .map_version = 1, .stride = 48, .map_bytes = 6 * 48};
+    for (unsigned i = 0; i < 6; ++i) memcpy(boot.map + i * boot.stride, &map[i], sizeof map[i]);
+    struct frame_test t = {.profile.banks = {{LOW, RAM_BYTES}}, .record = IMAGE + PAGE};
+    struct ledger sum;
+    assert(memory_account(&boot, t.record, &t.profile, &sum));
+    assert(sum.total == 32768 && sum.free == 32731 && sum.image == 33 && sum.retained == 4);
+    assert(virt_backing(&boot, SQ, CQ, &t.claims));
+    assert(t.claims.candidate == LOW && t.claims.conventional == sum.free && t.claims.boot == 2);
+    assert(!candidate(&t, LOW, NULL, 0));
+    t.claims.stopped = true;  // Synthetic stop for the host check only.
+    assert(candidate(&t, LOW, &t.claims.image, 1) && t.index == 0);
+    assert(candidate(&t, END - PAGE, NULL, 0) && t.index == 32767);
+    const uintptr_t invalid[] = {0, LOW - PAGE, LOW + 1, END, UINTPTR_MAX - PAGE + 1,
+                                 IMAGE, SQ - PAGE, SQ, CQ, CQ + PAGE, CQ + 2 * PAGE};
+    for (unsigned i = 0; i < sizeof invalid / sizeof *invalid; ++i)
+        assert(!candidate(&t, invalid[i], NULL, 0));
+
+    // A new reference to an otherwise suitable page is sufficient to
+    // veto it. Moving just that reference enables an exact retry.
+    struct span held[] = {t.claims.image, {LOW + PAGE, 2 * PAGE}};
+    assert(!candidate(&t, LOW + 2 * PAGE, held, 2));
+    held[1].base = LOW;
+    assert(candidate(&t, LOW + 2 * PAGE, held, 2) && t.index == 2);
+    const struct span bad[] = {{LOW, 0}, {LOW - PAGE, PAGE}, {LOW, PAGE - 1},
+                               {LOW + 1, PAGE}, {END - PAGE, 2 * PAGE}, {LOW, UINT64_MAX}};
+    for (unsigned i = 0; i < sizeof bad / sizeof *bad; ++i)
+        assert(!candidate(&t, LOW + 2 * PAGE, &bad[i], 1));
+    assert(!candidate(&t, LOW, NULL, 1) && !candidate(&t, LOW, held, 32769));
+
+    // A whole-map total cannot detect most of these attribute changes.
+    for (unsigned i = 0; i < 64; ++i) {
+        struct region changed = map[5];
+        changed.attributes ^= 1ULL << i;
+        memcpy(boot.map + 5 * boot.stride, &changed, sizeof changed);
+        assert(!candidate(&t, LOW, NULL, 0));
+    }
+    struct region other = map[5];
+    other.attributes = 15; // The shared pool's profile differs from Arm's.
+    memcpy(boot.map + 5 * boot.stride, &other, sizeof other);
+    assert(!candidate(&t, LOW, NULL, 0));
+    memcpy(boot.map + 5 * boot.stride, &map[5], sizeof map[5]);
+    struct region moved = map[0];
+    moved.base -= PAGE; // Overlap and gap with the same page count.
+    memcpy(boot.map, &moved, sizeof moved);
+    assert(!candidate(&t, LOW, NULL, 0));
+    memcpy(boot.map, map, sizeof moved);
+
+    struct frame_test saved = t;
+    t.profile.reserved[0] = (struct span){LOW, PAGE};
+    assert(!candidate(&t, LOW, NULL, 0));
+    t = saved; t.profile.banks[0].base = 0;
+    assert(!candidate(&t, LOW, NULL, 0));
+    t = saved; t.record++;
+    assert(!candidate(&t, LOW, NULL, 0));
+    t = saved; t.claims.completion = LOW + PAGE;
+    assert(!candidate(&t, LOW, NULL, 0));
+    t = saved; t.claims.submission = CQ;
+    assert(!candidate(&t, LOW, NULL, 0));
+    t = saved; t.claims.boot++;
+    assert(!candidate(&t, LOW, NULL, 0));
+    t = saved; t.claims.candidate += PAGE;
+    assert(!candidate(&t, LOW, NULL, 0));
+    t = saved; t.claims.conventional--;
+    assert(!candidate(&t, LOW, NULL, 0));
+    t = saved;
+    boot.image_bytes -= PAGE; // Still large enough for QMD0.
+    assert(memory_account(&boot, t.record, &t.profile, &sum));
+    assert(!candidate(&t, LOW, NULL, 0));
+    boot.image_bytes += PAGE;
+    assert(candidate(&t, LOW, NULL, 0) && t.index == 0);
 }
 
 static void put32(uint8_t *p, uint32_t value) {
@@ -158,6 +267,7 @@ static void test_pages(void) {
 int main(void) {
     test_handoff();
     test_queue_hold();
+    test_page_index();
     test_pages();
     boot = (struct handoff){.platform_table = 0x50000008, .stride = sizeof(struct region),
                             .map_bytes = 2 * sizeof(struct region), .map_version = 1};

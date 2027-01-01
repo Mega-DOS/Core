@@ -109,7 +109,8 @@ test-target:
 
 test-virt:
 	$(HOST_CC) \
-		hal/test/board/virt/test_virt.c hal/board/virt/binding.c hal/firmware/uefi/map.c -o .build/test-virt
+		hal/test/board/virt/test_virt.c hal/board/virt/binding.c hal/firmware/uefi/map.c \
+		microkernel/memory.c -o .build/test-virt
 	.build/test-virt
 	$(HOST_CC) \
 		hal/test/board/virt/test_tree.c hal/board/virt/tree.c -o .build/test-tree

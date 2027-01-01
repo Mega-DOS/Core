@@ -103,10 +103,15 @@ static bool matches_boot_source(const struct handoff *boot) {
         cpu_halt();
     }
     if (!arm_protect(boot, board->uart.base, board->memory.banks[0].base)) cpu_halt();
+    // Probe the same physical candidate again under the protected root.
+    // The image (including guards) and both old queues remain charged.
+    // No new mapping or memory access to the candidate follows this test.
+    uint32_t index;
     if (arm_probe() != 0x93 || cpu_level() != 1
         || !virt_queue_hold(&claims, claims.submission)
         || !virt_queue_hold(&claims, claims.completion)
-        || virt_queue_hold(&claims, claims.candidate)) cpu_halt();
+        || !virt_page_index(boot, (uintptr_t)boot, &board->memory, &claims,
+                            claims.candidate, &claims.image, 1, &index)) cpu_halt();
 
     line("\r\nUEFI revision "); decimal(boot->uefi_revision);
     line(" firmware "); decimal(boot->firmware_revision);
@@ -123,7 +128,7 @@ static bool matches_boot_source(const struct handoff *boot) {
     line("\r\nEL1 SVC 93 returned  NVMe stopped  queues held ");
     number(claims.submission, 16); put(' '); number(claims.completion, 16);
     line("\r\nBoot pages held "); decimal(claims.boot);
-    line("  candidate "); number(claims.candidate, 16);
+    line("  candidate "); number(board->memory.banks[0].base + index * PAGE, 16);
     line(" unmapped  lendable 0");
     line("\r\nMD-CORE ARM POST-UEFI OK\r\n");
     cpu_halt();

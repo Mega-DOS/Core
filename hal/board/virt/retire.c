@@ -23,26 +23,6 @@ static bool virt_window(const struct handoff *boot, struct span window) {
     return true;
 }
 
-static bool virt_backing(const struct handoff *boot, struct virt_claims *c) {
-    bool sq = false, cq = false;
-    if (c->submission == c->completion || (c->submission | c->completion) % PAGE) return false;
-    for (size_t i = 0; i < map_count(boot); ++i) {
-        struct span extent;
-        enum backing owner;
-        if (!map_extent(boot, i, &extent, &owner)) return false;
-        if (owner == BOOT_SERVICES || owner == BOOT_SERVICES_UNSAFE) {
-            sq |= c->submission - extent.base < extent.bytes;
-            cq |= c->completion - extent.base < extent.bytes;
-            c->boot += extent.bytes / PAGE;
-        }
-        if (owner == CONVENTIONAL || owner == CONVENTIONAL_UNSAFE) {
-            if (!c->candidate || extent.base < c->candidate) c->candidate = extent.base;
-            c->conventional += extent.bytes / PAGE;
-        }
-    }
-    return sq && cq && c->candidate;
-}
-
 bool virt_retire(const struct virt_resources *board, const struct handoff *boot,
                  struct virt_claims *claims) {
     const struct memory_profile *p = &board->memory;
@@ -79,11 +59,10 @@ bool virt_retire(const struct virt_resources *board, const struct handoff *boot,
     // The two-entry admin queues each occupy at most one aligned
     // page. Keep both pages even after the registers have been cleared.
     if (!(nvme[CC] & 1) || (nvme[CSTS] & 3) != 1 || nvme[AQA] != 0x10001) return false;
-    struct virt_claims c = {
-        .submission = nvme[ASQ] | (uint64_t)nvme[ASQ + 1] << 32,
-        .completion = nvme[ACQ] | (uint64_t)nvme[ACQ + 1] << 32,
-    };
-    if (!virt_backing(boot, &c)) return false;
+    uintptr_t submission = nvme[ASQ] | (uint64_t)nvme[ASQ + 1] << 32;
+    uintptr_t completion = nvme[ACQ] | (uint64_t)nvme[ACQ + 1] << 32;
+    struct virt_claims c;
+    if (!virt_backing(boot, submission, completion, &c)) return false;
 
     // Mask INTx, stop the controller, then withdraw bus mastering.
     // Keep BAR decoding until we have read back every queue register.
